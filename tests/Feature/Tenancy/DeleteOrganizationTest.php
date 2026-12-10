@@ -126,6 +126,12 @@ test('members lose access at once', function () {
     $this->get($url)->assertNotFound();
 });
 
+test('the modal names payments and quotes among what is deleted', function () {
+    ($this->asOlgaOn)($this->acme)
+        ->mountAction('deleteOrganization')
+        ->assertMountedActionModalSee('invoices, payments, quotes and segments will be deleted for every member');
+});
+
 test('a wrong confirmation changes nothing', function () {
     $page = ($this->asOlgaOn)($this->acme)
         ->callAction('deleteOrganization', ['confirmation' => 'acme studio']);

@@ -160,7 +160,7 @@ class EditOrganization extends EditTenantProfile
                 ->color('danger')
                 ->authorize('delete', CurrentOrganization::get())
                 ->modalHeading('Delete organization')
-                ->modalDescription(fn (): string => '"'.(CurrentOrganization::find()?->name ?? '').'" and all of its contacts, companies, deals, tasks, activities, invoices and segments will be deleted for every member. It is kept for 30 days, then removed for good.')
+                ->modalDescription(fn (): string => '"'.(CurrentOrganization::find()?->name ?? '').'" and all of its contacts, companies, deals, tasks, activities, invoices, payments, quotes and segments will be deleted for every member. It is kept for 30 days, then removed for good.')
                 ->modalSubmitActionLabel('Delete organization')
                 ->schema(fn (): array => [
                     TextInput::make('confirmation')
