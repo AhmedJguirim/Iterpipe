@@ -465,3 +465,9 @@ it('writes the quotes of the organization it is given, even when another tenant 
         ->and($quotes)->toContain('Q-2026-0001')
         ->and($quotes)->not->toContain('Q-GLOBEX');
 });
+
+it('names the quotes in the export modal', function () {
+    Livewire::test(EditOrganization::class)
+        ->mountAction('exportEverything')
+        ->assertMountedActionModalSee('invoices, payments and quotes, one file each');
+});

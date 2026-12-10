@@ -34,7 +34,7 @@ class ExportEverythingAction
             ->color('gray')
             ->authorize('export', Organization::class)
             ->modalHeading('Export everything')
-            ->modalDescription('Builds one ZIP with your contacts, companies, deals, tasks, activities, invoices and payments, one file each, a definitions folder with your tags, custom fields, stages, segments and email templates, and a README.txt. You will get a notification with a download link, valid for 24 hours.')
+            ->modalDescription('Builds one ZIP with your contacts, companies, deals, tasks, activities, invoices, payments and quotes, one file each, a definitions folder with your tags, custom fields, stages, segments and email templates, and a README.txt. You will get a notification with a download link, valid for 24 hours.')
             ->modalSubmitActionLabel('Export')
             ->schema([
                 self::exportFormatField()->helperText('Every file in the ZIP is in this format. CSV is UTF-8 with a BOM, separated by commas.'),
