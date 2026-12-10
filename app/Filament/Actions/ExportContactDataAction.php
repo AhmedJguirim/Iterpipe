@@ -26,7 +26,7 @@ class ExportContactDataAction
             ->color('gray')
             ->authorize('exportData')
             ->modalHeading('Export this contact\'s data')
-            ->modalDescription('Builds one file with everything kept about this contact: its details, the contacts merged into it, activities, tasks, deals, invoices and payments, segments and sent emails. You will get a notification when it is ready.')
+            ->modalDescription('Builds one file with everything kept about this contact: its details, the contacts merged into it, activities, tasks, deals, invoices and payments, quotes, segments and sent emails. You will get a notification when it is ready.')
             ->modalSubmitActionLabel('Export')
             ->schema([
                 self::exportFormatField()->helperText('CSV comes as a ZIP with one file per kind of record and a README.txt, UTF-8 with a BOM, separated by commas. Excel has one sheet per kind of record.'),

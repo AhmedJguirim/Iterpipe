@@ -17,6 +17,7 @@ use App\Models\Organization;
 use App\Models\OutboundEmail;
 use App\Models\Quote;
 use App\Models\User;
+use App\Services\Contacts\ContactEraser;
 use App\Services\Quotes\QuoteEmails;
 use App\Services\Quotes\QuoteLines;
 use App\Support\Mail\MailBudget;
@@ -456,4 +457,16 @@ it('has the quote_id column and the Quote relation', function () {
     expect($this->quote->outboundEmails()->pluck('id')->all())->toBe([$row->id])
         ->and($row->quote->is($this->quote))->toBeTrue()
         ->and(OutboundEmailKind::Quote->getLabel())->toBe('Quote');
+});
+
+it('never delivers a quote mail queued before the contact was erased', function () {
+    $row = quoteMailQueuedRow($this);
+
+    expect(app(ContactEraser::class)->erase($this->zoe, $this->olga))->toBeTrue();
+
+    Mail::queue(new QuoteMail($row->id, $this->acme->id, 'Quote', 'Hi'));
+
+    expect(quoteMailSent())->toBe([])
+        ->and(OutboundEmail::withoutGlobalScopes()->whereKey($row->id)->exists())->toBeFalse()
+        ->and(Quote::withoutGlobalScopes()->find($this->quote->id)->contact_id)->toBe($this->zoe->id);
 });

@@ -6,6 +6,7 @@ use App\Enums\InvoiceStatus;
 use App\Enums\OrganizationRole;
 use App\Enums\OutboundEmailKind;
 use App\Enums\OutboundEmailStatus;
+use App\Enums\QuoteStatus;
 use App\Filament\Resources\Contacts\Pages\ViewContact;
 use App\Jobs\ExportContactDataJob;
 use App\Models\Activity;
@@ -18,6 +19,7 @@ use App\Models\InvoicePayment;
 use App\Models\Organization;
 use App\Models\OutboundEmail;
 use App\Models\OutboundEmailCc;
+use App\Models\Quote;
 use App\Models\Segment;
 use App\Models\Tag;
 use App\Models\Task;
@@ -74,6 +76,10 @@ beforeEach(function () {
     InvoicePayment::factory()->create(['organization_id' => $this->acme->id, 'invoice_id' => $this->sent->id, 'kind' => InvoicePaymentKind::Payment, 'amount' => '200.00', 'paid_on' => '2026-12-01']);
     Invoice::factory()->billedToCompany($company)->create(['organization_id' => $this->acme->id, 'invoice_number' => 'INV-COMPANY-ONLY']);
 
+    $this->adaQuote = Quote::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $this->ada->id, 'quote_number' => 'Q-ADA-1', 'status' => QuoteStatus::Sent, 'amount' => '1200.00']);
+    Quote::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $this->ada->id, 'quote_number' => 'Q-ADA-DRAFT', 'status' => QuoteStatus::Draft]);
+    Quote::factory()->billedToCompany($company)->create(['organization_id' => $this->acme->id, 'quote_number' => 'Q-COMPANY-ONLY']);
+
     $segment = Segment::factory()->for($this->acme)->published()->create(['name' => 'VIPs']);
     $segment->contacts()->attach($this->ada, ['created_at' => '2026-12-02 10:00:00', 'updated_at' => '2026-12-02 10:00:00']);
 
@@ -83,6 +89,7 @@ beforeEach(function () {
     Deal::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $this->grace->id, 'title' => 'Deal of Grace']);
     $graceInvoice = Invoice::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $this->grace->id, 'invoice_number' => 'INV-GRACE', 'status' => InvoiceStatus::Sent]);
     InvoicePayment::factory()->create(['organization_id' => $this->acme->id, 'invoice_id' => $graceInvoice->id, 'amount' => '77.00', 'reference' => 'grace-payment']);
+    Quote::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $this->grace->id, 'quote_number' => 'Q-GRACE']);
     $this->grace->segments()->attach(Segment::factory()->for($this->acme)->published()->create(['name' => 'Graces only']));
     OutboundEmail::factory()->create([
         'organization_id' => $this->acme->id, 'contact_id' => $this->ada->id, 'kind' => OutboundEmailKind::Contact,
@@ -100,6 +107,7 @@ beforeEach(function () {
     $this->globex = Organization::factory()->create(['name' => 'Globex']);
     $globexAda = Contact::factory()->create(['organization_id' => $this->globex->id, 'name' => 'Ada Lovelace', 'email' => 'ada@example.test']);
     Activity::factory()->create(['organization_id' => $this->globex->id, 'contact_id' => $globexAda->id, 'subject' => 'Globex call']);
+    Quote::factory()->create(['organization_id' => $this->globex->id, 'contact_id' => $globexAda->id, 'quote_number' => 'Q-GLOBEX']);
 
     $this->export = function (User $user, Contact $contact, string $format = 'xlsx') {
         $this->actingAs($user);
@@ -144,7 +152,7 @@ it('exports the personal data of a contact as Excel for the owner and an admin',
     $sheets = SimpleExcelReader::create($path, 'xlsx')->getSheetNames();
     $contactRows = ($this->sheetRows)('Contact');
 
-    expect($sheets)->toBe(['Read me', 'Contact', 'Merged contacts', 'Activities', 'Tasks', 'Deals', 'Invoices', 'Payments', 'Segments', 'Sent emails'])
+    expect($sheets)->toBe(['Read me', 'Contact', 'Merged contacts', 'Activities', 'Tasks', 'Deals', 'Invoices', 'Payments', 'Quotes', 'Segments', 'Sent emails'])
         ->and($contactRows)->toHaveCount(1)
         ->and($contactRows[0]['id'])->toBe($this->ada->id)
         ->and($contactRows[0]['name'])->toBe('Ada Lovelace')
@@ -158,6 +166,7 @@ it('exports the personal data of a contact as Excel for the owner and an admin',
         ->and(($this->sheetRows)('Tasks'))->toHaveCount(2)
         ->and(array_column(($this->sheetRows)('Deals'), 'title'))->toBe(['Engine for Ada'])
         ->and(array_column(($this->sheetRows)('Invoices'), 'number'))->toBe(['INV-2026-0001', 'INV-DRAFT'])
+        ->and(array_column(($this->sheetRows)('Quotes'), 'number'))->toBe(['Q-ADA-1', 'Q-ADA-DRAFT'])
         ->and(($this->sheetRows)('Payments'))->toHaveCount(1)
         ->and((float) ($this->sheetRows)('Payments')[0]['amount'])->toBe(200.0)
         ->and(($this->sheetRows)('Merged contacts'))->toBe([]);
@@ -183,7 +192,7 @@ it('exports the personal data of a contact as Excel for the owner and an admin',
     }
 
     expect($everything)->not->toContain('Call with Grace')->not->toContain('Globex call')->not->toContain('INV-COMPANY-ONLY')
-        ->not->toContain('Task of Grace')->not->toContain('Deal of Grace')->not->toContain('INV-GRACE')->not->toContain('grace-payment')->not->toContain('Graces only')
+        ->not->toContain('Task of Grace')->not->toContain('Deal of Grace')->not->toContain('INV-GRACE')->not->toContain('Q-GRACE')->not->toContain('Q-COMPANY-ONLY')->not->toContain('Q-GLOBEX')->not->toContain('grace-payment')->not->toContain('Graces only')
         ->and(($this->sheetRows)('Read me')[0]['Read me'])->toStartWith("Personal data held about contact #{$this->ada->id}, exported 08-12-2026 10:00 (Europe/Paris).");
 
     $notification = DatabaseNotification::where('notifiable_id', $this->{$who}->id)->sole();
@@ -197,7 +206,7 @@ it('exports the personal data of a contact as Excel for the owner and an admin',
         ->and(json_encode(securityLogEntries($log)))->not->toContain('Lovelace')->not->toContain('ada@example.test');
 })->with(['owner' => 'olga', 'admin' => 'ann']);
 
-it('exports a ZIP of ten files for CSV and reads back the same contact row', function () {
+it('exports a ZIP of eleven files for CSV and reads back the same contact row', function () {
     ($this->export)($this->olga, $this->ada, 'csv')->assertHasNoActionErrors();
 
     $zip = new ZipArchive;
@@ -209,8 +218,10 @@ it('exports a ZIP of ten files for CSV and reads back the same contact row', fun
     $notification = DatabaseNotification::where('notifiable_id', $this->olga->id)->sole();
 
     expect(basename(($this->storedPath)()))->toEndWith('.zip')
-        ->and($entries)->toBe(['README.txt', 'activities.csv', 'contact.csv', 'deals.csv', 'invoices.csv', 'merged-contacts.csv', 'payments.csv', 'segments.csv', 'sent-emails.csv', 'tasks.csv'])
+        ->and($entries)->toBe(['README.txt', 'activities.csv', 'contact.csv', 'deals.csv', 'invoices.csv', 'merged-contacts.csv', 'payments.csv', 'quotes.csv', 'segments.csv', 'sent-emails.csv', 'tasks.csv'])
         ->and(($this->zipEntry)('README.txt'))->toStartWith("Personal data held about contact #{$this->ada->id}, exported ")
+        ->and(($this->zipEntry)('README.txt'))->toContain('quotes.csv: the quotes made out to the contact, drafts included.')
+        ->and(strpos(($this->zipEntry)('README.txt'), 'quotes.csv:'))->toBeLessThan(strpos(($this->zipEntry)('README.txt'), 'segments.csv:'))
         ->and(($this->zipEntry)('README.txt'))->toContain('segments.csv: the segments the contact is in now.')
         ->not->toContain('Lovelace')
         ->and($contactRow['name'])->toBe('Ada Lovelace')
@@ -253,6 +264,7 @@ it('exports the rows still pointing at a merged-in contact with the survivor, an
     Deal::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $adaL->id, 'title' => 'Deal of Ada L']);
     OutboundEmail::factory()->sent()->create(['organization_id' => $this->acme->id, 'contact_id' => $adaL->id, 'kind' => OutboundEmailKind::Contact, 'recipient_email' => 'ada.l@example.test']);
     Invoice::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $adaL->id, 'invoice_number' => 'INV-ADAL', 'status' => InvoiceStatus::Sent]);
+    Quote::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $adaL->id, 'quote_number' => 'Q-ADAL']);
 
     ($this->export)($this->olga, $this->ada)->assertHasNoActionErrors();
 
@@ -260,6 +272,7 @@ it('exports the rows still pointing at a merged-in contact with the survivor, an
         ->and(array_column(($this->sheetRows)('Tasks'), 'title'))->toContain('Task of Ada L')
         ->and(array_column(($this->sheetRows)('Deals'), 'title'))->toContain('Deal of Ada L')
         ->and(array_column(($this->sheetRows)('Invoices'), 'number'))->toContain('INV-ADAL')
+        ->and(array_column(($this->sheetRows)('Quotes'), 'number'))->toContain('Q-ADAL')
         ->and(array_column(($this->sheetRows)('Sent emails'), 'recipient email'))->toContain('ada.l@example.test')
         ->and(json_encode(($this->sheetRows)('Activities')))->not->toContain('Call with Grace');
 });
@@ -280,6 +293,30 @@ it('neutralises a formula in a field of a CSV export', function () {
     expect(($this->zipRows)('activities.csv')[0]['subject'])->toBe('\'=HYPERLINK("http://x.test")');
 });
 
+it('never exports a quote of another organization that forges the id of the contact', function () {
+    Quote::factory()->create(['organization_id' => $this->globex->id, 'contact_id' => $this->ada->id, 'quote_number' => 'Q-FORGED']);
+
+    ($this->export)($this->olga, $this->ada)->assertHasNoActionErrors();
+
+    expect(array_column(($this->sheetRows)('Quotes'), 'number'))->toBe(['Q-ADA-1', 'Q-ADA-DRAFT']);
+});
+
+it('neutralises a formula in the notes of a quote in a CSV export', function () {
+    $this->adaQuote->update(['notes' => '=HYPERLINK("http://x.test")']);
+
+    ($this->export)($this->olga, $this->ada, 'csv')->assertHasNoActionErrors();
+
+    $row = collect(($this->zipRows)('quotes.csv'))->firstWhere('number', 'Q-ADA-1');
+
+    expect($row['notes'])->toBe('\'=HYPERLINK("http://x.test")');
+});
+
+it('names the quotes in the export modal', function () {
+    Livewire::test(ViewContact::class, ['record' => $this->ada->id])
+        ->mountAction('exportData')
+        ->assertMountedActionModalSee('invoices and payments, quotes, segments and sent emails');
+});
+
 it('writes every part with its header even when the contact has nothing linked', function () {
     $solo = Contact::factory()->create(['organization_id' => $this->acme->id, 'name' => 'Solo', 'email' => null]);
 
@@ -287,10 +324,10 @@ it('writes every part with its header even when the contact has nothing linked',
 
     $sheets = SimpleExcelReader::create(($this->storedPath)(), 'xlsx')->getSheetNames();
 
-    expect($sheets)->toHaveCount(10)
+    expect($sheets)->toHaveCount(11)
         ->and(($this->sheetRows)('Contact'))->toHaveCount(1);
 
-    foreach (['Merged contacts', 'Activities', 'Tasks', 'Deals', 'Invoices', 'Payments', 'Segments', 'Sent emails'] as $sheet) {
+    foreach (['Merged contacts', 'Activities', 'Tasks', 'Deals', 'Invoices', 'Payments', 'Quotes', 'Segments', 'Sent emails'] as $sheet) {
         expect(($this->sheetRows)($sheet))->toBe([])
             ->and(SimpleExcelReader::create(($this->storedPath)(), 'xlsx')->fromSheetName($sheet)->noHeaderRow()->getRows()->all())->toHaveCount(1);
     }

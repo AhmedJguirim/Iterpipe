@@ -12,6 +12,7 @@ use App\Models\Invoice;
 use App\Models\InvoicePayment;
 use App\Models\OutboundEmail;
 use App\Models\OutboundEmailCc;
+use App\Models\Quote;
 use App\Models\Segment;
 use App\Models\Task;
 use App\Services\ActivityExportWriter;
@@ -20,6 +21,7 @@ use App\Services\DealExportWriter;
 use App\Services\Exports\ExportCells;
 use App\Services\Exports\ExportFileWriter;
 use App\Services\InvoiceExportWriter;
+use App\Services\QuoteExportWriter;
 use App\Services\TaskExportWriter;
 use App\Support\LocalTime;
 use App\Support\TemporaryFile;
@@ -37,7 +39,7 @@ use ZipArchive;
  *
  * The parts, always all written (header row only when empty): the read me, the contact, the contacts merged into it
  * (with what they held before the merge), its activities, tasks (deleted ones too), deals (as primary contact),
- * invoices (drafts too) and their payments, the segments it is in and its sent-email ledger (as To or Cc). Every
+ * invoices (drafts too) and their payments, quotes (drafts too), the segments it is in and its sent-email ledger (as To or Cc). Every
  * query is scoped to the organization of the contact and to the contact and the contacts merged into it, never to
  * anything else. Formula safety, timestamps in the organization timezone and number cells are those of the writers
  * that already export each kind of record ({@see ExportCells}). Neither the read me nor the file names carry the
@@ -64,6 +66,7 @@ class ContactDataExportWriter
         'deals' => ['Deals', 'deals.csv', 'the deals whose primary contact is the contact.'],
         'invoices' => ['Invoices', 'invoices.csv', 'the invoices billed to the contact, drafts included.'],
         'payments' => ['Payments', 'payments.csv', 'the payments and refunds of those invoices.'],
+        'quotes' => ['Quotes', 'quotes.csv', 'the quotes made out to the contact, drafts included.'],
         'segments' => ['Segments', 'segments.csv', 'the segments the contact is in now.'],
         'emails' => ['Sent emails', 'sent-emails.csv', 'the emails sent to the contact through the app, as To or Cc.'],
     ];
@@ -135,6 +138,7 @@ class ContactDataExportWriter
         $taskWriter = new TaskExportWriter($this->timezone);
         $dealWriter = new DealExportWriter($this->timezone, $this->homeCurrency);
         $invoiceWriter = new InvoiceExportWriter($this->timezone, $this->homeCurrency);
+        $quoteWriter = new QuoteExportWriter($this->timezone);
 
         $withTrashedContact = ['contact' => fn (BelongsTo $query) => $query->withTrashed()];
 
@@ -201,6 +205,11 @@ class ContactDataExportWriter
                 'headers' => $invoiceWriter->paymentHeaders($format),
                 'chunks' => fn (): array => [$this->payments($organizationId, $ids)],
                 'row' => fn (InvoicePayment $row): array => $invoiceWriter->paymentRow($row, $format),
+            ],
+            'quotes' => [
+                'headers' => $quoteWriter->headers($format),
+                'chunks' => fn (): array => [$this->quotes($organizationId, $ids)],
+                'row' => fn (Quote $row): array => $quoteWriter->row($row, $format),
             ],
             'segments' => [
                 'headers' => ExportCells::headers(['id', 'name', "member since ({$this->timezone})"], $format),
@@ -286,6 +295,20 @@ class ContactDataExportWriter
             ->whereIn('invoice_id', $invoiceIds)
             ->orderBy('invoice_id')
             ->orderBy('paid_on')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * @param  list<int>  $contactIds
+     * @return Collection<int, Quote>
+     */
+    private function quotes(int $organizationId, array $contactIds): Collection
+    {
+        return Quote::query()
+            ->forOrganization($organizationId)
+            ->with(['contact', 'company', 'deal', 'creator', 'convertedInvoice'])
+            ->whereIn('contact_id', $contactIds)
             ->orderBy('id')
             ->get();
     }

@@ -7,6 +7,7 @@ use App\Enums\InvoiceStatus;
 use App\Enums\LeadSource;
 use App\Enums\OrganizationRole;
 use App\Enums\OutboundEmailKind;
+use App\Enums\QuoteStatus;
 use App\Enums\SegmentConditionType;
 use App\Enums\SegmentOperator;
 use App\Filament\Resources\Contacts\ContactResource;
@@ -22,12 +23,15 @@ use App\Models\Invoice;
 use App\Models\Organization;
 use App\Models\OutboundEmail;
 use App\Models\OutboundEmailCc;
+use App\Models\Quote;
 use App\Models\Segment;
 use App\Models\Tag;
 use App\Models\Task;
 use App\Models\User;
 use App\Services\Contacts\ContactEraser;
 use App\Services\Contacts\ContactMerger;
+use App\Services\Quotes\QuoteLines;
+use App\Services\Quotes\QuotePdf;
 use Filament\Actions\EditAction;
 use Filament\Actions\RestoreBulkAction;
 use Filament\Actions\Testing\TestAction;
@@ -103,6 +107,14 @@ beforeEach(function () {
     $this->globex = Organization::factory()->create(['name' => 'Globex']);
     $this->globexAda = Contact::factory()->create(['organization_id' => $this->globex->id, 'name' => 'Ada Lovelace', 'email' => 'ada@example.test']);
     $this->globexActivity = Activity::factory()->create(['organization_id' => $this->globex->id, 'contact_id' => $this->globexAda->id, 'subject' => 'Call with Ada Lovelace']);
+
+    $this->makeQuote = fn (Contact $contact, string $number, QuoteStatus $status = QuoteStatus::Draft): Quote => Quote::factory()->create([
+        'organization_id' => $contact->organization_id,
+        'contact_id' => $contact->id,
+        'quote_number' => $number,
+        'status' => $status,
+        'notes' => 'Thanks Ada',
+    ]);
 
     $this->erase = function (User $user, Contact $contact, string $name = 'Ada Lovelace') {
         $this->actingAs($user);
@@ -374,4 +386,89 @@ it('keeps the copy when the issued invoice is saved without changing its contact
     $invoice->save();
 
     expect(Invoice::withoutGlobalScopes()->find($this->sent->id)->billing_contact_name)->toBe('Ada Lovelace');
+});
+
+it('keeps the quotes of the contact and shows the erased name on their PDF', function () {
+    $sentQuote = ($this->makeQuote)($this->ada, 'Q-2026-0001');
+    $draftQuote = ($this->makeQuote)($this->ada, 'Q-2026-0002');
+    app(QuoteLines::class)->replace($sentQuote, [invoiceLineState('Design', '2', '150.00')]);
+    $sentQuote->forceFill(['status' => QuoteStatus::Sent])->save();
+    $sentQuote->refresh();
+    $globexQuote = ($this->makeQuote)($this->globexAda, 'Q-GLOBEX');
+    $before = [
+        'amount' => $sentQuote->amount,
+        'lines' => $sentQuote->lines()->pluck('description')->all(),
+    ];
+
+    ($this->erase)($this->olga, $this->ada)->assertHasNoActionErrors();
+
+    $sentQuote->refresh();
+    $draftQuote->refresh();
+    $html = view('pdf.quote', QuotePdf::viewData($sentQuote))->render();
+
+    expect($sentQuote->contact_id)->toBe($this->ada->id)
+        ->and($sentQuote->status)->toBe(QuoteStatus::Sent)
+        ->and($sentQuote->amount)->toBe($before['amount'])
+        ->and($sentQuote->lines()->pluck('description')->all())->toBe($before['lines'])
+        ->and($sentQuote->notes)->toBe('Thanks Ada')
+        ->and($draftQuote->contact_id)->toBe($this->ada->id)
+        ->and($draftQuote->status)->toBe(QuoteStatus::Draft)
+        ->and($draftQuote->notes)->toBe('Thanks Ada')
+        ->and($html)->toContain("Erased contact #{$this->ada->id}")
+        ->not->toContain('Ada Lovelace')->not->toContain('ada@example.test')->not->toContain('12 34 56 78')
+        ->and(Quote::withoutGlobalScopes()->find($globexQuote->id)->contact_id)->toBe($this->globexAda->id)
+        ->and(Contact::withoutGlobalScopes()->find($this->globexAda->id)->name)->toBe('Ada Lovelace');
+});
+
+it('counts the quotes in the modal', function (int $count, string $text) {
+    for ($i = 1; $i <= $count; $i++) {
+        ($this->makeQuote)($this->ada, "Q-COUNT-{$i}");
+    }
+    ($this->makeQuote)($this->globexAda, 'Q-GLOBEX');
+
+    $modal = Livewire::test(ViewContact::class, ['record' => $this->ada->id])->mountAction('erase');
+
+    if ($count === 0) {
+        $modal->assertMountedActionModalDontSee(['quote is kept', 'quotes are kept']);
+
+        return;
+    }
+
+    $modal->assertMountedActionModalSee(str_replace('<id>', (string) $this->ada->id, $text));
+})->with([
+    'one' => [1, '1 quote is kept and shows "Erased contact #<id>" instead of the name.'],
+    'two' => [2, '2 quotes are kept and show "Erased contact #<id>" instead of the name.'],
+    'none' => [0, ''],
+]);
+
+it('counts and keeps the quote of a contact merged into the survivor', function () {
+    ($this->makeQuote)($this->ada, 'Q-2026-0001', QuoteStatus::Sent);
+    ($this->makeQuote)($this->ada, 'Q-2026-0002');
+    $adaL = Contact::factory()->create(['organization_id' => $this->acme->id, 'name' => 'Ada L.', 'email' => 'ada.l@example.test']);
+    $adaLQuote = ($this->makeQuote)($adaL, 'Q-ADAL');
+    app(ContactMerger::class)->merge($this->ada, $adaL, [], $this->olga);
+
+    Livewire::test(ViewContact::class, ['record' => $this->ada->id])
+        ->mountAction('erase')
+        ->assertMountedActionModalSee('3 quotes are kept and show "Erased contact #'.$this->ada->id.'" instead of the name.');
+
+    ($this->erase)($this->olga, $this->ada)->assertHasNoActionErrors();
+
+    expect($adaLQuote->fresh()->contact_id)->toBe($this->ada->id)
+        ->and(Contact::withTrashed()->find($this->ada->id)->erased_at)->not->toBeNull();
+});
+
+it('reports the quotes of the organization of the contact only in the preview', function () {
+    ($this->makeQuote)($this->globexAda, 'Q-GLOBEX');
+    ($this->makeQuote)($this->ada, 'Q-2026-0001', QuoteStatus::Accepted);
+
+    expect(app(ContactEraser::class)->preview($this->ada)['quotes'])->toBe(1);
+});
+
+it('counts a quote still pointing at a merged contact and ignores a forged quote of another organization', function () {
+    $merged = Contact::factory()->mergedInto($this->ada)->create(['name' => 'Ada M.']);
+    ($this->makeQuote)($merged, 'Q-MERGED');
+    Quote::factory()->create(['organization_id' => $this->globex->id, 'contact_id' => $this->ada->id, 'quote_number' => 'Q-FORGED']);
+
+    expect(app(ContactEraser::class)->preview($this->ada)['quotes'])->toBe(1);
 });
