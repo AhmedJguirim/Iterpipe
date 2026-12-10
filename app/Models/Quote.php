@@ -104,6 +104,16 @@ class Quote extends Model
     }
 
     /**
+     * The sent-mail ledger rows of the quote (FEAT-231), read through the organization scope.
+     *
+     * @return HasMany<OutboundEmail, $this>
+     */
+    public function outboundEmails(): HasMany
+    {
+        return $this->hasMany(OutboundEmail::class);
+    }
+
+    /**
      * @return HasMany<QuoteLine, $this>
      */
     public function lines(): HasMany

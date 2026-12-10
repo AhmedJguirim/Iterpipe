@@ -15,11 +15,14 @@ enum OutboundEmailKind: string implements HasColor, HasIcon, HasLabel
 
     case Contact = 'contact';
 
+    case Quote = 'quote';
+
     public function getLabel(): ?string
     {
         return match ($this) {
             self::Invoice => 'Invoice',
             self::Contact => 'Contact email',
+            self::Quote => 'Quote',
         };
     }
 
@@ -28,6 +31,7 @@ enum OutboundEmailKind: string implements HasColor, HasIcon, HasLabel
         return match ($this) {
             self::Invoice => 'gray',
             self::Contact => 'gray',
+            self::Quote => 'gray',
         };
     }
 
@@ -36,6 +40,7 @@ enum OutboundEmailKind: string implements HasColor, HasIcon, HasLabel
         return match ($this) {
             self::Invoice => Heroicon::OutlinedDocumentText,
             self::Contact => Heroicon::OutlinedEnvelope,
+            self::Quote => Heroicon::OutlinedDocumentText,
         };
     }
 }

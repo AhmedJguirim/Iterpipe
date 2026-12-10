@@ -395,10 +395,10 @@ describe('refusals write nothing', function () {
             $old = Contact::factory()->create(['organization_id' => $test->acme->id, 'name' => 'Old Zoé', 'email' => 'zoe@client.test', 'do_not_email' => true]);
             $old->delete();
         }],
-        'organization cap' => ['Too many invoice emails', 'This organization has sent 50 invoice emails in the last 24 hours. Try again later.', function ($test) {
+        'organization cap' => ['Too many invoice emails', 'This organization has sent 50 invoice and quote emails in the last 24 hours. Try again later.', function ($test) {
             RateLimiter::increment('invoice-mails:organization:'.$test->acme->id, InvoiceMailLimits::WINDOW_SECONDS, 50);
         }],
-        'user cap across organizations' => ['Too many invoice emails', 'You have sent 30 invoice emails in the last 24 hours. Try again later.', function ($test) {
+        'user cap across organizations' => ['Too many invoice emails', 'You have sent 30 invoice and quote emails in the last 24 hours. Try again later.', function ($test) {
             RateLimiter::increment('invoice-mails:user:'.$test->olga->id, InvoiceMailLimits::WINDOW_SECONDS, 30);
         }],
         'global daily budget' => ['Too many invoice emails', 'The app has reached its email limit for today. Try again after midnight UTC.', function () {

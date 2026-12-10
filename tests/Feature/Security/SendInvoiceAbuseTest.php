@@ -218,7 +218,7 @@ it('stops repeated sends at the user cap', function () {
     }
 
     $page->callAction('sendInvoice', abuseData('billing@client.test'))
-        ->assertNotified(Notification::make()->danger()->title('Too many invoice emails')->body('You have sent 30 invoice emails in the last 24 hours. Try again later.'));
+        ->assertNotified(Notification::make()->danger()->title('Too many invoice emails')->body('You have sent 30 invoice and quote emails in the last 24 hours. Try again later.'));
 
     expect(abuseSentMessages())->toBe(30)
         ->and(OutboundEmail::withoutGlobalScopes()->count())->toBe(30)

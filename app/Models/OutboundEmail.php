@@ -42,11 +42,18 @@ class OutboundEmail extends Model
 
     public const string REASON_ATTACHMENT_MISSING = 'attachment_missing';
 
+    public const string REASON_QUOTE_MISSING = 'quote_missing';
+
+    public const string REASON_QUOTE_CLOSED = 'quote_closed';
+
+    public const string REASON_QUOTE_ATTACHMENT_TOO_LARGE = 'quote_attachment_too_large';
+
     protected $fillable = [
         'organization_id',
         'sender_id',
         'contact_id',
         'invoice_id',
+        'quote_id',
         'kind',
         'recipient_email',
         'status',
@@ -91,6 +98,9 @@ class OutboundEmail extends Model
             self::REASON_CONTACT_UNAVAILABLE => 'The contact was deleted or merged before the email left.',
             self::REASON_RECIPIENT_CHANGED => "The contact's email address changed before the email left. Check it and send again.",
             self::REASON_ATTACHMENT_MISSING => 'An attachment was no longer available when the email was due to leave. Send it again with the files.',
+            self::REASON_QUOTE_MISSING => 'The quote was deleted before the email left.',
+            self::REASON_QUOTE_CLOSED => 'The quote was moved back to Draft, declined or marked expired before the email left.',
+            self::REASON_QUOTE_ATTACHMENT_TOO_LARGE => 'The quote PDF is larger than 5 MB.',
             default => null,
         };
     }
@@ -125,5 +135,13 @@ class OutboundEmail extends Model
     public function invoice(): BelongsTo
     {
         return $this->belongsTo(Invoice::class);
+    }
+
+    /**
+     * @return BelongsTo<Quote, $this>
+     */
+    public function quote(): BelongsTo
+    {
+        return $this->belongsTo(Quote::class);
     }
 }

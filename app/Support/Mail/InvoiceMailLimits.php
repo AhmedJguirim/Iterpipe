@@ -41,14 +41,14 @@ final class InvoiceMailLimits
         if (RateLimiter::increment($organizationKey, self::WINDOW_SECONDS) > self::ORGANIZATION_PER_DAY) {
             RateLimiter::decrement($organizationKey, self::WINDOW_SECONDS);
 
-            return 'This organization has sent '.self::ORGANIZATION_PER_DAY.' invoice emails in the last 24 hours. Try again later.';
+            return 'This organization has sent '.self::ORGANIZATION_PER_DAY.' invoice and quote emails in the last 24 hours. Try again later.';
         }
 
         if (RateLimiter::increment($userKey, self::WINDOW_SECONDS) > self::USER_PER_DAY) {
             RateLimiter::decrement($userKey, self::WINDOW_SECONDS);
             RateLimiter::decrement($organizationKey, self::WINDOW_SECONDS);
 
-            return 'You have sent '.self::USER_PER_DAY.' invoice emails in the last 24 hours. Try again later.';
+            return 'You have sent '.self::USER_PER_DAY.' invoice and quote emails in the last 24 hours. Try again later.';
         }
 
         return null;

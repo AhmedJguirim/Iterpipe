@@ -322,7 +322,7 @@ it('has the ledger columns and the cascades the ticket names', function () {
 it('keeps no subject or body column in the ledger', function () {
     expect(Schema::getColumnListing('outbound_emails'))->toBe([
         'id', 'organization_id', 'sender_id', 'contact_id', 'invoice_id', 'kind', 'recipient_email', 'status',
-        'status_reason', 'provider_message_id', 'sent_at', 'created_at', 'updated_at',
+        'status_reason', 'provider_message_id', 'sent_at', 'created_at', 'updated_at', 'quote_id',
     ]);
 });
 

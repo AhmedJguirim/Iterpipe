@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Quotes\Schemas;
 use App\Enums\Currency;
 use App\Models\Company;
 use App\Models\Contact;
+use App\Models\OutboundEmail;
 use App\Models\Quote;
 use App\Models\QuoteLine;
 use Filament\Infolists\Components\RepeatableEntry;
@@ -123,6 +124,38 @@ class QuoteInfolist
                         TextEntry::make('tax_exempt_note')
                             ->label('VAT exempt note')
                             ->visible(fn (Quote $record): bool => filled($record->tax_exempt_note)),
+                    ]),
+
+                Section::make('Emails')
+                    ->visible(fn (Quote $record): bool => $record->outboundEmails()->exists())
+                    ->description(fn (Quote $record): ?string => $record->outboundEmails()->count() > 50 ? 'The 50 most recent emails are shown.' : null)
+                    ->schema([
+                        RepeatableEntry::make('outboundEmails')
+                            ->hiddenLabel()
+                            ->state(fn (Quote $record) => $record->outboundEmails()->with('sender')->latest('created_at')->latest('id')->limit(50)->get())
+                            ->table([
+                                TableColumn::make('Date'),
+                                TableColumn::make('To'),
+                                TableColumn::make('Sent by'),
+                                TableColumn::make('Status'),
+                                TableColumn::make('Detail'),
+                            ])
+                            ->schema([
+                                TextEntry::make('created_at')
+                                    ->dateTime('M j, Y g:i A'),
+
+                                TextEntry::make('recipient_email'),
+
+                                TextEntry::make('sender.name')
+                                    ->placeholder('Deleted user'),
+
+                                TextEntry::make('status')
+                                    ->badge(),
+
+                                TextEntry::make('status_reason')
+                                    ->state(fn (OutboundEmail $record): ?string => $record->statusReasonText())
+                                    ->placeholder('—'),
+                            ]),
                     ]),
             ]);
     }

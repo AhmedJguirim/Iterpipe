@@ -49,7 +49,7 @@ test('the 51st mail of an organization is refused and the user counter is untouc
     RateLimiter::increment('invoice-mails:user:'.$this->ada->id, InvoiceMailLimits::WINDOW_SECONDS, 3);
 
     expect(InvoiceMailLimits::claim($this->acme, $this->ada))
-        ->toBe('This organization has sent 50 invoice emails in the last 24 hours. Try again later.')
+        ->toBe('This organization has sent 50 invoice and quote emails in the last 24 hours. Try again later.')
         ->and(limitsMailOrganizationCount($this->acme))->toBe(50)
         ->and(limitsMailUserCount($this->ada))->toBe(3);
 });
@@ -66,7 +66,7 @@ test('the 31st mail of a user across organizations is refused and the organizati
     RateLimiter::increment('invoice-mails:organization:'.$this->acme->id, InvoiceMailLimits::WINDOW_SECONDS, 20);
 
     expect(InvoiceMailLimits::claim($this->acme, $this->olga))
-        ->toBe('You have sent 30 invoice emails in the last 24 hours. Try again later.')
+        ->toBe('You have sent 30 invoice and quote emails in the last 24 hours. Try again later.')
         ->and(limitsMailOrganizationCount($this->acme))->toBe(20)
         ->and(limitsMailUserCount($this->olga))->toBe(30);
 });
@@ -81,7 +81,7 @@ test('the user counter is shared by every organization of the user', function ()
     }
 
     expect(InvoiceMailLimits::claim($this->acme, $this->olga))
-        ->toBe('You have sent 30 invoice emails in the last 24 hours. Try again later.')
+        ->toBe('You have sent 30 invoice and quote emails in the last 24 hours. Try again later.')
         ->and(limitsMailOrganizationCount($this->acme))->toBe(20)
         ->and(limitsMailOrganizationCount($this->globex))->toBe(10);
 });
