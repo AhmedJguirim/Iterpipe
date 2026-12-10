@@ -7,6 +7,7 @@ use App\Enums\OrganizationRole;
 use App\Enums\TaskStatus;
 use App\Filament\Actions\QuickTaskAction;
 use App\Filament\Resources\Deals\Pages\DealPipeline;
+use App\Filament\Resources\Quotes\QuoteResource;
 use App\Models\Activity;
 use App\Models\Contact;
 use App\Models\Deal;
@@ -134,7 +135,7 @@ test('who sees which quick action', function (OrganizationRole $role, bool $visi
 
     $component = ($this->openDrawer)();
 
-    foreach (['moveStage', 'logActivity', 'addTask', 'editDeal'] as $name) {
+    foreach (['moveStage', 'logActivity', 'addTask', 'editDeal', 'createQuote'] as $name) {
         expect(($this->childVisible)($component, $name))->toBe($visible, $name);
     }
 
@@ -152,7 +153,13 @@ test('the footer lists the quick actions in order, the full page link last', fun
         ->values()
         ->all();
 
-    expect($extra)->toBe(['moveStage', 'logActivity', 'addTask', 'editDeal', 'openFullPage']);
+    expect($extra)->toBe(['moveStage', 'logActivity', 'addTask', 'editDeal', 'createQuote', 'openFullPage']);
+});
+
+test('Create Quote in the drawer opens the quote form prefilled with the deal', function () {
+    $action = ($this->openDrawer)()->instance()->getMountedAction()->getModalAction('createQuote');
+
+    expect($action->getUrl())->toBe(QuoteResource::getUrl('create', ['deal' => $this->deal->id]));
 });
 
 test('move stage moves the card to the bottom of the column and updates the drawer', function () {

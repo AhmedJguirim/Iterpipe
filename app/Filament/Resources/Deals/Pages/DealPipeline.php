@@ -8,6 +8,8 @@ use App\Filament\Actions\QuickTaskAction;
 use App\Filament\Resources\Deals\DealResource;
 use App\Filament\Resources\Deals\Schemas\DealDrawerInfolist;
 use App\Filament\Resources\Deals\Schemas\DealForm;
+use App\Filament\Resources\Quotes\QuoteResource;
+use App\Filament\Support\AbilityCheck;
 use App\Filament\Support\Concerns\ResolvesReadableTableRecordKeys;
 use App\Filament\Support\Concerns\SanitizesTableSearch;
 use App\Filament\Support\Filters\OptionSelectFilter;
@@ -15,6 +17,7 @@ use App\Filament\Support\Filters\RecordKeySelectFilter;
 use App\Filament\Support\RecordKeyField;
 use App\Models\Deal;
 use App\Models\PipelineStage;
+use App\Models\Quote;
 use App\Services\Deals\DealStageMover;
 use App\Services\Deals\DefaultPipeline;
 use App\Support\NotificationText;
@@ -132,6 +135,12 @@ class DealPipeline extends BoardResourcePage
                         QuickTaskAction::makeForDeal()
                             ->after(fn (Action $action) => $this->refreshDrawerDeal($action)),
                         $this->editDealAction(),
+                        Action::make('createQuote')
+                            ->authorize(AbilityCheck::for('create', Quote::class))
+                            ->label('Create Quote')
+                            ->icon(Heroicon::OutlinedDocumentDuplicate)
+                            ->color('gray')
+                            ->url(fn (?Deal $record): ?string => $record === null ? null : QuoteResource::getUrl('create', ['deal' => $record->getKey()])),
                         Action::make('openFullPage')
                             ->label('Open full page')
                             ->icon(Heroicon::OutlinedArrowTopRightOnSquare)

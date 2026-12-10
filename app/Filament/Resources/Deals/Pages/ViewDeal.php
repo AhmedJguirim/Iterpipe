@@ -14,9 +14,11 @@ use App\Filament\Resources\Deals\Widgets\DealDetailsWidget;
 use App\Filament\Resources\Deals\Widgets\DealInvoicesWidget;
 use App\Filament\Resources\Deals\Widgets\DealStageHistoryWidget;
 use App\Filament\Resources\Invoices\InvoiceResource;
+use App\Filament\Resources\Quotes\QuoteResource;
 use App\Filament\Support\AbilityCheck;
 use App\Models\Deal;
 use App\Models\Invoice;
+use App\Models\Quote;
 use App\Services\Deals\DealStageMover;
 use App\Services\Deals\DefaultPipeline;
 use Filament\Actions\Action;
@@ -101,6 +103,15 @@ class ViewDeal extends Page
                 ->icon(Heroicon::OutlinedDocumentCurrencyDollar)
                 ->color('gray')
                 ->url(fn (): string => InvoiceResource::getUrl('create', [
+                    'deal' => $this->getRecord()->getKey(),
+                ])),
+
+            Action::make('createQuote')
+                ->authorize(AbilityCheck::for('create', Quote::class))
+                ->label('Create Quote')
+                ->icon(Heroicon::OutlinedDocumentDuplicate)
+                ->color('gray')
+                ->url(fn (): string => QuoteResource::getUrl('create', [
                     'deal' => $this->getRecord()->getKey(),
                 ])),
 

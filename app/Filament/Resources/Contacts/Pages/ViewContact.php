@@ -11,8 +11,11 @@ use App\Filament\Actions\SendContactEmailAction;
 use App\Filament\Resources\Contacts\ContactResource;
 use App\Filament\Resources\Contacts\Widgets\ContactActivityFeed;
 use App\Filament\Resources\Contacts\Widgets\ContactDetailsWidget;
+use App\Filament\Resources\Quotes\QuoteResource;
+use App\Filament\Support\AbilityCheck;
 use App\Models\Contact;
 use App\Models\CustomField;
+use App\Models\Quote;
 use App\Support\MergedRecordText;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -83,6 +86,17 @@ class ViewContact extends Page
                 ->record($this->getRecord()),
 
             LogActivityAction::forContact(),
+
+            Action::make('createQuote')
+                ->authorize(AbilityCheck::for('create', Quote::class))
+                ->label('Create Quote')
+                ->icon(Heroicon::OutlinedDocumentDuplicate)
+                ->color('gray')
+                ->visible(! $this->getRecord()->isMerged() && ! $this->getRecord()->trashed())
+                ->url(fn (): string => QuoteResource::getUrl('create', [
+                    'contact' => $this->getRecord()->getKey(),
+                ])),
+
             Action::make('customFields')
                 ->label('Custom Fields')
                 ->icon(Heroicon::OutlinedAdjustmentsHorizontal)
