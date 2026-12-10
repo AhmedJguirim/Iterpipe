@@ -2,6 +2,7 @@
 
 use App\Enums\OrganizationRole;
 use App\Models\Activity;
+use App\Models\CatalogItem;
 use App\Models\Company;
 use App\Models\CompanyCustomField;
 use App\Models\CompanyType;
@@ -19,6 +20,7 @@ use App\Models\Tag;
 use App\Models\Task;
 use App\Models\User;
 use App\Policies\ActivityPolicy;
+use App\Policies\CatalogItemPolicy;
 use App\Policies\CompanyCustomFieldPolicy;
 use App\Policies\CompanyPolicy;
 use App\Policies\CompanyTypePolicy;
@@ -54,6 +56,7 @@ function authorizationModels(): array
         'company custom field' => [CompanyCustomField::class, true, CompanyCustomFieldPolicy::class],
         'pipeline stage' => [PipelineStage::class, true, PipelineStagePolicy::class],
         'lost reason' => [LostReason::class, true, LostReasonPolicy::class],
+        'catalog item' => [CatalogItem::class, true, CatalogItemPolicy::class],
         'email template' => [EmailTemplate::class, true, EmailTemplatePolicy::class],
         'tag' => [Tag::class, false, TagPolicy::class],
         'segment' => [Segment::class, false, SegmentPolicy::class],

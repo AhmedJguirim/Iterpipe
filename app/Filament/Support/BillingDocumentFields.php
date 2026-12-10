@@ -35,7 +35,7 @@ final class BillingDocumentFields
 {
     private const QUANTITY_MESSAGE = 'Enter a quantity above 0 with at most 2 decimals.';
 
-    private const UNIT_PRICE_MESSAGE = 'Enter a unit price of 0 or more with at most 2 decimals.';
+    public const UNIT_PRICE_MESSAGE = 'Enter a unit price of 0 or more with at most 2 decimals.';
 
     public const TAX_RATE_MESSAGE = 'Enter a tax rate from 0 to 100 with at most 2 decimals.';
 

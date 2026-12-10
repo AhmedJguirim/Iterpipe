@@ -5,6 +5,7 @@ use App\Filament\Resources\Companies\Pages\ListCompanies;
 use App\Filament\Resources\Contacts\Pages\EditContact;
 use App\Filament\Resources\Contacts\Pages\ListContacts;
 use App\Models\Address;
+use App\Models\CatalogItem;
 use App\Models\Company;
 use App\Models\CompanyCustomField;
 use App\Models\CompanyType;
@@ -38,6 +39,7 @@ it('refuses to permanently delete records', function (Closure $makeRecord) {
     'company' => fn () => Company::factory()->for($this->org)->create(),
     'company type' => fn () => CompanyType::factory()->for($this->org)->create(),
     'lost reason' => fn () => LostReason::factory()->for($this->org)->create(),
+    'catalog item' => fn () => CatalogItem::factory()->for($this->org)->create(),
     'custom field' => fn () => CustomField::factory()->for($this->org)->create(),
     'company custom field' => fn () => CompanyCustomField::factory()->for($this->org)->create([
     ]),

@@ -8,6 +8,7 @@ use App\Enums\InvoiceStatus;
 use App\Enums\OrganizationRole;
 use App\Enums\SegmentConditionType;
 use App\Enums\SegmentOperator;
+use App\Filament\Resources\CatalogItems\Pages\ManageCatalogItems;
 use App\Filament\Resources\Companies\Pages\CreateCompany;
 use App\Filament\Resources\Companies\Pages\EditCompany;
 use App\Filament\Resources\Companies\Pages\ListCompanies;
@@ -38,6 +39,7 @@ use App\Filament\Resources\Tags\Pages\ListTags;
 use App\Filament\Resources\Tasks\Pages\ListTasks;
 use App\Http\Controllers\LegalPageController;
 use App\Models\Activity;
+use App\Models\CatalogItem;
 use App\Models\Company;
 use App\Models\CompanyType;
 use App\Models\Contact;
@@ -76,6 +78,7 @@ dataset('xssListPages', [
     'ListCustomFields' => [ListCustomFields::class],
     'ManageCompanyTypes' => [ManageCompanyTypes::class],
     'ManageLostReasons' => [ManageLostReasons::class],
+    'ManageCatalogItems' => [ManageCatalogItems::class],
     'ManageEmailTemplates' => [ManageEmailTemplates::class],
 ]);
 
@@ -102,6 +105,7 @@ describe('list pages', function () {
     test('a name typed as markup is shown as text', function (string $page, string $payload) {
         $type = CompanyType::factory()->create(['organization_id' => $this->org->id, 'name' => $payload]);
         LostReason::factory()->create(['organization_id' => $this->org->id, 'name' => $payload]);
+        CatalogItem::factory()->create(['organization_id' => $this->org->id, 'name' => $payload, 'description' => $payload]);
         EmailTemplate::factory()->create(['organization_id' => $this->org->id, 'name' => $payload, 'subject' => $payload]);
         $company = ($this->companyNamed)($payload, ['company_type_id' => $type->id]);
         $contact = ($this->contactNamed)($payload);
