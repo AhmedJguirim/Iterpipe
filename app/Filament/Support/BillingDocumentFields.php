@@ -4,6 +4,7 @@ namespace App\Filament\Support;
 
 use App\Enums\Currency;
 use App\Filament\Support\StateCasts\RecordKeyStateCast;
+use App\Models\CatalogItem;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Deal;
@@ -12,6 +13,7 @@ use App\Models\Quote;
 use App\Services\Deals\DealCompany;
 use App\Support\LineMath;
 use App\Support\MoneyLimit;
+use App\Support\NotificationText;
 use App\Support\Tenancy\CurrentOrganization;
 use Closure;
 use Filament\Forms\Components\Repeater;
@@ -19,6 +21,7 @@ use Filament\Forms\Components\Repeater\TableColumn;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Illuminate\Database\Eloquent\Builder;
@@ -254,6 +257,7 @@ final class BillingDocumentFields
         return Repeater::make('lines')
             ->label('Lines')
             ->table([
+                TableColumn::make('Catalog'),
                 TableColumn::make('Description'),
                 TableColumn::make('Quantity'),
                 TableColumn::make('Unit price'),
@@ -261,6 +265,15 @@ final class BillingDocumentFields
                 TableColumn::make('Total'),
             ])
             ->schema([
+                RecordKeyField::select('catalog_item_id')
+                    ->hiddenLabel()
+                    ->placeholder('Pick from catalog')
+                    ->options(fn (): array => self::catalogItemOptions())
+                    ->searchable()
+                    ->live()
+                    ->dehydrated(false)
+                    ->validatedWhenNotDehydrated(false)
+                    ->afterStateUpdated(fn (mixed $state, Get $get, Set $set) => self::fillLineFromCatalogItem($document, $state, $get, $set)),
                 TextInput::make('description')
                     ->hiddenLabel()
                     ->required()
@@ -334,8 +347,94 @@ final class BillingDocumentFields
             ->reorderableWithDragAndDrop()
             ->reorderableWithButtons(false)
             ->disabled(fn (Invoice|Quote|null $record): bool => $linesLockReason($record) !== null)
-            ->helperText(fn (Invoice|Quote|null $record): ?string => $linesLockReason($record))
+            ->helperText(fn (Invoice|Quote|null $record, Get $get): ?string => $linesLockReason($record) ?? self::catalogCurrencyHint($document, $get))
             ->columnSpanFull();
+    }
+
+    /**
+     * The organization's active catalog items by name, labelled with their price in the home currency.
+     *
+     * @return array<int, string>
+     */
+    public static function catalogItemOptions(): array
+    {
+        return CatalogItem::query()
+            ->orderBy('name')
+            ->orderBy('id')
+            ->get()
+            ->mapWithKeys(fn (CatalogItem $item): array => [
+                $item->id => $item->name.' — '.Number::currency((float) $item->unit_price, self::homeCurrencyCode(), precision: 2),
+            ])
+            ->all();
+    }
+
+    /**
+     * A pick copies the item's description, unit price and tax rate into the line (the line keeps a copy, never a link)
+     * and sends the select back to its placeholder. An unknown, archived or foreign item fills nothing. In a document
+     * currency other than the home currency the number is copied as is and the user is told to check it.
+     *
+     * @param  'invoice'|'quote'  $document
+     */
+    private static function fillLineFromCatalogItem(string $document, mixed $state, Get $get, Set $set): void
+    {
+        $key = RecordKeyStateCast::toKey($state);
+
+        if ($key === null) {
+            return;
+        }
+
+        $item = CatalogItem::query()->find($key);
+
+        if ($item === null) {
+            Notification::make()
+                ->danger()
+                ->title('Item not found')
+                ->body('This item is no longer in the catalog. Pick another one or type the line.')
+                ->send();
+            $set('catalog_item_id', null);
+
+            return;
+        }
+
+        $set('description', $item->lineDescription());
+        $set('unit_price', $item->unit_price);
+        $set('tax_rate', $item->tax_rate ?? self::lineDefaultRate($get('../../default_tax_rate')));
+
+        if (blank($get('quantity'))) {
+            $set('quantity', '1');
+        }
+
+        $home = self::homeCurrencyCode();
+        $documentCurrency = self::currencyCode($get('../../currency'));
+
+        if ($documentCurrency !== $home) {
+            $price = number_format((float) $item->unit_price, 2);
+
+            Notification::make()
+                ->warning()
+                ->title('Check the unit price')
+                ->body(NotificationText::plain("\"{$item->name}\" costs {$price} {$home} in the catalog. The number was copied as is to this {$documentCurrency} {$document}: change it if needed."))
+                ->send();
+        }
+
+        $set('catalog_item_id', null);
+    }
+
+    /**
+     * The standing hint under the lines when the document is not in the home currency and the catalog has items.
+     *
+     * @param  'invoice'|'quote'  $document
+     */
+    private static function catalogCurrencyHint(string $document, Get $get): ?string
+    {
+        $home = self::homeCurrencyCode();
+        $documentCurrency = self::currencyCode($get('currency'));
+
+        if ($documentCurrency === $home || ! CatalogItem::query()->exists()) {
+            return null;
+        }
+
+        return "Catalog prices are in {$home}. A price picked from the catalog is copied as is: check it for this {$documentCurrency} {$document}.";
     }
 
     /**

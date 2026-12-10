@@ -19,6 +19,7 @@ use App\Filament\Widgets\KpiOverviewWidget;
 use App\Filament\Widgets\MoneyOwedWidget;
 use App\Filament\Widgets\OverdueInvoicesWidget;
 use App\Models\Activity;
+use App\Models\CatalogItem;
 use App\Models\Company;
 use App\Models\CompanyCustomField;
 use App\Models\CompanyType;
@@ -333,6 +334,30 @@ test('it consulting seeder seeds a second organization with lookalike data for c
 
     expect(Contact::query()->count())->toBe(20)
         ->and(Segment::query()->where('name', 'VIP')->sole()->contacts()->pluck('name')->all())->not->toContain('Globex Alice');
+});
+
+test('it consulting seeder seeds the catalog with one archived item', function () {
+    $this->seed(ItConsultingSeeder::class);
+    $this->seed(ItConsultingSeeder::class);
+
+    $testUser = User::query()->where('email', 'test@example.com')->firstOrFail();
+    $globex = Organization::query()->where('slug', 'globex-demo')->sole();
+
+    $this->actingAs($testUser);
+    Filament::setTenant($testUser->personalOrganization());
+
+    $items = CatalogItem::query()->orderBy('name')->get()->keyBy('name');
+
+    expect($items->keys()->all())->toBe(['Consulting day', 'Discovery workshop (half day)', 'Security audit', 'Workshop summary report'])
+        ->and(CatalogItem::onlyTrashed()->pluck('name')->all())->toBe(['Legacy support hour'])
+        ->and($items['Consulting day']->description)->toBe('Senior IT consulting (day)')
+        ->and($items['Consulting day']->unit_price)->toBe('650.00')
+        ->and($items['Security audit']->tax_rate)->toBe('20.00');
+
+    Filament::setTenant($globex);
+
+    expect(CatalogItem::query()->pluck('unit_price', 'name')->all())->toBe(['Consulting day' => '999.00'])
+        ->and(CatalogItem::withTrashed()->count())->toBe(1);
 });
 
 test('it consulting seeder has one user per role in the demo organization', function () {

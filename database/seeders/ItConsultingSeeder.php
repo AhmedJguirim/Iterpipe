@@ -23,6 +23,7 @@ use App\Enums\TaskType;
 use App\Jobs\SyncSegmentMembership;
 use App\Models\Activity;
 use App\Models\Address;
+use App\Models\CatalogItem;
 use App\Models\Company;
 use App\Models\CompanyCustomField;
 use App\Models\CompanyType;
@@ -176,6 +177,8 @@ class ItConsultingSeeder extends Seeder
 
         app(TenantContext::class)->run($organization->getKey(), function () use ($organization): void {
             $vip = Tag::firstOrCreate(['organization_id' => $organization->id, 'name' => 'VIP'], ['color' => '#8b5cf6']);
+
+            CatalogItem::firstOrCreate(['organization_id' => $organization->id, 'name' => 'Consulting day'], ['unit_price' => '999.00']);
 
             $contacts = [
                 ['name' => 'Globex Alice', 'email' => 'alice@globex.test', 'tags' => [$vip->id]],
@@ -711,6 +714,7 @@ class ItConsultingSeeder extends Seeder
         ];
 
         $this->seedLostReasons($org);
+        $this->seedCatalogItems($org);
 
         $stages = DefaultPipeline::stagesOf($org->id)->keyBy('name');
         $reasons = LostReason::query()->pluck('id', 'name');
@@ -1130,6 +1134,32 @@ class ItConsultingSeeder extends Seeder
     {
         foreach (['Price too high', 'Went with a competitor', 'No budget', 'Bad timing', 'No response'] as $name) {
             LostReason::firstOrCreate(['organization_id' => $org->id, 'name' => $name]);
+        }
+    }
+
+    /**
+     * The demo catalog: five items in the organization's home currency, one of them archived. The two workshop items
+     * match the lines of the demo draft invoice.
+     */
+    private function seedCatalogItems(Organization $org): void
+    {
+        $items = [
+            ['name' => 'Consulting day', 'description' => 'Senior IT consulting (day)', 'unit_price' => '650.00', 'tax_rate' => null],
+            ['name' => 'Discovery workshop (half day)', 'description' => null, 'unit_price' => '1500.00', 'tax_rate' => null],
+            ['name' => 'Workshop summary report', 'description' => null, 'unit_price' => '500.00', 'tax_rate' => null],
+            ['name' => 'Security audit', 'description' => 'Security audit, fixed price', 'unit_price' => '4800.00', 'tax_rate' => '20.00'],
+            ['name' => 'Legacy support hour', 'description' => null, 'unit_price' => '90.00', 'tax_rate' => null],
+        ];
+
+        foreach ($items as $values) {
+            $item = CatalogItem::withTrashed()->firstOrCreate(
+                ['organization_id' => $org->id, 'name' => $values['name']],
+                ['description' => $values['description'], 'unit_price' => $values['unit_price'], 'tax_rate' => $values['tax_rate']],
+            );
+
+            if ($values['name'] === 'Legacy support hour' && ! $item->trashed()) {
+                $item->delete();
+            }
         }
     }
 
