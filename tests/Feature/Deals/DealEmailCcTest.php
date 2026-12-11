@@ -54,7 +54,7 @@ function dealCcHelperText(Select $select): string
 
 function dealCcLastNotification(): array
 {
-    return collect(session('filament.notifications', []))->last();
+    return collect(sentFilamentNotificationData())->last();
 }
 
 beforeEach(function () {

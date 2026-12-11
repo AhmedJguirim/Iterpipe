@@ -115,8 +115,8 @@ test('the date pickers offer only the allowed years', function () {
     $form = Livewire::test(Dashboard::class)->set('filters.period', ReportPeriodPreset::Custom->value)->instance()->getFiltersForm();
 
     foreach (['from', 'to'] as $name) {
-        expect($form->getComponent($name)->getMinDate())->toBe(ReportPeriod::EARLIEST_DATE)
-            ->and($form->getComponent($name)->getMaxDate())->toBe(ReportPeriod::LATEST_DATE);
+        expect(substr((string) $form->getComponent($name)->getMinDate(), 0, 10))->toBe(ReportPeriod::EARLIEST_DATE)
+            ->and(substr((string) $form->getComponent($name)->getMaxDate(), 0, 10))->toBe(ReportPeriod::LATEST_DATE);
     }
 });
 

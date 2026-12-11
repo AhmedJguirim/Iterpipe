@@ -270,7 +270,7 @@ it('refuses in the method itself when the company or the form cannot be trusted'
 
     SendContactEmailAction::sendForCompany(Company::withTrashed()->findOrFail($this->company->id), $data);
 
-    $notification = collect(session('filament.notifications', []))->last();
+    $notification = collect(sentFilamentNotificationData())->last();
     expect($notification['status'])->toBe('danger')
         ->and($notification['title'])->toBe('Email not sent')
         ->and($notification['body'])->toBe($body);

@@ -83,7 +83,7 @@ describe('the table', function () {
         $b = ($this->company)('B', ['employees' => 500]);
         $c = ($this->company)('C');
 
-        Livewire::test(ListCompanies::class)
+        showTableColumn(Livewire::test(ListCompanies::class), 'employees')
             ->sortTable('employees', 'desc')
             ->assertCanSeeTableRecords([$b, $a, $c], inOrder: true);
     });
@@ -92,7 +92,7 @@ describe('the table', function () {
         $small = ($this->company)('Small', ['annual_revenue' => 1000]);
         $big = ($this->company)('Big', ['annual_revenue' => 180000000]);
 
-        Livewire::test(ListCompanies::class)
+        showTableColumn(Livewire::test(ListCompanies::class), 'annual_revenue')
             ->sortTable('annual_revenue', 'desc')
             ->assertCanSeeTableRecords([$big, $small], inOrder: true);
     });

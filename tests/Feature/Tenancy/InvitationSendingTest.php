@@ -259,7 +259,7 @@ test('the stored hash is not a working link', function () {
 
     $this->get(route('invite.accept', $invite->token_hash))->assertRedirect(Filament::getLoginUrl());
 
-    $bodies = collect(session('filament.notifications'))->pluck('body')->all();
+    $bodies = collect(sentFilamentNotificationData())->pluck('body')->all();
 
     expect($bodies)->toContain('This invitation link is invalid.')
         ->and(session('invite_id'))->toBeNull();
@@ -291,7 +291,7 @@ test('resending replaces the token', function () {
     });
 
     $this->get(route('invite.accept', $old))->assertRedirect(Filament::getLoginUrl());
-    expect(collect(session('filament.notifications'))->pluck('body')->all())->toContain('This invitation link is invalid.');
+    expect(collect(sentFilamentNotificationData())->pluck('body')->all())->toContain('This invitation link is invalid.');
 
     auth()->logout();
     session()->flush();

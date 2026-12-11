@@ -438,7 +438,7 @@ describe('email case', function () {
             ->post(route('invite.accept.store', $token))
             ->assertRedirect(Filament::getLoginUrl());
 
-        expect(collect(session('filament.notifications'))->pluck('body')->all())
+        expect(collect(sentFilamentNotificationData())->pluck('body')->all())
             ->toContain('This invitation was sent to bob@example.com, but you are logged in as rob@example.com. Please log out and try again, or use the correct account.')
             ->and($invite->organization->hasMember($rob))->toBeFalse()
             ->and($invite->fresh()->status)->toBe(InviteStatus::Pending);
@@ -533,7 +533,7 @@ describe('confirmation page and POST', function () {
 
         expect($this->acme->getMemberRole($this->bob))->toBe(OrganizationRole::Admin)
             ->and($this->invite->fresh()->status)->toBe(InviteStatus::Accepted)
-            ->and(collect(session('filament.notifications'))->pluck('title')->all())->toContain('Welcome to Acme!');
+            ->and(collect(sentFilamentNotificationData())->pluck('title')->all())->toContain('Welcome to Acme!');
     });
 
     test('the POST route is guarded by the web group and auth, and the form carries a CSRF token', function () {
@@ -559,7 +559,7 @@ describe('confirmation page and POST', function () {
             ->post(route('invite.accept.store', $this->token))
             ->assertRedirect(Filament::getLoginUrl());
 
-        expect(collect(session('filament.notifications'))->pluck('body')->all())
+        expect(collect(sentFilamentNotificationData())->pluck('body')->all())
             ->toContain('This invitation was sent to bob@example.com, but you are logged in as eve@example.com. Please log out and try again, or use the correct account.')
             ->and($this->acme->hasMember($eve))->toBeFalse()
             ->and($this->invite->fresh()->status)->toBe(InviteStatus::Pending);
@@ -579,7 +579,7 @@ describe('confirmation page and POST', function () {
             ->post(route('invite.accept.store', $token))
             ->assertRedirect(Filament::getLoginUrl());
 
-        expect(collect(session('filament.notifications'))->pluck('body')->all())->toContain($message)
+        expect(collect(sentFilamentNotificationData())->pluck('body')->all())->toContain($message)
             ->and($this->acme->hasMember($this->bob))->toBeFalse();
     })->with([
         'revoked' => ['revoked', 'This invitation has been revoked. Please contact the organization admin for a new invite.'],
@@ -614,10 +614,12 @@ describe('confirmation page and POST', function () {
             ->post(route('invite.accept.store', $this->token))
             ->assertRedirect(Filament::getLoginUrl());
 
+        $sent = collect(sentFilamentNotificationData());
+
         expect($raced)->toBeTrue()
             ->and($acme->members()->whereKey($bob->id)->count())->toBe(1)
-            ->and(collect(session('filament.notifications'))->pluck('body')->all())->toContain('This invitation has already been accepted.')
-            ->and(collect(session('filament.notifications'))->pluck('title')->all())->not->toContain('Welcome to Acme!');
+            ->and($sent->pluck('body')->all())->toContain('This invitation has already been accepted.')
+            ->and($sent->pluck('title')->all())->not->toContain('Welcome to Acme!');
     });
 
     test('acceptInvite attaches nothing for an invite that is no longer valid', function () {
@@ -628,7 +630,7 @@ describe('confirmation page and POST', function () {
 
         expect($accepted)->toBeFalse()
             ->and($this->acme->hasMember($this->bob))->toBeFalse()
-            ->and(session('filament.notifications'))->toBeNull();
+            ->and(sentFilamentNotificationData())->toBe([]);
     });
 });
 
@@ -662,5 +664,40 @@ describe('the plain token never reaches the session (BUG-62)', function () {
 
     test('the framework session middleware resolves to the app one', function () {
         expect(app(FrameworkStartSession::class))->toBeInstanceOf(StartSession::class);
+    });
+});
+
+describe('the refusal reaches the login page through the notification mailbox (REF-60)', function () {
+    $document = ['Sec-Fetch-Dest' => 'document'];
+
+    it('shows the message of a refused invitation link on the login page, once', function () use ($document) {
+        $this->withHeaders($document)->get(route('invite.accept', Str::random(64)))->assertRedirect(Filament::getLoginUrl());
+
+        $first = $this->withHeaders($document)->get(Filament::getLoginUrl())->assertOk();
+        $second = $this->withHeaders($document)->get(Filament::getLoginUrl())->assertOk();
+
+        expect($first->getContent())->toContain('This invitation link is invalid.')
+            ->and($second->getContent())->not->toContain('This invitation link is invalid.');
+    });
+
+    it('keeps the notification mailbox scope of the session across the redirect and the login page', function () use ($document) {
+        $this->withHeaders($document)->get(route('invite.accept', Str::random(64)))->assertRedirect(Filament::getLoginUrl());
+        $scope = session('filament.notifications.mailbox');
+
+        $this->withHeaders($document)->get(Filament::getLoginUrl())->assertOk();
+
+        expect($scope)->toBeString()->not->toBe('')
+            ->and(session('filament.notifications.mailbox'))->toBe($scope);
+    });
+
+    it('shows the message of a revoked invitation on the login page after the redirect', function () use ($document) {
+        $invite = OrganizationInvite::factory()->withToken($token = Str::random(64))->create(['email' => 'revoked@example.com']);
+        $invite->revoke();
+
+        $this->withHeaders($document)->get(route('invite.accept', $token))->assertRedirect(Filament::getLoginUrl());
+
+        $this->withHeaders($document)->get(Filament::getLoginUrl())
+            ->assertOk()
+            ->assertSee('This invitation has been revoked. Please contact the organization admin for a new invite.');
     });
 });

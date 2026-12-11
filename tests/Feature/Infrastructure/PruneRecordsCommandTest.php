@@ -107,7 +107,7 @@ it('shows the invalid-link message for the link of a pruned invitation', functio
 
     $this->get(OrganizationInvite::acceptUrl($token))->assertRedirect();
 
-    expect(collect(session('filament.notifications'))->pluck('body')->all())->toContain('This invitation link is invalid.');
+    expect(collect(sentFilamentNotificationData())->pluck('body')->all())->toContain('This invitation link is invalid.');
 });
 
 it('reports the counts and a second run deletes nothing', function () {
@@ -205,7 +205,7 @@ it('shows the invalid-link message for the link of a pruned pending invitation',
 
     $this->get(OrganizationInvite::acceptUrl($token))->assertRedirect();
 
-    expect(collect(session('filament.notifications'))->pluck('body')->all())->toContain('This invitation link is invalid.');
+    expect(collect(sentFilamentNotificationData())->pluck('body')->all())->toContain('This invitation link is invalid.');
 });
 
 it('refuses quietly a resend or revoke of an invitation pruned since the list was loaded', function (string $action) {

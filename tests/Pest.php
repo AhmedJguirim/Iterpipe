@@ -15,14 +15,18 @@ use App\Models\Segment;
 use App\Models\Task;
 use App\Notifications\ConfirmNewEmailAddress;
 use App\Services\Deals\DefaultPipeline;
+use Filament\Notifications\Notification as FilamentNotification;
+use Filament\Notifications\NotificationMailbox;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
+use Livewire\Features\SupportTesting\Testable;
 use Monolog\Handler\TestHandler;
 use Monolog\LogRecord;
 use OpenSpout\Common\Entity\Cell;
@@ -276,4 +280,41 @@ function invoiceLineState(string $description = 'Consulting', string $quantity =
     }
 
     return $line;
+}
+
+/**
+ * The raw arrays of the Filament notifications sent since the last read, oldest first. Filament 5.12 keeps them in a
+ * cache mailbox keyed by the session; reading empties it, like a page load does, so keep the result in a variable.
+ *
+ * @return array<int, array<string, mixed>>
+ */
+function sentFilamentNotificationData(): array
+{
+    $mailbox = app(NotificationMailbox::class);
+    $mailbox->flush();
+
+    return $mailbox->pull();
+}
+
+/**
+ * The Filament notifications sent since the last read, oldest first (empties the mailbox, see sentFilamentNotificationData()).
+ *
+ * @return Collection<int, FilamentNotification>
+ */
+function sentFilamentNotifications(): Collection
+{
+    return collect(sentFilamentNotificationData())->map(fn (array $data): FilamentNotification => FilamentNotification::fromArray($data))->values();
+}
+
+/**
+ * Switches a table column on through the column manager. Filament 5.12 ignores a sort on a column that is toggled hidden
+ * (`CanSortRecords.php:115`), so a test that sorts by a column hidden by default has to show it first.
+ */
+function showTableColumn(Testable $page, string $name): Testable
+{
+    $state = collect($page->instance()->getDefaultTableColumnState())
+        ->map(fn (array $column): array => $column['name'] === $name ? [...$column, 'isToggled' => true] : $column)
+        ->all();
+
+    return $page->call('applyTableColumnManager', $state);
 }

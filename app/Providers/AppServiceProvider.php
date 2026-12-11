@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Policies\SegmentPolicy;
 use App\Services\Segments\SegmentUsageIndex;
 use App\Support\Auth\CaseInsensitiveEmailUserProvider;
+use App\Support\Livewire\LoggedMethodAccess;
 use App\Support\Livewire\RefuseInternalMethodCalls;
 use App\Support\Livewire\RefuseMistypedCallArguments;
 use App\Support\Livewire\RefuseMistypedPropertyUpdates;
@@ -29,6 +30,7 @@ use App\Support\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Filament\Schemas\Components\StateCasts\DateTimeStateCast;
 use Filament\Support\Facades\FilamentTimezone;
+use Filament\Support\Livewire\MethodAccess;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
@@ -66,6 +68,8 @@ class AppServiceProvider extends ServiceProvider
             \Filament\Auth\Http\Responses\Contracts\LogoutResponse::class,
             LogoutResponse::class,
         );
+
+        $this->app->bind(MethodAccess::class, LoggedMethodAccess::class);
 
         $this->app->scoped(TenantContext::class);
         $this->app->scoped(SegmentUsageIndex::class);

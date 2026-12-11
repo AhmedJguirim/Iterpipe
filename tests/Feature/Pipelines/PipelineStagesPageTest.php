@@ -27,7 +27,6 @@ use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Select;
-use Filament\Notifications\Livewire\Notifications;
 use Filament\Support\Facades\FilamentColor;
 use Filament\Tables\Columns\TextColumn;
 use Illuminate\Database\Eloquent\Model;
@@ -624,11 +623,10 @@ describe('delete a stage', function () {
 
         Livewire::test(ManagePipelineStages::class)->callAction(($this->delete)('Lead'), ['target_stage_id' => ($this->stage)('<img src=x onerror=alert(1)>')->id]);
 
-        $notifications = new Notifications;
-        $notifications->mount();
+        $notifications = sentFilamentNotifications();
 
-        expect($notifications->notifications->last()->getTitle())->toContain('&lt;img src=x onerror=alert(1)&gt;')
-            ->and($notifications->notifications->last()->getTitle())->not->toContain('<img');
+        expect($notifications->last()->getTitle())->toContain('&lt;img src=x onerror=alert(1)&gt;')
+            ->and($notifications->last()->getTitle())->not->toContain('<img');
     });
 
     it('shows a hostile stage name as plain text in the refusal notification', function () {
@@ -645,11 +643,10 @@ describe('delete a stage', function () {
 
         $page->callMountedAction();
 
-        $notifications = new Notifications;
-        $notifications->mount();
+        $notifications = sentFilamentNotifications();
 
-        expect($notifications->notifications->last()->getTitle())->toContain('&lt;img src=x onerror=alert(1)&gt;')->toContain('&lt;b&gt;Hot&lt;/b&gt;')
-            ->and($notifications->notifications->last()->getTitle())->not->toContain('<img')->not->toContain('<b>');
+        expect($notifications->last()->getTitle())->toContain('&lt;img src=x onerror=alert(1)&gt;')->toContain('&lt;b&gt;Hot&lt;/b&gt;')
+            ->and($notifications->last()->getTitle())->not->toContain('<img')->not->toContain('<b>');
     });
 
     it('lets only admins and owners delete', function (OrganizationRole $role, bool $visible) {

@@ -16,7 +16,6 @@ use App\Services\Invoices\InvoiceLedger;
 use App\Services\Invoices\InvoiceLines;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
-use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -66,10 +65,9 @@ beforeEach(function () {
     $this->createPage = fn (array $lines): Testable => Livewire::test(CreateInvoice::class)
         ->fillForm(['contact_id' => $this->contact->id, 'lines' => $lines]);
     $this->lastNotification = function (): Notification {
-        $component = new Notifications;
-        $component->mount();
+        $component = sentFilamentNotifications();
 
-        return $component->notifications->last();
+        return $component->last();
     };
     $this->nothingWritten = function (): void {
         expect(Invoice::query()->count())->toBe(0)

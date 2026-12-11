@@ -23,7 +23,6 @@ use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
-use Filament\Notifications\Livewire\Notifications;
 use Livewire\Livewire;
 
 /*
@@ -231,11 +230,10 @@ test('a status action on the view page redirects to the view page', function () 
         ->callAction('markAsSent')
         ->assertRedirect(QuoteResource::getUrl('view', ['record' => $this->quote]));
 
-    $notification = new Notifications;
-    $notification->mount();
+    $notification = sentFilamentNotifications();
 
     expect($this->quote->fresh()->status)->toBe(QuoteStatus::Sent)
-        ->and($notification->notifications->last()->getTitle())->toBe('Quote marked as sent');
+        ->and($notification->last()->getTitle())->toBe('Quote marked as sent');
 });
 
 test('the confirm modals no longer talk about unsaved changes', function (QuoteStatus $status, string $name, string $description) {

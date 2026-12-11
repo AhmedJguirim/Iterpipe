@@ -12,6 +12,9 @@ use Livewire\Component;
  * a 419 and one security log line before the method runs (BUG-90, BUG-94). PHP calls never go through Livewire's `call`
  * event and are untouched.
  *
+ * Filament 5.12 refuses its own `#[Unexposed]` getters first; `LoggedMethodAccess` turns that 403 into the same logged
+ * 419. This list still covers the app names Filament does not mark (e.g. `segment`).
+ *
  * A name is added to the list only after checking that `vendor/filament/*` resources and dist do not call it from the
  * browser.
  */

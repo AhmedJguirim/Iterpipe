@@ -25,7 +25,6 @@ use App\Services\Companies\CompanyMerger;
 use App\Support\NotificationText;
 use Filament\Actions\RestoreAction;
 use Filament\Facades\Filament;
-use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -39,10 +38,9 @@ const COMPANY_MERGE_UI_STALE = 'One of these companies was deleted or merged in 
  */
 function companyMergeUiSentNotification(): array
 {
-    $component = new Notifications;
-    $component->mount();
+    $component = sentFilamentNotifications();
 
-    return $component->notifications->first(fn (Notification $notification): bool => $notification->getTitle() === 'Not merged')->toArray();
+    return $component->first(fn (Notification $notification): bool => $notification->getTitle() === 'Not merged')->toArray();
 }
 
 const COMPANY_MERGE_UI_TWO = 'Select exactly two companies to merge.';

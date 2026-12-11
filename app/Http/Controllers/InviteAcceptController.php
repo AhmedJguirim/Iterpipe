@@ -170,7 +170,8 @@ class InviteAcceptController extends Controller
     }
 
     /**
-     * Redirect to the login page with an error notification flashed to session.
+     * Redirect to the login page with an error notification; Filament keeps it in its notification mailbox (cache, keyed by the
+     * session) so it survives the redirect and shows on the login page (REF-60).
      * Used for all invalid/expired/revoked/mismatched invite scenarios.
      */
     private function redirectWithError(string $message): RedirectResponse
@@ -180,9 +181,6 @@ class InviteAcceptController extends Controller
             ->title('Invitation Error')
             ->body(NotificationText::plain($message))
             ->send();
-
-        // Flash notification to session so it survives the redirect
-        session()->flash('filament.notifications', session('filament.notifications', []));
 
         return redirect()->to(Filament::getLoginUrl());
     }

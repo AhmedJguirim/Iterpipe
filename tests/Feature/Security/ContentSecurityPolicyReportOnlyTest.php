@@ -285,11 +285,18 @@ describe('every inline script carries the request nonce', function () {
         $response = $this->get(Dashboard::getUrl())->assertOk();
         $nonce = cspNonce($response->headers->get('Content-Security-Policy'));
         $html = $response->getContent();
-        $open = '<script nonce="'.$nonce.'">\s*';
+        $open = '<script\s+nonce="'.$nonce.'"\s*>\s*';
 
         expect($html)->toMatch('/'.$open.'const loadDarkMode = \(\) => \{/')
-            ->and($html)->toMatch('/'.$open.'var collapsedGroups = JSON\.parse\(/')
+            ->and($html)->toMatch('/'.$open.'if \(! window\.Alpine\?\.store\(\'sidebar\'\)\) \{/')
             ->and($html)->toMatch('/'.$open.'loadDarkMode\(\)\s*<\/script>/');
+    });
+
+    it('shares the theme storage key between the landing page and the panel', function () {
+        $html = $this->get('/')->assertOk()->getContent();
+
+        expect($html)->toContain("localStorage.getItem('filament:theme:mode')")
+            ->and($html)->not->toContain("localStorage.getItem('theme')");
     });
 
     it('puts the nonce on the Flux appearance script of the auth pages', function () {

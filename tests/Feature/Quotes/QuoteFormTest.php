@@ -16,7 +16,6 @@ use App\Models\User;
 use App\Services\Quotes\QuoteLines;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
-use Filament\Notifications\Livewire\Notifications;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Livewire\Features\SupportTesting\Testable;
@@ -66,10 +65,9 @@ beforeEach(function () {
         return $quote->refresh();
     };
     $this->lastNotification = function () {
-        $component = new Notifications;
-        $component->mount();
+        $component = sentFilamentNotifications();
 
-        return $component->notifications->last();
+        return $component->last();
     };
     $this->nothingWritten = function (): void {
         expect(Quote::query()->count())->toBe(0)

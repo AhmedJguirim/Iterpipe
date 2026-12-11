@@ -34,7 +34,7 @@ it('puts empty company numbers last in both directions', function (string $colum
         'Empty' => Company::factory()->create(['organization_id' => $this->org->id, 'name' => 'Empty', $column => null]),
     ];
 
-    Livewire::test(ListCompanies::class)
+    showTableColumn(Livewire::test(ListCompanies::class), $column)
         ->sortTable($column, $direction)
         ->assertCanSeeTableRecords(array_map(fn (string $name): Company => $records[$name], $order), inOrder: true);
 })->with([

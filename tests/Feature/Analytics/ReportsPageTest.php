@@ -137,9 +137,18 @@ test('tab query strings never break the page', function (mixed $tab) {
 ]);
 
 test('the tabs have stable keys and are kept in the query string', function () {
-    $this->get(Reports::getUrl(tenant: $this->team->org))
+    $response = $this->get(Reports::getUrl(tenant: $this->team->org))
         ->assertOk()
         ->assertSee('isTabPersistedInQueryString: true', false)
-        ->assertSee("tabQueryStringKey: 'tab'", false)
-        ->assertSee('value="[&quot;sales-results&quot;,&quot;conversion&quot;,&quot;velocity&quot;,&quot;money&quot;,&quot;sources&quot;,&quot;team-activity&quot;]"', false);
+        ->assertSee("tabQueryStringKey: 'tab'", false);
+
+    $html = $response->getContent();
+    $order = [];
+
+    foreach (['sales-results', 'conversion', 'velocity', 'money', 'sources', 'team-activity'] as $key) {
+        $response->assertSee("isTabSelected('{$key}')", false);
+        $order[$key] = strpos($html, "isTabSelected('{$key}')");
+    }
+
+    expect(array_values($order))->toBe(collect($order)->sort()->values()->all());
 });

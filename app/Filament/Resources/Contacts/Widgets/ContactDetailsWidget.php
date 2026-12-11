@@ -17,20 +17,22 @@ class ContactDetailsWidget extends Widget
 
     protected function getViewData(): array
     {
-        if (! $this->record instanceof Contact) {
+        $contact = $this->record;
+
+        if (! $contact instanceof Contact) {
             return ['customFields' => collect(), 'segments' => collect()];
         }
 
-        $resolvedFields = $this->record->customFieldDefinitions()
+        $resolvedFields = $contact->customFieldDefinitions()
             ->map(fn (CustomField $field): array => [
                 'label' => $field->name,
-                'value' => $field->formatValue($this->record->customFieldValue($field->key)),
+                'value' => $field->formatValue($contact->customFieldValue($field->key)),
             ])
             ->filter(fn (array $field): bool => $field['value'] !== null);
 
         return [
             'customFields' => $resolvedFields,
-            'segments' => $this->record->segments()->orderBy('name')->get(),
+            'segments' => $contact->segments()->orderBy('name')->get(),
         ];
     }
 }

@@ -17,7 +17,6 @@ use Filament\Actions\RestoreAction;
 use Filament\Actions\RestoreBulkAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
-use Filament\Notifications\Livewire\Notifications;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -259,12 +258,11 @@ describe('deleting and restoring', function () {
             ->selectTableRecords([$this->audit, $this->consulting])
             ->callAction(TestAction::make(RestoreBulkAction::class)->table()->bulk());
 
-        $notifications = new Notifications;
-        $notifications->mount();
+        $notifications = sentFilamentNotifications();
 
         expect($this->consulting->fresh()->trashed())->toBeFalse()
             ->and($this->audit->fresh()->trashed())->toBeTrue()
-            ->and($notifications->notifications->last()->getBody())->toContain('An item named "Audit" already exists. Rename one of them first.');
+            ->and($notifications->last()->getBody())->toContain('An item named "Audit" already exists. Rename one of them first.');
     });
 
     it('shows the count when several items are kept deleted', function () {
@@ -278,11 +276,10 @@ describe('deleting and restoring', function () {
             ->selectTableRecords([$this->audit, $this->consulting])
             ->callAction(TestAction::make(RestoreBulkAction::class)->table()->bulk());
 
-        $notifications = new Notifications;
-        $notifications->mount();
+        $notifications = sentFilamentNotifications();
 
         expect(CatalogItem::onlyTrashed()->count())->toBe(2)
-            ->and($notifications->notifications->last()->getBody())->toContain('2 items were kept deleted because an active item with the same name already exists. Rename one of them first.');
+            ->and($notifications->last()->getBody())->toContain('2 items were kept deleted because an active item with the same name already exists. Rename one of them first.');
     });
 
     it('does not let the notification of a restore render markup', function () {
@@ -295,10 +292,9 @@ describe('deleting and restoring', function () {
             ->filterTable('trashed', true)
             ->callAction(TestAction::make(RestoreAction::class)->table($item));
 
-        $notifications = new Notifications;
-        $notifications->mount();
+        $notifications = sentFilamentNotifications();
 
-        expect($notifications->notifications->last()->getTitle())->not->toContain('<a href');
+        expect($notifications->last()->getTitle())->not->toContain('<a href');
     });
 });
 

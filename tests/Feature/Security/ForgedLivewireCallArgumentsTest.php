@@ -328,9 +328,17 @@ test('the refusal of an unbuildable parameter does not depend on debug mode', fu
     Livewire::test(ForgedCallArgumentsProbeComponent::class)->call('takesClosure')->assertStatus(419);
 });
 
-test('a nullable class parameter with a default is no longer built by the container since Laravel 13, so a browser call runs with the default', function () {
-    Livewire::test(ListDeals::class)->call('getTableSummarySelectedState')->assertStatus(200);
-    Livewire::test(ListContacts::class)->call('getTableSummarySelectedState', null, null)->assertStatus(200);
+test('a browser call to a Filament-unexposed getter is a logged 419 (Filament 5.12)', function () {
+    $log = fakeSecurityLog();
+
+    Livewire::test(ListDeals::class)->call('getTableSummarySelectedState')->assertStatus(419);
+    Livewire::test(ListContacts::class)->call('getTableSummarySelectedState', null, null)->assertStatus(419);
+
+    $lines = collect(securityLogEntries($log))->where('event', 'request.forged_payload')->values();
+
+    expect($lines)->toHaveCount(2)
+        ->and($lines->pluck('context.guard')->unique()->all())->toBe(['internal_method'])
+        ->and($lines->pluck('context.member')->unique()->all())->toBe(['getTableSummarySelectedState']);
 });
 
 test('a call with an unbuildable parameter over raw http answers 419 and a plain call answers 200', function () {

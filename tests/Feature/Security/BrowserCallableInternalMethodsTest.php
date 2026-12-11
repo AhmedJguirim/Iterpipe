@@ -8,10 +8,12 @@ use App\Filament\Resources\Deals\Pages\ListDeals;
 use App\Filament\Resources\Segments\Pages\SegmentRuleEngine;
 use App\Filament\Resources\Segments\Pages\ViewSegment;
 use App\Filament\Resources\Segments\RelationManagers\ContactsRelationManager;
+use App\Filament\Resources\Tags\Pages\ListTags;
 use App\Filament\Widgets\MyTasksWidget;
 use App\Models\Contact;
 use App\Models\Deal;
 use App\Models\Segment;
+use App\Models\Tag;
 use App\Models\User;
 use App\Support\Livewire\RefuseInternalMethodCalls;
 use Filament\Facades\Filament;
@@ -142,12 +144,14 @@ test('the methods Filament JS calls still work', function () {
 
     $this->actingAs($this->owner);
 
-    $component = Livewire::test(ListDeals::class)
-        ->call('mountAction', 'edit', [], ['table' => true, 'recordKey' => (string) $this->deal->id])
+    $tag = Tag::factory()->create(['organization_id' => $this->org->id, 'name' => 'Mountable']);
+
+    $component = Livewire::test(ListTags::class)
+        ->call('mountAction', 'delete', [], ['table' => true, 'recordKey' => (string) $tag->id])
         ->assertStatus(200);
 
     expect($component->get('mountedActions'))->toHaveCount(1)
-        ->and($component->instance()->getMountedAction()->getRecord()->is($this->deal))->toBeTrue()
+        ->and($component->instance()->getMountedAction()->getRecord()->is($tag))->toBeTrue()
         ->and(internalMethodLines($this->log))->toBe([]);
 });
 
@@ -170,9 +174,23 @@ test('the PHP path is untouched', function () {
 
 test('a different-case method name never reaches the getter', function () {
     $component = Livewire::test(ListDeals::class);
+    $component->call('gettablerecord', (string) $this->deal->id)->assertStatus(419);
 
-    expect(fn () => $component->call('gettablerecord', (string) $this->deal->id))->toThrow(Exception::class);
-    expect(internalMethodLines($this->log))->toBe([]);
+    $lines = internalMethodLines($this->log);
+
+    expect(json_encode($component->effects['returns'] ?? []))->not->toContain('Big Deal')
+        ->and($lines)->toHaveCount(1)
+        ->and($lines[0]['context'])->toMatchArray(['guard' => 'internal_method', 'member' => 'gettablerecord']);
+});
+
+test('a Filament getter that is not on the app list is refused the same way', function () {
+    $component = Livewire::test(ListDeals::class);
+    $component->call('getTableSummarySelectedState')->assertStatus(419);
+
+    $lines = internalMethodLines($this->log);
+
+    expect($lines)->toHaveCount(1)
+        ->and($lines[0]['context'])->toMatchArray(['guard' => 'internal_method', 'member' => 'getTableSummarySelectedState']);
 });
 
 test('the denied names are still real methods', function () {

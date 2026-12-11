@@ -26,7 +26,6 @@ use Filament\Actions\RestoreAction;
 use Filament\Actions\RestoreBulkAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
-use Filament\Notifications\Livewire\Notifications;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -200,12 +199,11 @@ describe('deleting', function () {
             ->selectTableRecords([$this->agency, $this->startup])
             ->callAction(TestAction::make(DeleteBulkAction::class)->table()->bulk());
 
-        $notifications = new Notifications;
-        $notifications->mount();
+        $notifications = sentFilamentNotifications();
 
         expect($this->agency->fresh()->trashed())->toBeFalse()
             ->and($this->startup->fresh()->trashed())->toBeTrue()
-            ->and($notifications->notifications->last()->getBody())->toContain('1 record was kept because it is used in the conditions of: "Agencies".');
+            ->and($notifications->last()->getBody())->toContain('1 record was kept because it is used in the conditions of: "Agencies".');
     });
 });
 

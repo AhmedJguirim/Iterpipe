@@ -16,7 +16,6 @@ use App\Support\Mail\ContactMailLimits;
 use App\Support\Security\VirusScanner;
 use App\Support\Security\VirusScanResult;
 use Filament\Facades\Filament;
-use Filament\Notifications\Livewire\Notifications;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
@@ -95,9 +94,8 @@ function virusScanTemporaryUploads(): array
  */
 function virusScanLastNotification(): array
 {
-    $notifications = new Notifications;
-    $notifications->mount();
-    $last = $notifications->notifications->last();
+    $notifications = sentFilamentNotifications();
+    $last = $notifications->last();
 
     return ['title' => (string) $last->getTitle(), 'body' => (string) $last->getBody(), 'status' => (string) $last->getStatus()];
 }
@@ -179,7 +177,7 @@ it('stops the email for an infected file, deletes that upload and gives the quot
         ->and($notification['status'])->toBe('danger')
         ->and($notification['body'])->toBe('plan.png looks like it contains a virus, so the email was not sent. Remove the file and try again.')
         ->and(virusScanTemporaryUploads())->toHaveCount(1)
-        ->and(virusScanTemporaryUploads()[0])->toEndWith('.pdf')
+        ->and(Storage::disk('tmp-for-tests')->get(virusScanTemporaryUploads()[0]))->toStartWith('%PDF')
         ->and($refused)->toHaveCount(1)
         ->and($refused[0]['context'])->toMatchArray(['reason' => 'virus', 'signature' => 'Win.Test.EICAR_HDB-1', 'contact_id' => $this->zoe->id])
         ->and(json_encode(securityLogEntries($this->log)))->not->toContain('plan.png');

@@ -44,7 +44,7 @@ function ppeAsk(string $email, ?string $name = null, ?string $password = 'passwo
 
 function ppeForgetClaimedNotifications(): void
 {
-    session()->forget('filament.claimed_notifications');
+    sentFilamentNotificationData();
 }
 
 function ppeSentCount(string $address): int
@@ -291,8 +291,7 @@ test('cancelling when the change is already gone does nothing', function () {
     $page->call('callMountedAction');
 
     expect(securityLogEntries($log))->toBe([])
-        ->and(session('filament.notifications'))->toBeNull()
-        ->and(session('filament.claimed_notifications'))->toBeNull();
+        ->and(sentFilamentNotificationData())->toBe([]);
 });
 
 test('the confirm link lands on the panel profile', function () {
@@ -328,7 +327,7 @@ test('opening the link twice changes nothing more', function () {
 
     $this->get($url);
     ppeForgetClaimedNotifications();
-    session()->forget('filament.notifications');
+    sentFilamentNotificationData();
     $log = fakeSecurityLog();
 
     $this->get($url)->assertRedirect(Filament::getPanel('admin')->getProfileUrl());
@@ -561,7 +560,7 @@ describe('hostile', function () {
             Livewire::test(EditProfile::class)->set('data.name', "Ann {$i}")->call('save');
         }
 
-        $claimed = session('filament.claimed_notifications');
+        $claimed = collect(sentFilamentNotificationData())->where('status', 'danger')->values()->all();
 
         expect($claimed)->toHaveCount(1)
             ->and($claimed[0]['title'])->toStartWith('Too many requests.')

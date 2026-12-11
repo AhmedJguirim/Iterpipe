@@ -24,7 +24,6 @@ use App\Services\Quotes\QuoteLines;
 use App\Services\Quotes\QuoteStatuses;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
-use Filament\Notifications\Livewire\Notifications;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -74,10 +73,9 @@ beforeEach(function () {
         return $quote->refresh();
     };
     $this->lastNotification = function () {
-        $component = new Notifications;
-        $component->mount();
+        $component = sentFilamentNotifications();
 
-        return $component->notifications->last();
+        return $component->last();
     };
     $this->invoiceCount = fn (): int => Invoice::query()->withoutGlobalScopes()->count();
 });

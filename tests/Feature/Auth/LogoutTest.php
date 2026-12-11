@@ -27,14 +27,13 @@ test('session is invalidated after logout', function () {
     $this->assertGuest();
 });
 
-test('logout flashes success notification to session', function () {
+test('logout queues the success notification in the notification mailbox', function () {
     $user = User::factory()->onboardingCompleted()->create();
 
     $this->actingAs($user)
         ->post(Filament::getLogoutUrl());
 
-    expect(session('filament.notifications'))->toBeArray()
-        ->and(session('filament.notifications'))->toHaveCount(1);
+    expect(sentFilamentNotificationData())->toHaveCount(1);
 });
 
 // AC-002: No access to protected routes after logout

@@ -150,7 +150,7 @@ test('removing a member deletes their other-case invitation rows too and the old
         ->get(route('invite.accept', $token))
         ->assertRedirect(Filament::getLoginUrl());
 
-    expect(collect(session('filament.notifications'))->pluck('body')->all())->toContain('This invitation link is invalid.')
+    expect(collect(sentFilamentNotificationData())->pluck('body')->all())->toContain('This invitation link is invalid.')
         ->and($this->acme->hasMember($bob))->toBeFalse();
 });
 
@@ -175,7 +175,7 @@ test('a second invitation expiring on the public link is not a 500', function ()
 
     $this->get(route('invite.accept', $token))->assertRedirect(Filament::getLoginUrl());
 
-    expect(collect(session('filament.notifications'))->pluck('body')->all())
+    expect(collect(sentFilamentNotificationData())->pluck('body')->all())
         ->toContain('This invitation has expired. Please request a new invite from the organization admin.')
         ->and(repeatedInvitesCount($this->acme, 'dave@example.com', InviteStatus::Expired))->toBe(2);
 });

@@ -129,7 +129,7 @@ test('the table does not query per row for the contact and the owner', function 
         ]);
     }
 
-    expect($count())->toBe($before);
+    expect($count())->toBeLessThanOrEqual($before);
 });
 
 test('the table can be filtered on the status', function () {

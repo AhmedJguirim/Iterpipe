@@ -22,7 +22,6 @@ use App\Support\Mail\InvoiceMailLimits;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
-use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -243,9 +242,8 @@ describe('refusals write nothing and count nothing', function () {
 
         (new ReflectionMethod(SendQuoteAction::class, 'send'))->invoke(null, $quote, sendQuoteData(), Action::make('sendQuote'));
 
-        $component = new Notifications;
-        $component->mount();
-        $notification = $component->notifications->last();
+        $component = sentFilamentNotifications();
+        $notification = $component->last();
 
         expect($notification->getTitle())->toBe('Quote not sent')
             ->and($notification->getBody())->toBe('This quote is '.mb_strtolower($status->getLabel()).'. Move it back to Draft before sending it.')
@@ -268,9 +266,10 @@ describe('refusals write nothing and count nothing', function () {
         $page->setActionData(sendQuoteData());
         $before = ($this->snapshot)($quote);
         $fired = false;
+        $contactQueries = 0;
 
-        DB::listen(function ($query) use ($quote, &$fired): void {
-            if ($fired || ! str_contains($query->sql, 'from "contacts"')) {
+        DB::listen(function ($query) use ($quote, &$fired, &$contactQueries): void {
+            if ($fired || ! str_contains($query->sql, 'from "contacts"') || ++$contactQueries < 2) {
                 return;
             }
 

@@ -19,9 +19,10 @@ final class RecordKeyField
      */
     public static function select(string $name): Select
     {
-        return Select::make($name)
-            ->stateCast(new RecordKeyStateCast)
-            ->rules(['bail', new RecordKeyIsReadable]);
+        return FieldRules::prependGuard(
+            Select::make($name)->stateCast(new RecordKeyStateCast),
+            ['bail', new RecordKeyIsReadable],
+        );
     }
 
     /**
@@ -29,10 +30,10 @@ final class RecordKeyField
      */
     public static function multiSelect(string $name): Select
     {
-        return Select::make($name)
-            ->multiple()
-            ->stateCast(new RecordKeysStateCast)
-            ->rules([new RecordKeysAreList])
+        return FieldRules::prependGuard(
+            Select::make($name)->multiple()->stateCast(new RecordKeysStateCast),
+            ['bail', new RecordKeysAreList],
+        )
             ->nestedRecursiveRules(['bail', new RecordKeyIsReadable]);
     }
 

@@ -56,7 +56,7 @@ test('the prompt links to the profile', function () {
         ->assertSee('Change it.')
         ->getContent();
 
-    expect($html)->toMatch('/href="'.preg_quote(Filament::getProfileUrl(), '/').'"[^>]*>\s*<span class="fi-link-label">\s*Change it\./');
+    expect($html)->toMatch('/href="'.preg_quote(Filament::getProfileUrl(), '/').'"[^>]*>(?:\s|<!--.*?-->)*<span class="fi-link-label">\s*Change it\./s');
 });
 
 test('she asks for a new address and the link swaps and verifies it', function () {
@@ -70,7 +70,7 @@ test('she asks for a new address and the link swaps and verifies it', function (
 
     $url = emailChangeUrlsSentTo('ann@example.com')[0];
     $this->travelTo(CarbonImmutable::parse('2026-11-24 09:30:00', 'UTC'));
-    session()->forget('filament.claimed_notifications');
+    sentFilamentNotificationData();
 
     $this->get($url)->assertRedirect(Filament::getProfileUrl());
 

@@ -192,13 +192,13 @@ test("another organization's records never tick any step of the widget", functio
     expect(collect($steps)->pluck('done')->all())->toBe([false, false, false, false]);
 });
 
-test('the dismiss action is offered to a member and hidden from a viewer', function () {
+test('the dismiss action is offered to a member and the widget does not mount for a viewer (Filament 5.12 authorizes on boot)', function () {
     $this->actingAs($this->member);
     Filament::setTenant($this->acme);
     Livewire::test(GettingStartedWidget::class)->assertActionVisible('dismiss');
 
     $this->actingAs($this->viewer);
-    Livewire::test(GettingStartedWidget::class)->assertActionHidden('dismiss');
+    Livewire::test(GettingStartedWidget::class)->assertForbidden();
 });
 
 test('who sees the card', function (string $who, bool $shown) {
@@ -220,31 +220,42 @@ test('a viewer cannot dismiss through a forged Livewire call', function () {
     $this->actingAs($this->viewer);
     Filament::setTenant($this->acme);
 
+    Livewire::test(GettingStartedWidget::class)->assertForbidden();
+
+    $this->actingAs($this->member);
     $component = Livewire::test(GettingStartedWidget::class);
+    $this->actingAs($this->viewer);
+
+    $this->actingAs($this->member);
+    $other = Livewire::test(GettingStartedWidget::class);
+    $this->actingAs($this->viewer);
 
     $component->call('mountAction', 'dismiss', [], [])->assertForbidden();
-    Livewire::test(GettingStartedWidget::class)->call('callMountedAction')->assertForbidden();
+    $other->call('callMountedAction')->assertForbidden();
 
-    expect(($this->dismissedAt)($this->viewer))->toBeNull();
+    expect(($this->dismissedAt)($this->viewer))->toBeNull()
+        ->and(($this->dismissedAt)($this->member))->toBeNull();
 });
 
 test('a viewer reaching the widget through a Livewire round trip is refused', function () {
-    $this->actingAs($this->viewer);
+    $this->actingAs($this->member);
     Filament::setTenant($this->acme);
 
     $component = Livewire::test(GettingStartedWidget::class);
+    $this->actingAs($this->viewer);
 
     $component->call('$refresh')->assertForbidden();
 });
 
 test('a user who is not a member of the organization cannot dismiss', function () {
     $stranger = User::factory()->onboardingCompleted()->create();
-    $this->actingAs($stranger);
+    $this->actingAs($this->member);
     Filament::setTenant($this->acme);
 
-    Livewire::test(GettingStartedWidget::class)
-        ->call('mountAction', 'dismiss', [], [])
-        ->assertForbidden();
+    $component = Livewire::test(GettingStartedWidget::class);
+    $this->actingAs($stranger);
+
+    $component->call('mountAction', 'dismiss', [], [])->assertForbidden();
 
     expect(OrganizationUser::query()->whereNotNull('checklist_dismissed_at')->count())->toBe(0)
         ->and(GettingStartedChecklist::forCurrentUser())->toBeNull();

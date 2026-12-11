@@ -32,11 +32,11 @@ use Livewire\Component;
 
 class InvitationsList extends Component implements HasActions, HasSchemas, HasTable
 {
-    use InteractsWithActions;
-    use InteractsWithSchemas;
-    use InteractsWithTable, ResolvesReadableTableRecordKeys {
+    use InteractsWithActions, InteractsWithTable, ResolvesReadableTableRecordKeys {
         InteractsWithTable::getTableRecord as protected getFilamentTableRecord;
+        InteractsWithActions::resolveTableAction as protected resolveFilamentTableAction;
     }
+    use InteractsWithSchemas;
     use SanitizesTableSearch;
 
     /**
@@ -45,6 +45,17 @@ class InvitationsList extends Component implements HasActions, HasSchemas, HasTa
     public function getTableRecord(mixed $key): Model|array|null
     {
         return $this->getFilamentTableRecord($this->readableTableRecordKey($key));
+    }
+
+    /**
+     * @param  array<string, mixed>  $action
+     * @param  array<Action>  $parentActions
+     */
+    protected function resolveTableAction(array $action, array $parentActions): Action
+    {
+        $this->refuseUnreadableActionRecordKey($action);
+
+        return $this->resolveFilamentTableAction($action, $parentActions);
     }
 
     public function mount(): void

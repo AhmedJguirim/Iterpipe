@@ -165,11 +165,11 @@ test('the invitation link of a deleted organization is refused with the revoked 
     ($this->asOlgaOn)($this->acme)->callAction('deleteOrganization', ['confirmation' => 'Acme Studio']);
 
     $this->get(route('invite.accept', $this->inviteToken))->assertRedirect(Filament::getLoginUrl());
-    expect(json_encode(session('filament.notifications')))->toContain('This invitation has been revoked. Please contact the organization admin for a new invite.');
+    expect(json_encode(sentFilamentNotificationData()))->toContain('This invitation has been revoked. Please contact the organization admin for a new invite.');
 
-    session()->forget('filament.notifications');
+    sentFilamentNotificationData();
     $this->actingAs($this->mia)->post(route('invite.accept.store', $this->inviteToken))->assertRedirect(Filament::getLoginUrl());
-    expect(json_encode(session('filament.notifications')))->toContain('This invitation has been revoked. Please contact the organization admin for a new invite.');
+    expect(json_encode(sentFilamentNotificationData()))->toContain('This invitation has been revoked. Please contact the organization admin for a new invite.');
 });
 
 test('a pending invitation of a trashed organization that escaped the revoke gets the same message, not a 500', function () {
@@ -177,14 +177,14 @@ test('a pending invitation of a trashed organization that escaped the revoke get
     DB::table('organization_invites')->where('id', $this->invite->id)->update(['status' => InviteStatus::Pending->value]);
 
     $this->get(route('invite.accept', $this->inviteToken))->assertRedirect(Filament::getLoginUrl());
-    expect(json_encode(session('filament.notifications')))->toContain('This invitation has been revoked');
+    expect(json_encode(sentFilamentNotificationData()))->toContain('This invitation has been revoked');
 
-    session()->forget('filament.notifications');
+    sentFilamentNotificationData();
     $this->actingAs(User::factory()->onboardingCompleted()->withPersonalOrganization()->create(['email' => 'new@example.com']))
         ->post(route('invite.accept.store', $this->inviteToken))
         ->assertRedirect(Filament::getLoginUrl());
 
-    expect(json_encode(session('filament.notifications')))->toContain('This invitation has been revoked')
+    expect(json_encode(sentFilamentNotificationData()))->toContain('This invitation has been revoked')
         ->and(DB::table('organization_user')->where('organization_id', $this->acme->id)->count())->toBe(3);
 });
 

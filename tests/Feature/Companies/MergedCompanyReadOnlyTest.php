@@ -119,10 +119,17 @@ it('refuses a save forged on the merged company page and writes nothing', functi
         ->and($old->updated_at->equalTo($updatedAt))->toBeTrue();
 });
 
-it('refuses a forged component save on the merged company page', function () {
+it('refuses a forged component save (Filament 5.12 marks it unexposed: a logged 419) on the merged company page', function () {
+    $log = fakeSecurityLog();
+
     Livewire::test(EditCompany::class, ['record' => $this->old->id])
         ->call('saveFormComponentOnly', 'name', 'Hacked')
-        ->assertNotified('Not saved');
+        ->assertStatus(419);
+
+    $lines = collect(securityLogEntries($log))->where('event', 'request.forged_payload')->values();
+
+    expect($lines)->toHaveCount(1)
+        ->and($lines[0]['context'])->toMatchArray(['guard' => 'internal_method', 'member' => 'saveFormComponentOnly']);
 
     expect(Company::withTrashed()->find($this->old->id)->name)->toBe('Globex Old');
 });

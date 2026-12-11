@@ -26,7 +26,6 @@ use Filament\Actions\Action;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
-use Filament\Notifications\Livewire\Notifications;
 use Illuminate\Database\Eloquent\Model;
 use Livewire\Livewire;
 
@@ -235,10 +234,9 @@ describe('delete actions', function () {
         $this->assertNotSoftDeleted($used);
         $this->assertSoftDeleted($unused);
 
-        $notifications = new Notifications;
-        $notifications->mount();
+        $notifications = sentFilamentNotifications();
 
-        expect($notifications->notifications->last()->getBody())
+        expect($notifications->last()->getBody())
             ->toContain('1 record was kept because it is used in the conditions of: "Newsletter".');
     })->with([
         'tags' => [ListTags::class, 'tag'],

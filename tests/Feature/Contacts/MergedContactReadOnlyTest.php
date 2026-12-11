@@ -16,7 +16,6 @@ use App\Models\User;
 use App\Services\Contacts\ContactMerger;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
-use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\Notification;
 use Livewire\Livewire;
 
@@ -135,10 +134,17 @@ it('refuses a save forged on the merged contact page and writes nothing', functi
         ->and($merged->updated_at->equalTo($updatedAt))->toBeTrue();
 });
 
-it('refuses a forged component save on the merged contact page', function () {
+it('refuses a forged component save (Filament 5.12 marks it unexposed: a logged 419) on the merged contact page', function () {
+    $log = fakeSecurityLog();
+
     Livewire::test(EditContact::class, ['record' => $this->merged->id])
         ->call('saveFormComponentOnly', 'name', 'Hacked')
-        ->assertNotified('Not saved');
+        ->assertStatus(419);
+
+    $lines = collect(securityLogEntries($log))->where('event', 'request.forged_payload')->values();
+
+    expect($lines)->toHaveCount(1)
+        ->and($lines[0]['context'])->toMatchArray(['guard' => 'internal_method', 'member' => 'saveFormComponentOnly']);
 
     expect(Contact::withTrashed()->find($this->merged->id)->name)->toBe('Ada L.');
 });
@@ -149,9 +155,8 @@ it('escapes markup in the refusal message', function () {
     Livewire::test(EditContact::class, ['record' => $this->merged->id])
         ->call('save');
 
-    $notifications = new Notifications;
-    $notifications->mount();
-    $body = $notifications->notifications->last()->getBody();
+    $notifications = sentFilamentNotifications();
+    $body = $notifications->last()->getBody();
 
     expect($body)->toContain('&lt;b&gt;Boss&lt;/b&gt;')->not->toContain('<b>');
 });

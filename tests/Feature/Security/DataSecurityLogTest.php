@@ -63,7 +63,7 @@ function dataLogContexts(TestHandler $log): string
 
 function dataLogSignIn(object $test, string $who): void
 {
-    session()->forget('filament.notifications');
+    sentFilamentNotificationData();
     $test->actingAs($test->people[$who]);
     Filament::setTenant($test->acme);
 }

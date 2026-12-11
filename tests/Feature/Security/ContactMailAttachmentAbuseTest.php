@@ -150,7 +150,7 @@ it('refuses a non-file attachment reaching the server check and logs it without 
 it('tells the sender to attach the files again when the check refuses a non-file', function () {
     SendContactEmailAction::send($this->zoe->refresh(), ['subject' => 'Hi', 'message' => '<p>Body</p>', 'attachments' => ['x.pdf']]);
 
-    $last = collect(session('filament.notifications', []))->last();
+    $last = collect(sentFilamentNotificationData())->last();
 
     expect($last['title'])->toBe('Email not sent')
         ->and($last['body'])->toBe('Attach the files again.');

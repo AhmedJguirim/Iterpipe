@@ -11,7 +11,6 @@ use App\Models\User;
 use App\Services\Invoices\InvoiceLines;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
-use Filament\Notifications\Livewire\Notifications;
 use Illuminate\Support\Carbon;
 use Livewire\Livewire;
 
@@ -92,7 +91,7 @@ test('a forged array rate is refused and nothing is written', function () {
         ->and(InvoiceLine::query()->withoutGlobalScopes()->count())->toBe(0);
 });
 
-test('a rate that passes the form but not the service is a notification, never a 500', function () {
+test('a negative-zero rate is turned into a plain zero by the form (Filament 5.12) and never reaches the service as a refusal', function () {
     Repeater::fake();
 
     Livewire::test(CreateInvoice::class)
@@ -100,14 +99,10 @@ test('a rate that passes the form but not the service is a notification, never a
         ->call('create')
         ->assertHasNoFormErrors();
 
-    $component = new Notifications;
-    $component->mount();
-    $notification = $component->notifications->last();
-
-    expect($notification->getTitle())->toBe('Invoice not created')
-        ->and($notification->getBody())->toBe('The tax rate of line 1 must be a number from 0 to 100 with at most 2 decimals.')
-        ->and(Invoice::query()->count())->toBe(0)
-        ->and(InvoiceLine::query()->withoutGlobalScopes()->count())->toBe(0);
+    expect(sentFilamentNotifications()->last()->getTitle())->toBe('Invoice created')
+        ->and(Invoice::query()->count())->toBe(1)
+        ->and(InvoiceLine::query()->withoutGlobalScopes()->pluck('tax_rate')->all())->toBe(['0.00'])
+        ->and(Invoice::query()->firstOrFail()->tax_total)->toBe('0.00');
 });
 
 test('forged rates on an issued invoice are ignored', function () {

@@ -122,7 +122,7 @@ it('refuses a forged Cc handed to the method itself without a 500 and writes not
 
     SendContactEmailAction::sendForCompany($this->company, ['contact_id' => $this->zoe->id, 'cc_contact_ids' => $forged, 'subject' => 'Hi', 'message' => 'Body']);
 
-    $notification = collect(session('filament.notifications', []))->last();
+    $notification = collect(sentFilamentNotificationData())->last();
 
     expect($notification['status'])->toBe('danger')
         ->and($notification['title'])->toBe('Email not sent');
@@ -140,7 +140,7 @@ it('does not let a Cc of another organization through the method', function () {
 
     SendContactEmailAction::sendForCompany($this->company, ['contact_id' => $this->zoe->id, 'cc_contact_ids' => [$this->gus->id], 'subject' => 'Hi', 'message' => 'Body']);
 
-    expect(collect(session('filament.notifications', []))->last()['body'])->toBe('A contact in Cc is no longer linked to this company. Remove it and send again.');
+    expect(collect(sentFilamentNotificationData())->last()['body'])->toBe('A contact in Cc is no longer linked to this company. Remove it and send again.');
     ($this->nothingWritten)();
 });
 
@@ -180,7 +180,7 @@ it('keeps payloads typed as markup inert in the Cc select label, the refusal and
     $this->paul->update(['do_not_email' => false, 'email' => null]);
     SendContactEmailAction::sendForCompany($this->company, ['contact_id' => $this->zoe->id, 'cc_contact_ids' => [$this->paul->id], 'subject' => 'Hi', 'message' => 'Body']);
 
-    foreach (session('filament.notifications', []) as $notification) {
+    foreach (sentFilamentNotificationData() as $notification) {
         expect($notification['body'])->not->toMatch('/<[a-z]/i');
     }
 

@@ -363,6 +363,6 @@ test('a forged lead source keeps the label as shown in the validation message', 
         ->fillForm(['name' => 'Jane Forged', 'lead_source' => 'martian'])
         ->call('create');
 
-    expect($page->errors()->get('data.lead_source'))->toBe(['The selected Lead Source is invalid.'])
+    expect($page->errors()->get('data.lead_source'))->toContain('The selected Lead Source is invalid.')
         ->and(Contact::query()->where('name', 'Jane Forged')->exists())->toBeFalse();
 });

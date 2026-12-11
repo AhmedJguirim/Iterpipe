@@ -32,7 +32,8 @@ final class SingleValueFieldState implements ValidationRule
     public static function register(): void
     {
         foreach ([TextInput::class, Textarea::class, Select::class, Radio::class, ColorPicker::class] as $fieldClass) {
-            $fieldClass::configureUsing(fn (Field $component): Field => $component->rule(
+            $fieldClass::configureUsing(fn (Field $component): Field => FieldRules::prependGuard(
+                $component,
                 ['bail', new self],
                 fn (Field $component): bool => is_array($component->getRawState())
                     && ! ($component instanceof Select && $component->isMultiple()),

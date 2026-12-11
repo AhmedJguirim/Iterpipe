@@ -60,7 +60,7 @@ beforeEach(function () {
     $this->csv = fn (string $name = 'contacts.csv'): UploadedFile => UploadedFile::fake()->create($name, 10, 'text/csv');
 
     $this->in = function (User $user, Organization $organization): void {
-        session()->forget('filament.notifications');
+        sentFilamentNotificationData();
         $this->actingAs($user);
         Filament::setTenant($organization);
     };

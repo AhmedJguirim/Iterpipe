@@ -12,11 +12,11 @@
 @endphp
 
 <div
-    @class([
+    {{ $attributes->class([
         'flowforge-column flex-shrink-0 border border-gray-200 dark:border-gray-700 shadow-sm dark:shadow-md rounded-xl flex flex-col max-h-full overflow-hidden',
         'w-[300px] min-w-[300px]' => ! $isCollapsed,
         'flowforge-column-collapsed w-12 min-w-12' => $isCollapsed,
-    ])
+    ]) }}
     {{-- SortableJS stops propagation inside its own container, so the header and
          footer of a rail need their own hook to register as hovered. --}}
     x-on:dragenter="dragOverColumn = @js($columnId)"
@@ -114,7 +114,7 @@
             @scroll.throttle.100ms="handleColumnScroll($event, '{{ $columnId }}')"
         @endif
         @class([
-            'flowforge-column-content flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain kanban-cards',
+            'flowforge-column-content relative flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain kanban-cards',
             'p-3' => ! $isCollapsed,
             'p-0' => $isCollapsed,
         ])

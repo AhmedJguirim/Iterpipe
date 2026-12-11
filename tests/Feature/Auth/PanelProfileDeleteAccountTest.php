@@ -13,7 +13,6 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
-use Filament\Notifications\Livewire\Notifications;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -184,12 +183,11 @@ test('the owner of a shared organization is refused and nothing is written', fun
 
     $this->assertAuthenticatedAs($this->ann);
 
-    $notifications = new Notifications;
-    $notifications->mount();
+    $notifications = sentFilamentNotifications();
 
-    expect($notifications->notifications)->toHaveCount(1)
-        ->and($notifications->notifications->last()->getTitle())->toBe(PPDA_REFUSAL)
-        ->and($notifications->notifications->last()->getDuration())->toBe('persistent');
+    expect($notifications)->toHaveCount(1)
+        ->and($notifications->last()->getTitle())->toBe(PPDA_REFUSAL)
+        ->and($notifications->last()->getDuration())->toBe('persistent');
 
     expect(User::query()->whereKey($this->ann->id)->exists())->toBeTrue()
         ->and(ppdaOrganizationExists($this->annPersonal->id))->toBeTrue()

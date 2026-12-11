@@ -396,7 +396,7 @@ test('a csv with binary data is refused at upload, before the import sees it, an
     Queue::assertNotPushed(ProcessContactImportJob::class);
 });
 
-test('a normal csv, an Excel-typed csv and an xlsx are still accepted', function () {
+test('a normal csv, a csv saved from Excel and an xlsx are still accepted', function () {
     Storage::fake('local');
     Queue::fake();
 
@@ -411,7 +411,7 @@ test('a normal csv, an Excel-typed csv and an xlsx are still accepted', function
     Cache::flush();
 
     Livewire::test(ListContacts::class)
-        ->callAction('importContacts', ['file' => UploadedFile::fake()->create('excel-export.csv', 10, 'application/vnd.ms-excel')])
+        ->callAction('importContacts', ['file' => UploadedFile::fake()->createWithContent('excel-export.csv', "name,email\nAnn,ann@example.com\n")])
         ->assertHasNoActionErrors();
 
     Queue::assertPushed(ProcessContactImportJob::class, 3);

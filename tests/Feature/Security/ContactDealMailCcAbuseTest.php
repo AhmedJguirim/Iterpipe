@@ -127,7 +127,7 @@ it('refuses forged Cc ids handed to the methods without a 500 and writes nothing
         'deal' => SendContactEmailAction::sendForDeal($this->deal, $data),
     };
 
-    $notification = collect(session('filament.notifications', []))->last();
+    $notification = collect(sentFilamentNotificationData())->last();
 
     expect($notification['status'])->toBe('danger')
         ->and($notification['title'])->toBe('Email not sent')
@@ -187,7 +187,7 @@ it('keeps payloads typed as markup inert in the Cc select label and the refusal 
     $this->company->contacts()->detach($this->paul);
     SendContactEmailAction::sendForContact($this->zoe, ['cc_contact_ids' => [$this->paul->id], 'subject' => 'Hi', 'message' => 'Body']);
 
-    $notifications = collect(session('filament.notifications', []));
+    $notifications = collect(sentFilamentNotificationData());
 
     expect($notifications)->toHaveCount(3);
 

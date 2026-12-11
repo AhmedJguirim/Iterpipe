@@ -9,7 +9,6 @@ use App\Models\Organization;
 use App\Models\User;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
-use Filament\Notifications\Livewire\Notifications;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -105,9 +104,8 @@ it('refuses a unique required value taken right before the save', function () {
     $page = ($this->createOption)(['name' => 'Nova Ltd', 'custom_field_values' => [$code->key => 'AC-7']])
         ->assertActionMounted(TestAction::make('createOption')->schemaComponent('companies'));
 
-    $center = new Notifications;
-    $center->mount();
-    $notifications = $center->notifications;
+    $center = sentFilamentNotifications();
+    $notifications = $center;
 
     expect($notifications->last()->getTitle())->toBe('Not saved')
         ->and($notifications->last()->getBody())->toBe('The Account code must be unique.')

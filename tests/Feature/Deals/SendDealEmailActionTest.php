@@ -199,7 +199,7 @@ it('refuses in the method itself when the deal or the form cannot be trusted', f
 
     SendContactEmailAction::sendForDeal($this->deal->fresh(), $data);
 
-    $notification = collect(session('filament.notifications', []))->last();
+    $notification = collect(sentFilamentNotificationData())->last();
     expect($notification['status'])->toBe('danger')
         ->and($notification['title'])->toBe('Email not sent')
         ->and($notification['body'])->toBe($body);
@@ -216,7 +216,7 @@ it('refuses in the method itself when the deal or the form cannot be trusted', f
 it('refuses a contact id that only starts like the real one', function () {
     SendContactEmailAction::sendForDeal($this->deal->fresh(), ['subject' => 'Hello', 'message' => 'Body', 'contact_id' => $this->zoe->id.'abc']);
 
-    $notification = collect(session('filament.notifications', []))->last();
+    $notification = collect(sentFilamentNotificationData())->last();
     expect($notification['body'])->toBe("This deal's contact changed while you were writing. Check the recipient and send again.");
     dealActionNothingWritten();
 });
@@ -228,7 +228,7 @@ it('reads the contact of the deal again instead of trusting a loaded relation', 
 
     SendContactEmailAction::sendForDeal($deal, ['subject' => 'Hello', 'message' => 'Body', 'contact_id' => $this->zoe->id]);
 
-    $notification = collect(session('filament.notifications', []))->last();
+    $notification = collect(sentFilamentNotificationData())->last();
     expect($notification['body'])->toBe("This deal's contact is deleted. Restore it or link another contact before emailing.");
     dealActionNothingWritten();
 });

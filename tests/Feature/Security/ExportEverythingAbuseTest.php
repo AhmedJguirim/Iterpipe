@@ -10,8 +10,8 @@ use App\Models\Organization;
 use App\Models\User;
 use App\Support\Tenancy\ImportExportLimits;
 use Filament\Facades\Filament;
-use Filament\Notifications\Livewire\Notifications;
 use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -46,9 +46,8 @@ beforeEach(function () {
 
     $this->globex = Organization::factory()->create(['name' => 'Globex']);
 
-    $this->notifications = function (): Notifications {
-        $notifications = new Notifications;
-        $notifications->mount();
+    $this->notifications = function (): Collection {
+        $notifications = sentFilamentNotifications();
 
         return $notifications;
     };
@@ -176,7 +175,7 @@ it('refuses a third export while two are held, and queues nothing more', functio
 
     Livewire::test(EditOrganization::class)->callAction('exportEverything', ['format' => 'csv']);
 
-    $notification = ($this->notifications)()->notifications->last();
+    $notification = ($this->notifications)()->last();
 
     Queue::assertNothingPushed();
 

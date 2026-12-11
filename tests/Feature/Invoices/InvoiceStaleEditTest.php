@@ -66,6 +66,7 @@ it('does not warn again on a second save of the same page', function () {
     $page = ($this->openAs)($this->owner);
     $this->invoice->fresh()->update(['status' => InvoiceStatus::Sent]);
     $page->fillForm(['notes' => 'typo fix'])->call('save');
+    sentFilamentNotificationData();
 
     $page->fillForm(['notes' => 'second fix'])->call('save')
         ->assertHasNoFormErrors()

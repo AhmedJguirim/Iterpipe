@@ -15,7 +15,6 @@ use Filament\Actions\RestoreAction;
 use Filament\Actions\RestoreBulkAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
-use Filament\Notifications\Livewire\Notifications;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -200,12 +199,11 @@ describe('restoring', function () {
             ->selectTableRecords([$this->price, $this->budget])
             ->callAction(TestAction::make(RestoreBulkAction::class)->table()->bulk());
 
-        $notifications = new Notifications;
-        $notifications->mount();
+        $notifications = sentFilamentNotifications();
 
         expect($this->budget->fresh()->trashed())->toBeFalse()
             ->and($this->price->fresh()->trashed())->toBeTrue()
-            ->and($notifications->notifications->last()->getBody())->toContain('A lost reason named "Price too high" already exists. Rename one of them first.');
+            ->and($notifications->last()->getBody())->toContain('A lost reason named "Price too high" already exists. Rename one of them first.');
     });
 
     it('shows the count when several reasons are kept deleted', function () {
@@ -219,11 +217,10 @@ describe('restoring', function () {
             ->selectTableRecords([$this->price, $this->budget])
             ->callAction(TestAction::make(RestoreBulkAction::class)->table()->bulk());
 
-        $notifications = new Notifications;
-        $notifications->mount();
+        $notifications = sentFilamentNotifications();
 
         expect(LostReason::onlyTrashed()->count())->toBe(2)
-            ->and($notifications->notifications->last()->getBody())->toContain('2 reasons were kept deleted because an active reason with the same name already exists.');
+            ->and($notifications->last()->getBody())->toContain('2 reasons were kept deleted because an active reason with the same name already exists.');
     });
 
     it('does not let the notification of a restore render markup', function () {
@@ -236,10 +233,9 @@ describe('restoring', function () {
             ->filterTable('trashed', true)
             ->callAction(TestAction::make(RestoreAction::class)->table($reason));
 
-        $notifications = new Notifications;
-        $notifications->mount();
+        $notifications = sentFilamentNotifications();
 
-        expect($notifications->notifications->last()->getTitle())->not->toContain('<a href');
+        expect($notifications->last()->getTitle())->not->toContain('<a href');
     });
 });
 

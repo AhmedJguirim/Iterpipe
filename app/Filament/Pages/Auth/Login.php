@@ -6,11 +6,13 @@ use App\Http\Controllers\InviteAcceptController;
 use App\Models\OrganizationInvite;
 use App\Models\User;
 use App\Support\NotificationText;
+use App\Support\Security\CappedMultiFactorChallenge;
 use App\Support\Security\KnownDevice;
 use App\Support\Security\LoginLimits;
 use App\Support\Security\SecurityLog;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse;
+use Filament\Auth\MultiFactor\MultiFactorChallenge;
 use Filament\Auth\Pages\Login as BaseLogin;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\TextInput;
@@ -118,6 +120,14 @@ class Login extends BaseLogin
         }
 
         return $response;
+    }
+
+    /**
+     * The sign-in challenge with the app's cap of 4 wrong codes per window (REF-60, owner decision).
+     */
+    protected function getMultiFactorChallenge(): MultiFactorChallenge
+    {
+        return CappedMultiFactorChallenge::make();
     }
 
     /**

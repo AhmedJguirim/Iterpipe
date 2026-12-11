@@ -52,7 +52,7 @@ function ccActionCounters(object $t): array
 
 function ccActionLastNotification(): array
 {
-    return collect(session('filament.notifications', []))->last();
+    return collect(sentFilamentNotificationData())->last();
 }
 
 beforeEach(function () {

@@ -12,7 +12,7 @@ document.addEventListener('DOMContentLoaded', () => {
             });
 
             try {
-                localStorage.setItem('theme', isDark ? 'dark' : 'light');
+                localStorage.setItem('filament:theme:mode', isDark ? 'dark' : 'light');
             } catch (e) {}
         });
     });

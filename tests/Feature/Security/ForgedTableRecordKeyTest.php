@@ -91,6 +91,8 @@ test('a forged record key on a table action answers 419 and changes nothing', fu
     'contact array' => ['contacts', 'delete', ['x']],
     'member text' => ['members', 'changeRole', 'abc'],
     'invitation text' => ['invitations', 'revoke', 'abc'],
+    'invitation array' => ['invitations', 'revoke', ['x']],
+    'invitation float' => ['invitations', 'revoke', 1.5],
     'segment contact text' => ['segment contacts', 'viewContact', 'abc'],
 ]);
 
@@ -168,7 +170,7 @@ test('a real id of another organization gets nothing', function () {
 
 test('a real record still mounts its action', function () {
     $component = Livewire::test(ListTags::class)
-        ->call('mountAction', 'edit', [], ['table' => true, 'recordKey' => (string) $this->vip->id])
+        ->call('mountAction', 'delete', [], ['table' => true, 'recordKey' => (string) $this->vip->id])
         ->assertStatus(200);
 
     expect($component->get('mountedActions'))->toHaveCount(1)

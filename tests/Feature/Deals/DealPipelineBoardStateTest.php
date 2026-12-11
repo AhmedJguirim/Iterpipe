@@ -95,7 +95,8 @@ test('the state has one entry per stage with only the header keys', function () 
         ->and($state)->toHaveCount(6);
 
     foreach ($state as $column) {
-        expect(array_keys($column))->toEqualCanonicalizing(['id', 'label', 'color', 'icon', 'total']);
+        expect(array_keys($column))->toEqualCanonicalizing(['id', 'label', 'color', 'icon', 'total', 'isCollapsed', 'canToggleCollapse', 'isCollapsedByAll', 'summary', 'limit', 'limitTotal', 'isFull'])
+            ->and($column['summary'])->toBeNull();
     }
 
     expect($state[$stageIds[0]]['label'])->toBe('Lead')
@@ -139,7 +140,8 @@ test('a viewer gets the same headers-only state', function () {
     expect($state)->toHaveCount(6);
 
     foreach ($state as $column) {
-        expect(array_keys($column))->toEqualCanonicalizing(['id', 'label', 'color', 'icon', 'total']);
+        expect(array_keys($column))->toEqualCanonicalizing(['id', 'label', 'color', 'icon', 'total', 'isCollapsed', 'canToggleCollapse', 'isCollapsedByAll', 'summary', 'limit', 'limitTotal', 'isFull'])
+            ->and($column['summary'])->toBeNull();
     }
 
     expect($html)->not->toContain('Deal secret note 4417');
@@ -159,7 +161,8 @@ test('loading more cards keeps the state headers-only', function () {
     $state = ($this->boardState)($page->html());
 
     foreach ($state as $column) {
-        expect(array_keys($column))->toEqualCanonicalizing(['id', 'label', 'color', 'icon', 'total']);
+        expect(array_keys($column))->toEqualCanonicalizing(['id', 'label', 'color', 'icon', 'total', 'isCollapsed', 'canToggleCollapse', 'isCollapsedByAll', 'summary', 'limit', 'limitTotal', 'isFull'])
+            ->and($column['summary'])->toBeNull();
     }
 
     expect($state[$leadId]['total'])->toBe(23);

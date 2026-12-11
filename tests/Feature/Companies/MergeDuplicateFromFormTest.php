@@ -19,7 +19,6 @@ use App\Models\User;
 use App\Services\Companies\CompanyMerger;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
-use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\Notification;
 use Livewire\Livewire;
 use Tests\Feature\Security\SecurityPayloads;
@@ -241,9 +240,8 @@ it('keeps the modal open when the other company is used in a segment', function 
         ->assertActionMounted(($this->link)())
         ->assertNoRedirect();
 
-    $component = new Notifications;
-    $component->mount();
-    $notification = $component->notifications->first(fn (Notification $notification): bool => $notification->getTitle() === 'Not merged')->toArray();
+    $component = sentFilamentNotifications();
+    $notification = $component->first(fn (Notification $notification): bool => $notification->getTitle() === 'Not merged')->toArray();
 
     expect($notification['body'])->toContain('Acme accounts')
         ->and($notification['duration'])->toBe('persistent')

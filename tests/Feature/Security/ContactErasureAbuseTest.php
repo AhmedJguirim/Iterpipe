@@ -19,7 +19,7 @@ use App\Models\User;
 use App\Services\Contacts\ContactEraser;
 use App\Services\Contacts\ContactMerger;
 use Filament\Facades\Filament;
-use Filament\Notifications\Livewire\Notifications;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
@@ -27,10 +27,9 @@ use Livewire\Livewire;
 /**
  * FEAT-217: forged, repeated and stale erase calls change nothing.
  */
-function erasureAbuseNotifications(): Notifications
+function erasureAbuseNotifications(): Collection
 {
-    $notifications = new Notifications;
-    $notifications->mount();
+    $notifications = sentFilamentNotifications();
 
     return $notifications;
 }
@@ -92,7 +91,7 @@ it('refuses a forged erase call from a member or a viewer and writes nothing', f
 
     expect(erasureAbuseSnapshot($this->ada))->toBe($before)
         ->and(collect(securityLogEntries($log))->where('event', 'contact.erased'))->toBeEmpty()
-        ->and(erasureAbuseNotifications()->notifications)->toHaveCount(0);
+        ->and(erasureAbuseNotifications())->toHaveCount(0);
 })->with(['member' => 'bob', 'viewer' => 'vera']);
 
 it('writes nothing when the admin was removed from the organization while the page was open', function () {
@@ -192,7 +191,7 @@ it('says "Not erased" when the service refuses after the action was authorized',
         ->callAction('erase', ['confirmation' => 'Ada Lovelace'])
         ->assertNoRedirect();
 
-    $notification = erasureAbuseNotifications()->notifications->last();
+    $notification = erasureAbuseNotifications()->last();
 
     expect($notification->getTitle())->toBe('Not erased')
         ->and($notification->getBody())->toBe('This contact was already erased or merged.')

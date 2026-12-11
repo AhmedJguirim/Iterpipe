@@ -208,7 +208,7 @@ try {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 2, mobile: false });
 
     await goto(`${BASE}/admin/login`);
-    await evaluate("localStorage.setItem('theme', 'light')");
+    await evaluate("localStorage.setItem('filament:theme:mode', 'light')");
     await evaluate(`(() => {
         const fill = (selector, value) => { const input = document.querySelector(selector); input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
         fill('input[type=email]', 'test@example.com');

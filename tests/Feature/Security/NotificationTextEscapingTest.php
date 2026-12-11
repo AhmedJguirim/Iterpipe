@@ -66,7 +66,7 @@ test('the organization name in the welcome notification is escaped', function ()
 
     $this->actingAs($user)->post(route('invite.accept.store', $token));
 
-    $titles = collect(session('filament.notifications'))->pluck('title')->all();
+    $titles = collect(sentFilamentNotificationData())->pluck('title')->all();
 
     expect($titles)->toContain('Welcome to &lt;a href="https://evil.example"&gt;Acme&lt;/a&gt;!');
 });

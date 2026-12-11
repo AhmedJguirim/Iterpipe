@@ -34,9 +34,6 @@ function htmlSinkAllowList(): array
         'app/Filament/Pages/Auth/EmailVerificationPrompt.php' => [
             'html-string' => 'the vendor translation line plus the rendered resend and change-email link actions, fixed text and the panel profile URL only, no user text (the user email is a plain Text string); PanelProfileUnverifiedUserTest',
         ],
-        'resources/views/vendor/filament-panels/components/layout/base.blade.php' => [
-            'raw-echo' => 'the three font family names from the panel config (->font(\'Inter\')), no user input; exact vendor copy plus the SEC-70 CSP nonce (FilamentLayoutNonceOverrideTest)',
-        ],
         'resources/views/vendor/flowforge/index.blade.php' => [
             'js-attribute-echo' => 'the asset URL comes from FilamentAsset; titleField and columnField are attribute names set in code (DealPipeline: title, pipeline_stage_id); the columns go through @js and carry only stage headers (REF-55); exact vendor copy plus the headers-only state (DealPipelineBoardStateTest)',
         ],

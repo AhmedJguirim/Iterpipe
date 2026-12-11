@@ -9,8 +9,8 @@ use App\Models\Organization;
 use App\Models\User;
 use App\Support\Tenancy\ImportExportLimits;
 use Filament\Facades\Filament;
-use Filament\Notifications\Livewire\Notifications;
 use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -45,9 +45,8 @@ beforeEach(function () {
     $this->globex = Organization::factory()->create(['name' => 'Globex']);
     $this->globexAda = Contact::factory()->create(['organization_id' => $this->globex->id, 'name' => 'Ada Lovelace', 'email' => 'ada@example.test']);
 
-    $this->notifications = function (): Notifications {
-        $notifications = new Notifications;
-        $notifications->mount();
+    $this->notifications = function (): Collection {
+        $notifications = sentFilamentNotifications();
 
         return $notifications;
     };
@@ -70,7 +69,7 @@ it('refuses a forged export call from a member or a viewer and queues nothing', 
 
     expect(Storage::disk('local')->files('exports'))->toBe([])
         ->and(($this->queuedLines)($log))->toBe(0)
-        ->and(($this->notifications)()->notifications)->toHaveCount(0);
+        ->and(($this->notifications)())->toHaveCount(0);
 })->with(['member' => 'bob', 'viewer' => 'vera']);
 
 it('refuses an erased or a merged contact to every role, hides the action and queues nothing', function (string $case, OrganizationRole $role) {
@@ -125,7 +124,7 @@ it('refuses a third export of the same user while two are waiting, and queues no
 
     Livewire::test(ViewContact::class, ['record' => $this->ada->id])->callAction('exportData', ['format' => 'xlsx']);
 
-    $notification = ($this->notifications)()->notifications->last();
+    $notification = ($this->notifications)()->last();
 
     Queue::assertNotPushed(ExportContactDataJob::class);
 

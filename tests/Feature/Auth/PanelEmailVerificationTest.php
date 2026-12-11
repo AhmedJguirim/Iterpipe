@@ -10,7 +10,6 @@ use App\Notifications\QueuedVerifyEmail;
 use App\Support\Auth\VerificationMails;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
-use Filament\Livewire\Notifications;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Panel;
 use Illuminate\Auth\Events\Verified;
@@ -35,10 +34,9 @@ function pevPanel(): Panel
  */
 function pevNotificationTitles(): array
 {
-    $notifications = new Notifications;
-    $notifications->mount();
+    $notifications = sentFilamentNotifications();
 
-    return $notifications->notifications->map(fn (FilamentNotification $notification): string => (string) $notification->getTitle())->values()->all();
+    return $notifications->map(fn (FilamentNotification $notification): string => (string) $notification->getTitle())->values()->all();
 }
 
 beforeEach(function () {
@@ -128,7 +126,7 @@ test('an expired link brings the user back to the prompt with a message', functi
     $this->actingAs($this->ann)->get($url)
         ->assertRedirect(pevPanel()->getEmailVerificationPromptUrl());
 
-    $notifications = session('filament.notifications');
+    $notifications = sentFilamentNotificationData();
     expect($notifications[0]['title'])->toBe('This verification link has expired or is not valid.')
         ->and($this->ann->fresh()->email_verified_at)->toBeNull();
 });

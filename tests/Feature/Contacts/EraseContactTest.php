@@ -36,7 +36,6 @@ use Filament\Actions\EditAction;
 use Filament\Actions\RestoreBulkAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
-use Filament\Notifications\Livewire\Notifications;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
@@ -158,11 +157,10 @@ it('erases the contact for the owner and an admin', function (string $who) {
         ->and($this->globexAda->fresh()->name)->toBe('Ada Lovelace')
         ->and($this->globexActivity->fresh()->subject)->toBe('Call with Ada Lovelace');
 
-    $notification = new Notifications;
-    $notification->mount();
+    $notification = sentFilamentNotifications();
 
-    expect($notification->notifications->last()->getTitle())->toBe('Contact erased')
-        ->and($notification->notifications->last()->getBody())->toBe("The personal data of contact #{$this->ada->id} was erased.");
+    expect($notification->last()->getTitle())->toBe('Contact erased')
+        ->and($notification->last()->getBody())->toBe("The personal data of contact #{$this->ada->id} was erased.");
 })->with(['owner' => 'olga', 'admin' => 'ann']);
 
 it('leaves none of the name, email, phone or custom value in any row of the contact', function () {

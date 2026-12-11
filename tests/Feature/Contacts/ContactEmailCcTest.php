@@ -55,7 +55,7 @@ function contactCcHelperText(Select $select): string
 
 function contactCcLastNotification(): array
 {
-    return collect(session('filament.notifications', []))->last();
+    return collect(sentFilamentNotificationData())->last();
 }
 
 beforeEach(function () {

@@ -1,4 +1,4 @@
-@props(['columnId', 'record'])
+@props(['columnId', 'record', 'config' => []])
 
 {{-- Drag needs the updateAny ability on the board's model: a viewer's card has no handle, so SortableJS can't pick it up. --}}
 @php
@@ -37,14 +37,14 @@
 @endphp
 
 <div
-    @class([
+    {{ $attributes->class([
         'flowforge-card mb-3 bg-white dark:bg-gray-900 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 overflow-hidden transition-all duration-200 hover:shadow-md',
         'cursor-pointer' => $hasActions || $hasCardAction,
         'cursor-pointer transition-all duration-100 ease-in-out hover:shadow-lg hover:border-gray-400 active:shadow-md' => $hasCardAction,
         'cursor-grab hover:cursor-grabbing' => $canDragCards && ! $mountsCardAction,
         'active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500' => $mountsCardAction,
         'cursor-default' => !$hasActions && !$hasCardAction && !$canDragCards,
-    ])
+    ]) }}
     x-sortable-item="{{ $record['id'] }}"
     data-card-id="{{ $record['id'] }}"
     @if($canDragCards)
