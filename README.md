@@ -23,7 +23,7 @@ The project is still in active development and not yet ready for production use.
 
 ## Tech stack
 
-- PHP 8.4, Laravel 12
+- PHP 8.4, Laravel 13
 - Filament 5, Livewire 4, Flowforge (Kanban board)
 - Inertia 3 and React 19 for the public pages, Tailwind CSS 4
 - PostgreSQL, Redis and Laravel Horizon for queues

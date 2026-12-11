@@ -1,7 +1,8 @@
 <?php
 
 use App\Support\Security\SecurityLog;
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
@@ -257,11 +258,13 @@ it('creates no session and no cookie', function () {
         ->and(DB::table('sessions')->count())->toBe(0);
 });
 
-it('carries no csrf, session or cookie middleware', function () {
-    $excluded = app('router')->getRoutes()->getByName('csp.report')->excludedMiddleware();
+it('really runs without csrf, session or cookie middleware', function () {
+    $router = app('router');
+    $resolved = $router->gatherRouteMiddleware($router->getRoutes()->getByName('csp.report'));
 
-    expect($excluded)->toContain(ValidateCsrfToken::class)
-        ->and($excluded)->toContain(StartSession::class);
+    expect($resolved)->not->toContain(PreventRequestForgery::class)
+        ->and($resolved)->not->toContain(StartSession::class)
+        ->and($resolved)->not->toContain(AddQueuedCookiesToResponse::class);
 });
 
 it('answers only POST and is a named route', function () {

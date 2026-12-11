@@ -27,7 +27,7 @@ function contactCountQueries(): array
 {
     return collect(DB::getQueryLog())
         ->pluck('query')
-        ->filter(fn (string $query): bool => str_starts_with($query, 'select count(*) as aggregate from "contacts"'))
+        ->filter(fn (string $query): bool => preg_match('/^select count\(\*\) as "?aggregate"? from "contacts"/', $query) === 1)
         ->values()
         ->all();
 }

@@ -20,6 +20,8 @@ class ForgedPayloadLogProbeComponent extends Component
     #[On('probe-selected')]
     public function select(int $id): void {}
 
+    public function takesClosure(Closure $callback): void {}
+
     public function bodyCallsInternalWrongly(): void
     {
         strlen([]);
@@ -76,7 +78,7 @@ test('each guard writes one line with its guard and member', function (string $g
     'array sent to a string property' => ['mistyped_property', 'activeTab', fn () => Livewire::test(ListContacts::class)->set('activeTab', ['x']), ListContacts::class],
     'wrong-typed argument' => ['mistyped_argument', 'sortTable', fn () => Livewire::test(ListContacts::class)->call('sortTable', ['x']), ListContacts::class],
     'missing argument' => ['missing_argument', null, fn () => Livewire::test(ListContacts::class)->call('mountAction'), ListContacts::class],
-    'unbuildable argument' => ['unbuildable_argument', null, fn () => Livewire::test(ListDeals::class)->call('getTableSummarySelectedState'), ListDeals::class],
+    'unbuildable argument' => ['unbuildable_argument', null, fn () => Livewire::test(ForgedPayloadLogProbeComponent::class)->call('takesClosure'), ForgedPayloadLogProbeComponent::class],
     'malformed dispatch' => ['malformed_dispatch', null, fn () => Livewire::test(ForgedPayloadLogProbeComponent::class)->call('__dispatch', 'no-such-event', []), ForgedPayloadLogProbeComponent::class],
     'forged table record key' => ['table_record_key', null, fn () => Livewire::test(ListContacts::class)->call('mountAction', 'delete', [], ['table' => true, 'recordKey' => 'abc']), ListContacts::class],
     'forged pagination argument' => ['pagination_argument', 'gotoPage', fn () => Livewire::test(ListContacts::class)->call('gotoPage', ['x']), ListContacts::class],

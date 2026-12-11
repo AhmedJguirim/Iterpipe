@@ -14,7 +14,7 @@ use App\Http\Controllers\UnsubscribeTaskMailsController;
 use App\Http\Middleware\HandleInertiaRequests;
 use Filament\Facades\Filament;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Session\Middleware\StartSession;
@@ -32,7 +32,7 @@ Route::post('login', fn (): RedirectResponse => redirect()->to(Filament::getLogi
 
 // SEC-69/SEC-71: CSP violation reports (enforced policy). No CSRF token or session: browsers post them bare. Throttled, logged without URLs.
 Route::post('csp-report', CspReportController::class)
-    ->withoutMiddleware([ValidateCsrfToken::class, StartSession::class, ShareErrorsFromSession::class, AuthenticateSession::class, AddQueuedCookiesToResponse::class])
+    ->withoutMiddleware([PreventRequestForgery::class, StartSession::class, ShareErrorsFromSession::class, AuthenticateSession::class, AddQueuedCookiesToResponse::class])
     ->middleware('throttle:csp-reports')
     ->name('csp.report');
 
@@ -45,7 +45,7 @@ Route::get('task-emails/unsubscribe/{id}/{hash}', [UnsubscribeTaskMailsControlle
 Route::post('task-emails/unsubscribe/{id}/{hash}', [UnsubscribeTaskMailsController::class, 'store'])
     ->where('id', '[0-9]{1,18}')
     ->where('hash', '[0-9a-f]{40}')
-    ->withoutMiddleware([ValidateCsrfToken::class])
+    ->withoutMiddleware([PreventRequestForgery::class])
     ->middleware(['signed', 'throttle:task-mail-unsubscribe'])
     ->name('task-mails.unsubscribe.store');
 

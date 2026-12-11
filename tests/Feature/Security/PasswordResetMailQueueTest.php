@@ -57,7 +57,7 @@ test('the queued mail is the reset mail of Laravel with a working link', functio
         $row = DB::table('password_reset_tokens')->where('email', 'ann@example.com')->first();
 
         expect($notification->via($this->ann))->toBe(['mail'])
-            ->and($mail->subject)->toBe('Reset Password Notification')
+            ->and($mail->subject)->toBe('Reset your password')
             ->and($mail->actionUrl)->toBe(route('password.reset', ['token' => $notification->token, 'email' => 'ann@example.com']))
             ->and(Hash::check($notification->token, $row->token))->toBeTrue();
 

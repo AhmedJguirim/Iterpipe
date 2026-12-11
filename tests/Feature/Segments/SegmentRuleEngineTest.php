@@ -196,7 +196,7 @@ describe('counts', function () {
     function ruleEngineCountQueries(): array
     {
         return collect(DB::getQueryLog())
-            ->filter(fn (array $log): bool => str_starts_with($log['query'], 'select count(*) as aggregate from "contacts"'))
+            ->filter(fn (array $log): bool => preg_match('/^select count\(\*\) as "?aggregate"? from "contacts"/', $log['query']) === 1)
             ->map(fn (array $log): string => $log['query'].json_encode($log['bindings']))
             ->values()
             ->all();
@@ -209,18 +209,22 @@ describe('counts', function () {
 
         $queries = ruleEngineCountQueries();
 
-        expect(count($queries))->toBeLessThanOrEqual(4)
+        expect($queries)->not->toBeEmpty()
+            ->and(count($queries))->toBeLessThanOrEqual(4)
             ->and($queries)->toBe(array_values(array_unique($queries)));
     });
 
     it('does not recount when another rule is selected', function () {
+        DB::enableQueryLog();
         $page = ruleEngine($this->countedSegment);
+        $firstRender = ruleEngineCountQueries();
         DB::flushQueryLog();
         DB::enableQueryLog();
 
         $page->call('selectRule', 'rule-2');
 
-        expect(ruleEngineCountQueries())->toBe([]);
+        expect($firstRender)->not->toBeEmpty()
+            ->and(ruleEngineCountQueries())->toBe([]);
     });
 
     it('only counts the previewed condition while the condition modal is filled', function () {
@@ -233,7 +237,8 @@ describe('counts', function () {
             ->fillForm(['type' => 'attribute', 'field' => 'name'])
             ->fillForm(['type' => 'attribute', 'field' => 'name', 'operator' => 'contains', 'text_value' => 'Alice']);
 
-        expect(count(ruleEngineCountQueries()))->toBeLessThanOrEqual(1);
+        expect(ruleEngineCountQueries())->not->toBeEmpty()
+            ->and(count(ruleEngineCountQueries()))->toBeLessThanOrEqual(1);
     });
 
     it('shows the new counts at once after a rule is edited', function () {

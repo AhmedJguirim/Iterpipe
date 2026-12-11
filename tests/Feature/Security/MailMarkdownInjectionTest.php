@@ -237,7 +237,7 @@ test('the secured renderer encodes like the framework secured encoder, so a fram
 
     $failure = "The framework's secured encoder changed: update the replacements in App\\Mail\\SecuredMarkdown.";
 
-    expect($securedEncoded)->toContain('\[e](f)')
+    expect($securedEncoded)->toContain('\[e\](f)')
         ->and($securedEncoded)->toBe($frameworkEncoded, $failure)
         ->and($securedHtml)->toContain('daily task summary')
         ->and($securedHtml)->toBe($frameworkHtml, $failure);
@@ -248,4 +248,54 @@ test('the secured renderer leaves nothing behind for the next render', function 
 
     expect((string) Markdown::parse('[a](https://ok.example)'))->toContain('href="https://ok.example"')
         ->and(EncodedHtmlString::convert('a & [b]'))->toBe('a &amp; [b]');
+});
+
+test('the plain text alternative of a sent mail carries no html entities for names and titles', function (string $mail) {
+    $payload = 'Tom & "Jerry" \'c\' <b>x</b> [y]';
+    $organization = $this->acme;
+    $organization->update(['name' => $payload]);
+    $task = mailInjectionTask($organization, $payload);
+
+    $mailable = match ($mail) {
+        'invitation' => new OrganizationInvitationMail(OrganizationInvite::factory()->create([
+            'organization_id' => $organization->id,
+            'invited_by' => User::factory()->create(['name' => $payload])->id,
+            'role' => OrganizationRole::Member,
+        ]), OrganizationInvite::generateToken()),
+        'overdue' => (new TaskOverdueNotification($task, $organization, 'key-1'))->toMail($this->alice),
+        'duesoon' => (new TaskDueSoonNotification($task, $organization, 'key-1'))->toMail($this->alice),
+        'digest' => (new TaskDailyDigestNotification($organization, collect([$task]), collect([$task])))->toMail($this->alice),
+    };
+
+    $markdown = $mailable instanceof OrganizationInvitationMail ? $mailable->content()->markdown : $mailable->markdown;
+    $data = $mailable instanceof OrganizationInvitationMail ? $mailable->content()->with : $mailable->data();
+    $text = (string) app(Markdown::class)->renderText($markdown, $data);
+
+    expect($text)
+        ->toContain('Tom & "Jerry" \'c\' <b>x</b>')
+        ->not->toContain('&amp;')
+        ->not->toContain('&quot;')
+        ->not->toContain('&#039;')
+        ->not->toContain('&lt;')
+        ->not->toContain('&gt;');
+})->with(['invitation', 'overdue', 'duesoon', 'digest']);
+
+test('rendering a mail gives the global secured encoding flag back as it was', function () {
+    $flag = new ReflectionProperty(Markdown::class, 'withSecuredEncoding');
+    $task = mailInjectionTask($this->acme, 'Pay');
+    $message = (new TaskOverdueNotification($task, $this->acme, 'key-1'))->toMail($this->alice);
+    $options = ['theme' => config('mail.markdown.theme')];
+
+    $flag->setValue(null, false);
+    (new SecuredMarkdown(app('view'), $options))->render($message->markdown, $message->data());
+    $afterOff = $flag->getValue();
+
+    $flag->setValue(null, true);
+    (new SecuredMarkdown(app('view'), $options))->render($message->markdown, $message->data());
+    $afterOn = $flag->getValue();
+
+    $flag->setValue(null, false);
+
+    expect($afterOff)->toBeFalse()
+        ->and($afterOn)->toBeTrue();
 });

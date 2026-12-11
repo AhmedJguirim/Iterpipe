@@ -10,7 +10,7 @@ use App\Notifications\TaskDueSoonNotification;
 use App\Notifications\TaskOverdueNotification;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Notifications\ChannelManager;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Notification;
@@ -126,10 +126,12 @@ test('after unsubscribing the next run sends the bell but no mail', function () 
     Notification::assertSentTo($this->ann, TaskOverdueNotification::class, fn ($notification, array $channels): bool => $channels === ['database']);
 });
 
-test('the post route takes no csrf token and the get route keeps it', function () {
-    $routes = app('router')->getRoutes();
+test('the post route really runs without the csrf check and the get route keeps the web group', function () {
+    $router = app('router');
+    $routes = $router->getRoutes();
 
-    expect($routes->getByName('task-mails.unsubscribe.store')->excludedMiddleware())->toContain(ValidateCsrfToken::class)
+    expect($router->gatherRouteMiddleware($routes->getByName('task-mails.unsubscribe.store')))->not->toContain(PreventRequestForgery::class)
+        ->and($router->gatherRouteMiddleware($routes->getByName('task-mails.unsubscribe')))->toContain(PreventRequestForgery::class)
         ->and($routes->getByName('task-mails.unsubscribe')->excludedMiddleware())->toBe([]);
 });
 

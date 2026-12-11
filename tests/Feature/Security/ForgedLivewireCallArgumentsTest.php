@@ -92,14 +92,14 @@ class ForgedCallArgumentsProbeComponent extends Component
         app()->make(ForgedCallArgumentsUnresolvableProbe::class);
     }
 
-    public function takesClosure(?Closure $callback = null): void {}
+    public function takesClosure(Closure $callback): void {}
 
     public function takesUnboundContract(ForgedCallArgumentsUnboundContract $contract): void {}
 
     public function takesClassNeedingUnboundContract(ForgedCallArgumentsNeedsContractProbe $probe): void {}
 
     #[On('probe-callback')]
-    public function onCallback(?Closure $callback = null): void {}
+    public function onCallback(Closure $callback): void {}
 
     public function bodyMakesClosure(): void
     {
@@ -316,8 +316,6 @@ test('a mount without its required parameter is not turned into a 419', function
 test('a forged call with a parameter the container cannot instantiate answers 419', function (string $component, string $method, array $params) {
     Livewire::test($component)->call($method, ...$params)->assertStatus(419);
 })->with([
-    'summary state of the deals' => [ListDeals::class, 'getTableSummarySelectedState', []],
-    'summary state of the contacts with nulls' => [ListContacts::class, 'getTableSummarySelectedState', [null, null]],
     'closure taker without params' => [ForgedCallArgumentsProbeComponent::class, 'takesClosure', []],
     'closure taker with a string' => [ForgedCallArgumentsProbeComponent::class, 'takesClosure', ['x']],
     'unbound contract' => [ForgedCallArgumentsProbeComponent::class, 'takesUnboundContract', []],
@@ -327,18 +325,23 @@ test('a forged call with a parameter the container cannot instantiate answers 41
 test('the refusal of an unbuildable parameter does not depend on debug mode', function () {
     config(['app.debug' => true]);
 
-    Livewire::test(ListDeals::class)->call('getTableSummarySelectedState')->assertStatus(419);
+    Livewire::test(ForgedCallArgumentsProbeComponent::class)->call('takesClosure')->assertStatus(419);
+});
+
+test('a nullable class parameter with a default is no longer built by the container since Laravel 13, so a browser call runs with the default', function () {
+    Livewire::test(ListDeals::class)->call('getTableSummarySelectedState')->assertStatus(200);
+    Livewire::test(ListContacts::class)->call('getTableSummarySelectedState', null, null)->assertStatus(200);
 });
 
 test('a call with an unbuildable parameter over raw http answers 419 and a plain call answers 200', function () {
-    $snapshot = json_encode(Livewire::test(ListDeals::class)->snapshot);
+    $snapshot = json_encode(Livewire::test(ForgedCallArgumentsProbeComponent::class)->snapshot);
 
     $send = fn (string $method, array $params) => $this->postJson(route('default-livewire.update'), [
         'components' => [['snapshot' => $snapshot, 'updates' => [], 'calls' => [['method' => $method, 'params' => $params, 'metadata' => []]]]],
     ], ['X-Livewire' => 'true']);
 
-    $send('getTableSummarySelectedState', [])->assertStatus(419);
-    $send('sortTable', ['name'])->assertOk();
+    $send('takesClosure', [])->assertStatus(419);
+    $send('reorder', [[1]])->assertOk();
 });
 
 test('an unbuildable-parameter error below a method body or from a nested build still propagates', function (string $method, string $message) {
