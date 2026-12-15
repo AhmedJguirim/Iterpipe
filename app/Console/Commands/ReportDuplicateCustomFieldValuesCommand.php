@@ -7,6 +7,8 @@ use App\Models\CompanyCustomField;
 use App\Models\Contact;
 use App\Models\CustomField;
 use App\Models\Organization;
+use App\Services\Companies\PossibleDuplicateCompanies;
+use App\Services\Contacts\PossibleDuplicateContacts;
 use App\Support\NotificationText;
 use App\Support\Tenancy\TenantContext;
 use Filament\Notifications\Notification;
@@ -28,7 +30,7 @@ class ReportDuplicateCustomFieldValuesCommand extends Command
      *
      * @var string
      */
-    protected $description = 'Tell each organization owner which unique custom fields hold the same value more than once';
+    protected $description = 'Tell each organization owner about duplicate values in unique custom fields and about possible duplicate contacts and companies';
 
     /**
      * Execute the console command.
@@ -40,12 +42,19 @@ class ReportDuplicateCustomFieldValuesCommand extends Command
     {
         Organization::query()->with('owner')->each(function (Organization $organization): void {
             $lines = app(TenantContext::class)->run($organization->getKey(), fn (): array => $this->duplicateLines());
+            $possibleLines = app(TenantContext::class)->run($organization->getKey(), fn (): array => $this->possibleDuplicateLines());
 
-            if ($lines === []) {
-                return;
+            if ($lines !== []) {
+                $this->info("Organization #{$organization->getKey()}: ".implode('; ', $lines));
             }
 
-            $this->info("Organization #{$organization->getKey()}: ".implode('; ', $lines));
+            if ($possibleLines !== []) {
+                $this->info("Organization #{$organization->getKey()}: ".implode('; ', $possibleLines));
+            }
+
+            if ($lines === [] && $possibleLines === []) {
+                return;
+            }
 
             if ($organization->owner === null) {
                 $this->warn("Organization #{$organization->getKey()} has no owner to tell.");
@@ -53,11 +62,21 @@ class ReportDuplicateCustomFieldValuesCommand extends Command
                 return;
             }
 
-            Notification::make()
-                ->warning()
-                ->title('Duplicate values in unique fields')
-                ->body(NotificationText::plain(implode("\n", $lines)))
-                ->sendToDatabase($organization->owner);
+            if ($lines !== []) {
+                Notification::make()
+                    ->warning()
+                    ->title('Duplicate values in unique fields')
+                    ->body(NotificationText::plain(implode("\n", $lines)))
+                    ->sendToDatabase($organization->owner);
+            }
+
+            if ($possibleLines !== []) {
+                Notification::make()
+                    ->warning()
+                    ->title('Possible duplicate contacts and companies')
+                    ->body(NotificationText::plain(implode("\n", [...$possibleLines, 'Open a contact or company to see its possible duplicates. Nothing was merged.'])))
+                    ->sendToDatabase($organization->owner);
+            }
         });
 
         $this->info('Duplicate custom field values reported.');
@@ -83,6 +102,31 @@ class ReportDuplicateCustomFieldValuesCommand extends Command
         }
 
         return array_values(array_filter($lines));
+    }
+
+    /**
+     * One line per kind of possible duplicate the current organization holds (shared phone numbers, shared names at a
+     * common company, shared company names), counted as groups; empty when there are none. Never lists a value.
+     *
+     * @return array<int, string>
+     */
+    private function possibleDuplicateLines(): array
+    {
+        $lines = [];
+
+        if (($phones = PossibleDuplicateContacts::samePhoneGroupCount()) > 0) {
+            $lines[] = "Same phone number: {$phones} numbers shared by more than one contact";
+        }
+
+        if (($names = PossibleDuplicateContacts::sameNameAndCompanyGroupCount()) > 0) {
+            $lines[] = "Same name at the same company: {$names} names shared by more than one contact";
+        }
+
+        if (($companies = PossibleDuplicateCompanies::sameNameGroupCount()) > 0) {
+            $lines[] = "Same company name: {$companies} names shared by more than one company";
+        }
+
+        return $lines;
     }
 
     /**

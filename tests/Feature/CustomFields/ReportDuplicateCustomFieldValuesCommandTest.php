@@ -35,9 +35,10 @@ it('tells the owner about duplicates in contact and company fields', function ()
     $types = [CompanyType::factory()->create(['organization_id' => $this->acme->id])->id, null];
     $siret = CompanyCustomField::factory()->create(['organization_id' => $this->acme->id, 'name' => 'SIRET', 'type' => 'text', 'unique' => true]);
 
-    foreach ($types as $typeId) {
+    foreach ($types as $index => $typeId) {
         DB::table('companies')->insert(storedRowOf(Company::factory()->make([
             'organization_id' => $this->acme->id,
+            'name' => ['North Labs', 'South Labs'][$index],
             'company_type_id' => $typeId,
             'custom_field_values' => [$siret->key => '555'],
         ])));

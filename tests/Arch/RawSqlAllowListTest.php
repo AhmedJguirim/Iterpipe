@@ -58,9 +58,11 @@ function rawSqlAllowList(): array
         ],
         'Services/Companies/PossibleDuplicateCompanies.php' => [
             'constant' => 'lower(trim(regexp_replace(name))) compared to the normalised typed name as a binding, for the same-name hint',
+            'dynamic' => 'the NAME_SQL class constant (a fixed expression, no user text) shared by the same-name hint and the daily duplicate report; typed values are bindings',
         ],
         'Services/Contacts/PossibleDuplicateContacts.php' => [
             'constant' => 'regexp_replace of the phone and lower(trim(name)) compared to bindings, for the possible-duplicate hint',
+            'dynamic' => 'the PHONE_DIGITS_SQL and NAME_SQL class constants (fixed expressions, no user text) shared by the hints and the daily duplicate report; typed values and the minimum digit count are bindings',
         ],
         'Services/Deals/DealForecast.php' => [
             'constant' => 'constant aggregate select (COUNT, COALESCE(SUM(value), 0)) for the forecast by close month',

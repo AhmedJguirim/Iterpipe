@@ -4,6 +4,7 @@ namespace App\Services\Contacts;
 
 use App\Models\Contact;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Finds the other contacts of the organization a contact form should warn about: the same phone number or the same
@@ -12,6 +13,10 @@ use Illuminate\Database\Eloquent\Builder;
 final class PossibleDuplicateContacts
 {
     public const PHONE_MIN_DIGITS = 6;
+
+    public const PHONE_DIGITS_SQL = "regexp_replace(contacts.phone, '[^0-9]', '', 'g')";
+
+    public const NAME_SQL = 'lower(trim(contacts.name))';
 
     /**
      * The ASCII digits of a typed phone number, or null when it is not text or has too few digits to compare.
@@ -45,7 +50,7 @@ final class PossibleDuplicateContacts
         }
 
         return self::candidates($except)
-            ->whereRaw("regexp_replace(contacts.phone, '[^0-9]', '', 'g') = ?", [$digits]);
+            ->whereRaw(self::PHONE_DIGITS_SQL.' = ?', [$digits]);
     }
 
     /**
@@ -73,8 +78,44 @@ final class PossibleDuplicateContacts
         }
 
         return self::candidates($except)
-            ->whereRaw('lower(trim(contacts.name)) = ?', [$name])
+            ->whereRaw(self::NAME_SQL.' = ?', [$name])
             ->whereHas('companies', fn (Builder $query): Builder => $query->whereKey($ids));
+    }
+
+    /**
+     * How many distinct phone numbers (digits only, at least PHONE_MIN_DIGITS of them) are held by two or more live
+     * contacts of the current organization.
+     */
+    public static function samePhoneGroupCount(): int
+    {
+        $groups = Contact::query()
+            ->whereRaw('length('.self::PHONE_DIGITS_SQL.') >= ?', [self::PHONE_MIN_DIGITS])
+            ->selectRaw(self::PHONE_DIGITS_SQL.' as duplicate_phone')
+            ->groupByRaw(self::PHONE_DIGITS_SQL)
+            ->havingRaw('count(*) > 1')
+            ->toBase();
+
+        return DB::query()->fromSub($groups, 'duplicate_groups')->count();
+    }
+
+    /**
+     * How many distinct (name, live company) pairs, the name ignoring case and outer spaces, are held by two or more
+     * live contacts of the current organization.
+     */
+    public static function sameNameAndCompanyGroupCount(): int
+    {
+        $groups = Contact::query()
+            ->join('company_contact', 'company_contact.contact_id', '=', 'contacts.id')
+            ->join('companies', 'companies.id', '=', 'company_contact.company_id')
+            ->whereNull('companies.deleted_at')
+            ->whereColumn('companies.organization_id', 'contacts.organization_id')
+            ->whereRaw(self::NAME_SQL." <> ''")
+            ->selectRaw(self::NAME_SQL.' as duplicate_name, company_contact.company_id')
+            ->groupByRaw(self::NAME_SQL.', company_contact.company_id')
+            ->havingRaw('count(*) > 1')
+            ->toBase();
+
+        return DB::query()->fromSub($groups, 'duplicate_groups')->count();
     }
 
     /**

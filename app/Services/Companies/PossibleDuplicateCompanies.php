@@ -4,6 +4,7 @@ namespace App\Services\Companies;
 
 use App\Models\Company;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Finds the other companies of the organization a company form should warn about: the same name, ignoring case and
@@ -11,6 +12,8 @@ use Illuminate\Database\Eloquent\Builder;
  */
 final class PossibleDuplicateCompanies
 {
+    public const NAME_SQL = "lower(trim(regexp_replace(companies.name, '\s+', ' ', 'g')))";
+
     /**
      * The typed name with every run of whitespace collapsed to one space, trimmed and lower-cased, or null when it is
      * not text or is blank.
@@ -42,7 +45,21 @@ final class PossibleDuplicateCompanies
 
         return Company::query()
             ->when($except?->exists, fn (Builder $query): Builder => $query->whereKeyNot($except->getKey()))
-            ->whereRaw("lower(trim(regexp_replace(companies.name, '\s+', ' ', 'g'))) = ?", [$normalized]);
+            ->whereRaw(self::NAME_SQL.' = ?', [$normalized]);
+    }
+
+    /**
+     * How many distinct normalised names are held by two or more live companies of the current organization.
+     */
+    public static function sameNameGroupCount(): int
+    {
+        $groups = Company::query()
+            ->selectRaw(self::NAME_SQL.' as duplicate_name')
+            ->groupByRaw(self::NAME_SQL)
+            ->havingRaw('count(*) > 1')
+            ->toBase();
+
+        return DB::query()->fromSub($groups, 'duplicate_groups')->count();
     }
 
     /**
