@@ -43,7 +43,7 @@ test('the admin panel still checks for request forgery under the current class n
         ->and($middleware)->not->toContain(ValidateCsrfToken::class);
 });
 
-test('session serialization and cache classes keep the Laravel 12 behaviour', function () {
-    expect(config('session.serialization', 'php'))->toBe('php')
-        ->and(config('cache.serializable_classes'))->toBeNull();
+test('sessions are JSON and the cache refuses PHP objects (SEC-77)', function () {
+    expect(config('session.serialization'))->toBe('json')
+        ->and(config('cache.serializable_classes'))->toBeFalse();
 });

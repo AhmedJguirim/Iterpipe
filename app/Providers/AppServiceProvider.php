@@ -33,6 +33,7 @@ use Filament\Support\Facades\FilamentTimezone;
 use Filament\Support\Livewire\MethodAccess;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Cache\Repository as CacheRepository;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Console\Seeds\SeedCommand;
@@ -47,6 +48,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -150,6 +152,7 @@ class AppServiceProvider extends ServiceProvider
         $this->configureCspReportRateLimiting();
         $this->configureTaskMailUnsubscribeRateLimiting();
         $this->configureQueueWaitAlert();
+        $this->configureCacheObjectReport();
     }
 
     /**
@@ -273,6 +276,16 @@ class AppServiceProvider extends ServiceProvider
     protected function configureQueueWaitAlert(): void
     {
         Event::listen(LongWaitDetected::class, QueueWaitAlert::class);
+    }
+
+    /**
+     * Logs a cache value that held a PHP object, which `cache.serializable_classes = false` refuses (SEC-77).
+     */
+    protected function configureCacheObjectReport(): void
+    {
+        CacheRepository::handleUnserializableClassUsing(function (string $key, ?string $class): void {
+            Log::warning('A cache value held a PHP object and was refused.', ['key' => $key, 'class' => $class]);
+        });
     }
 
     /**

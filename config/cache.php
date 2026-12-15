@@ -112,4 +112,16 @@ return [
 
     'prefix' => env('CACHE_PREFIX', 'laravel-cache-'),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Serializable Classes
+    |--------------------------------------------------------------------------
+    |
+    | PHP objects are never rebuilt from cache values (SEC-77). Store arrays
+    | and scalars only.
+    |
+    */
+
+    'serializable_classes' => false,
+
 ];
