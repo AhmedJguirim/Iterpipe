@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CatalogItems\Tables;
 
 use App\Filament\Actions\ExportCatalogItemsAction;
 use App\Filament\Resources\CatalogItems\Actions\CatalogItemDeletionActions;
+use App\Filament\Resources\CatalogItems\Schemas\CatalogItemForm;
 use App\Models\CatalogItem;
 use App\Support\Tenancy\CurrentOrganization;
 use Filament\Actions\BulkActionGroup;
@@ -50,7 +51,8 @@ class CatalogItemsTable
                 TrashedFilter::make(),
             ])
             ->recordActions([
-                EditAction::make(),
+                EditAction::make()
+                    ->using(fn (CatalogItem $record, array $data, EditAction $action): CatalogItem => CatalogItemForm::saveUnlessNameTaken($record->fill($data), $action)),
                 CatalogItemDeletionActions::delete(),
                 CatalogItemDeletionActions::restore(),
             ])

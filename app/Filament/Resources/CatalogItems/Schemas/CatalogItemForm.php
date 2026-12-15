@@ -7,11 +7,17 @@ use App\Models\CatalogItem;
 use App\Support\MoneyLimit;
 use App\Support\Tenancy\CurrentOrganization;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Schemas\Schema;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 
 class CatalogItemForm
 {
+    public const NAME_TAKEN_MESSAGE = 'Another item already has this name.';
+
     public static function configure(Schema $schema): Schema
     {
         return $schema
@@ -26,7 +32,7 @@ class CatalogItemForm
                             return;
                         }
 
-                        $fail('Another item already has this name.');
+                        $fail(self::NAME_TAKEN_MESSAGE);
                     }),
 
                 TextInput::make('description')
@@ -86,5 +92,23 @@ class CatalogItemForm
             ->when($exceptId !== null, fn ($query) => $query->whereKeyNot($exceptId))
             ->pluck('name')
             ->contains(fn (string $existing): bool => mb_strtolower(trim($existing)) === $wanted);
+    }
+
+    /**
+     * Saves the item inside a savepoint and, when the database refuses its name (the unique index on the live names of
+     * an organization), tells the user and halts the action so the modal stays open. The savepoint is required: on
+     * PostgreSQL a failed statement aborts the surrounding transaction, and Filament actions run without their own.
+     */
+    public static function saveUnlessNameTaken(CatalogItem $item, Action $action): CatalogItem
+    {
+        try {
+            DB::transaction(fn (): bool => $item->save());
+        } catch (UniqueConstraintViolationException) {
+            Notification::make()->danger()->title(self::NAME_TAKEN_MESSAGE)->send();
+
+            $action->halt();
+        }
+
+        return $item;
     }
 }

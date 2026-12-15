@@ -5,9 +5,11 @@ namespace App\Filament\Resources\CatalogItems\Pages;
 use App\Enums\ImportMode;
 use App\Filament\Actions\ExportCatalogItemsAction;
 use App\Filament\Resources\CatalogItems\CatalogItemResource;
+use App\Filament\Resources\CatalogItems\Schemas\CatalogItemForm;
 use App\Filament\Support\Concerns\ResolvesReadableTableRecordKeys;
 use App\Filament\Support\Concerns\SanitizesTableSearch;
 use App\Jobs\ProcessCatalogItemImportJob;
+use App\Models\CatalogItem;
 use App\Services\ContactImportFileReader;
 use App\Services\Imports\ImportFileIsNotBinary;
 use App\Support\NotificationText;
@@ -43,6 +45,12 @@ class ManageCatalogItems extends ManageRecords
                 ->label('New item')
                 ->modalHeading('New catalog item')
                 ->createAnother(false)
+                ->using(function (array $data, CreateAction $action): CatalogItem {
+                    $item = new CatalogItem($data);
+                    $item->organization_id = CurrentOrganization::get()->getKey();
+
+                    return CatalogItemForm::saveUnlessNameTaken($item, $action);
+                })
                 ->successNotificationTitle('Item added'),
         ];
     }

@@ -7,6 +7,8 @@ use App\Models\CatalogItem;
 use App\Models\Organization;
 use App\Services\Imports\ImportCellParser;
 use App\Support\CsvDialect;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Reads the rows of a catalog items import file and creates or updates the items, as the mode says. In "create only" an
@@ -198,7 +200,11 @@ class CatalogItemImportService
             return $values;
         }
 
-        $item = CatalogItem::create([...$values, 'name' => $name, 'organization_id' => $this->organizationId]);
+        try {
+            $item = DB::transaction(fn (): CatalogItem => CatalogItem::create([...$values, 'name' => $name, 'organization_id' => $this->organizationId]));
+        } catch (UniqueConstraintViolationException) {
+            return "A catalog item named {$name} already exists.";
+        }
 
         $this->rememberName($item);
 
@@ -295,7 +301,11 @@ class CatalogItemImportService
 
         $oldName = $item->name;
 
-        $item->fill($values)->save();
+        try {
+            DB::transaction(fn (): bool => $item->fill($values)->save());
+        } catch (UniqueConstraintViolationException) {
+            return "A catalog item named {$name} already exists.";
+        }
 
         if ($renamed) {
             $this->forgetName($oldName);
