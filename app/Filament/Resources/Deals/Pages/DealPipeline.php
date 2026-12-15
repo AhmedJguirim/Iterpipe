@@ -20,6 +20,7 @@ use App\Models\PipelineStage;
 use App\Models\Quote;
 use App\Services\Deals\DealStageMover;
 use App\Services\Deals\DefaultPipeline;
+use App\Support\Livewire\ForgedPayload;
 use App\Support\NotificationText;
 use App\Support\Tenancy\CurrentOrganization;
 use Filament\Actions\Action;
@@ -350,6 +351,60 @@ class DealPipeline extends BoardResourcePage
         }
 
         return parent::getDefaultActionRecord($action);
+    }
+
+    /**
+     * Refuses a column id that is not one of the board's stage columns before it reaches the database (BUG-118).
+     */
+    protected function refuseUnknownBoardColumn(string $columnId, string $method): void
+    {
+        if ($this->getBoard()->getColumn($columnId) === null) {
+            ForgedPayload::refuse('board_column', $this, $method);
+        }
+    }
+
+    /**
+     * Loads more cards of a real column; refuses an unknown column id and a count below 1 with a logged 419 (BUG-118).
+     */
+    public function loadMoreItems(string $columnId, ?int $count = null): void
+    {
+        $this->refuseUnknownBoardColumn($columnId, 'loadMoreItems');
+
+        if ($count !== null && $count < 1) {
+            ForgedPayload::refuse('board_column', $this, 'loadMoreItems');
+        }
+
+        parent::loadMoreItems($columnId, $count);
+    }
+
+    /**
+     * Loads every card of a real column; refuses an unknown column id with a logged 419 (BUG-118).
+     */
+    public function loadAllItems(string $columnId): void
+    {
+        $this->refuseUnknownBoardColumn($columnId, 'loadAllItems');
+
+        parent::loadAllItems($columnId);
+    }
+
+    /**
+     * Tells whether a real column shows all its cards; refuses an unknown column id with a logged 419 (BUG-118).
+     */
+    public function isColumnFullyLoaded(string $columnId): bool
+    {
+        $this->refuseUnknownBoardColumn($columnId, 'isColumnFullyLoaded');
+
+        return parent::isColumnFullyLoaded($columnId);
+    }
+
+    /**
+     * Gives the position at the top or bottom of a real column; refuses an unknown column id with a logged 419 (BUG-118).
+     */
+    public function getBoardPositionInColumn(string $columnId, string $position = 'top'): string
+    {
+        $this->refuseUnknownBoardColumn($columnId, 'getBoardPositionInColumn');
+
+        return parent::getBoardPositionInColumn($columnId, $position);
     }
 
     /**
