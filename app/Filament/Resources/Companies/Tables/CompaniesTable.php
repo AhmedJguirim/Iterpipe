@@ -12,6 +12,7 @@ use App\Filament\Support\Filters\RecordKeySelectFilter;
 use App\Filament\Support\NullsLastSort;
 use App\Filament\Support\SegmentUsageGuard;
 use App\Models\Company;
+use App\Services\Companies\PossibleDuplicateCompanies;
 use App\Services\Owners\OwnerOptions;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteAction;
@@ -121,6 +122,13 @@ class CompaniesTable
                     ->label('Company owner')
                     ->options(fn (): array => OwnerOptions::forFilter(Company::class))
                     ->searchable(),
+
+                OptionSelectFilter::make('possible_duplicates')
+                    ->label('Possible duplicates')
+                    ->options([PossibleDuplicateCompanies::FILTER_SAME_NAME => 'Same name as another company'])
+                    ->query(fn (Builder $query, array $data): Builder => ($data['value'] ?? null) === PossibleDuplicateCompanies::FILTER_SAME_NAME
+                        ? PossibleDuplicateCompanies::whereSharesName($query)
+                        : $query),
 
                 TrashedFilter::make(),
             ])

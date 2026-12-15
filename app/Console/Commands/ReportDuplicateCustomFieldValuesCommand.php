@@ -2,6 +2,8 @@
 
 namespace App\Console\Commands;
 
+use App\Filament\Resources\Companies\CompanyResource;
+use App\Filament\Resources\Contacts\ContactResource;
 use App\Models\Company;
 use App\Models\CompanyCustomField;
 use App\Models\Contact;
@@ -11,6 +13,7 @@ use App\Services\Companies\PossibleDuplicateCompanies;
 use App\Services\Contacts\PossibleDuplicateContacts;
 use App\Support\NotificationText;
 use App\Support\Tenancy\TenantContext;
+use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
@@ -42,7 +45,8 @@ class ReportDuplicateCustomFieldValuesCommand extends Command
     {
         Organization::query()->with('owner')->each(function (Organization $organization): void {
             $lines = app(TenantContext::class)->run($organization->getKey(), fn (): array => $this->duplicateLines());
-            $possibleLines = app(TenantContext::class)->run($organization->getKey(), fn (): array => $this->possibleDuplicateLines());
+            $possibleKeyedLines = app(TenantContext::class)->run($organization->getKey(), fn (): array => $this->possibleDuplicateLines());
+            $possibleLines = array_values($possibleKeyedLines);
 
             if ($lines !== []) {
                 $this->info("Organization #{$organization->getKey()}: ".implode('; ', $lines));
@@ -75,6 +79,7 @@ class ReportDuplicateCustomFieldValuesCommand extends Command
                     ->warning()
                     ->title('Possible duplicate contacts and companies')
                     ->body(NotificationText::plain(implode("\n", [...$possibleLines, 'Open a contact or company to see its possible duplicates. Nothing was merged.'])))
+                    ->actions($this->possibleDuplicateActions($organization, array_keys($possibleKeyedLines)))
                     ->sendToDatabase($organization->owner);
             }
         });
@@ -108,25 +113,53 @@ class ReportDuplicateCustomFieldValuesCommand extends Command
      * One line per kind of possible duplicate the current organization holds (shared phone numbers, shared names at a
      * common company, shared company names), counted as groups; empty when there are none. Never lists a value.
      *
-     * @return array<int, string>
+     * @return array<string, string> the lines, keyed by the possible-duplicates filter value they correspond to
      */
     private function possibleDuplicateLines(): array
     {
         $lines = [];
 
         if (($phones = PossibleDuplicateContacts::samePhoneGroupCount()) > 0) {
-            $lines[] = "Same phone number: {$phones} numbers shared by more than one contact";
+            $lines[PossibleDuplicateContacts::FILTER_SAME_PHONE] = "Same phone number: {$phones} numbers shared by more than one contact";
         }
 
         if (($names = PossibleDuplicateContacts::sameNameAndCompanyGroupCount()) > 0) {
-            $lines[] = "Same name at the same company: {$names} names shared by more than one contact";
+            $lines[PossibleDuplicateContacts::FILTER_SAME_NAME_AT_COMPANY] = "Same name at the same company: {$names} names shared by more than one contact";
         }
 
         if (($companies = PossibleDuplicateCompanies::sameNameGroupCount()) > 0) {
-            $lines[] = "Same company name: {$companies} names shared by more than one company";
+            $lines[PossibleDuplicateCompanies::FILTER_SAME_NAME] = "Same company name: {$companies} names shared by more than one company";
         }
 
         return $lines;
+    }
+
+    /**
+     * One button per kind of possible duplicate found, in the order of the notification body, each opening the contacts
+     * or companies list already filtered on that kind.
+     *
+     * @param  array<int, string>  $keys  the filter values of the kinds found
+     * @return array<int, Action>
+     */
+    private function possibleDuplicateActions(Organization $organization, array $keys): array
+    {
+        $actions = [];
+
+        foreach ($keys as $key) {
+            $actions[] = match ($key) {
+                PossibleDuplicateContacts::FILTER_SAME_PHONE => Action::make('sameContactPhones')
+                    ->label('Contacts with the same phone')
+                    ->url(ContactResource::getUrl('index', ['filters' => ['possible_duplicates' => ['value' => $key]]], panel: 'admin', tenant: $organization)),
+                PossibleDuplicateContacts::FILTER_SAME_NAME_AT_COMPANY => Action::make('sameContactNames')
+                    ->label('Contacts with the same name')
+                    ->url(ContactResource::getUrl('index', ['filters' => ['possible_duplicates' => ['value' => $key]]], panel: 'admin', tenant: $organization)),
+                PossibleDuplicateCompanies::FILTER_SAME_NAME => Action::make('sameCompanyNames')
+                    ->label('Companies with the same name')
+                    ->url(CompanyResource::getUrl('index', ['filters' => ['possible_duplicates' => ['value' => $key]]], panel: 'admin', tenant: $organization)),
+            };
+        }
+
+        return $actions;
     }
 
     /**

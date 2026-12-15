@@ -12,6 +12,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class PossibleDuplicateCompanies
 {
+    public const FILTER_SAME_NAME = 'same_name';
+
     public const NAME_SQL = "lower(trim(regexp_replace(companies.name, '\s+', ' ', 'g')))";
 
     /**
@@ -53,13 +55,30 @@ final class PossibleDuplicateCompanies
      */
     public static function sameNameGroupCount(): int
     {
-        $groups = Company::query()
+        return DB::query()->fromSub(self::sameNameGroups(), 'duplicate_groups')->count();
+    }
+
+    /**
+     * Narrows the given companies query to the live companies the daily report counts as sharing a normalised name
+     * with another live company of the current organization.
+     *
+     * @param  Builder<Company>  $companies
+     * @return Builder<Company>
+     */
+    public static function whereSharesName(Builder $companies): Builder
+    {
+        return $companies
+            ->whereNull('companies.deleted_at')
+            ->whereIn(DB::raw(self::NAME_SQL), self::sameNameGroups());
+    }
+
+    private static function sameNameGroups(): \Illuminate\Database\Query\Builder
+    {
+        return Company::query()
             ->selectRaw(self::NAME_SQL.' as duplicate_name')
             ->groupByRaw(self::NAME_SQL)
             ->havingRaw('count(*) > 1')
             ->toBase();
-
-        return DB::query()->fromSub($groups, 'duplicate_groups')->count();
     }
 
     /**

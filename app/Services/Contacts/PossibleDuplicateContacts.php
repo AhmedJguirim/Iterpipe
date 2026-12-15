@@ -12,6 +12,10 @@ use Illuminate\Support\Facades\DB;
  */
 final class PossibleDuplicateContacts
 {
+    public const FILTER_SAME_PHONE = 'same_phone';
+
+    public const FILTER_SAME_NAME_AT_COMPANY = 'same_name_at_company';
+
     public const PHONE_MIN_DIGITS = 6;
 
     public const PHONE_DIGITS_SQL = "regexp_replace(contacts.phone, '[^0-9]', '', 'g')";
@@ -88,14 +92,7 @@ final class PossibleDuplicateContacts
      */
     public static function samePhoneGroupCount(): int
     {
-        $groups = Contact::query()
-            ->whereRaw('length('.self::PHONE_DIGITS_SQL.') >= ?', [self::PHONE_MIN_DIGITS])
-            ->selectRaw(self::PHONE_DIGITS_SQL.' as duplicate_phone')
-            ->groupByRaw(self::PHONE_DIGITS_SQL)
-            ->havingRaw('count(*) > 1')
-            ->toBase();
-
-        return DB::query()->fromSub($groups, 'duplicate_groups')->count();
+        return DB::query()->fromSub(self::samePhoneGroups(), 'duplicate_groups')->count();
     }
 
     /**
@@ -104,7 +101,55 @@ final class PossibleDuplicateContacts
      */
     public static function sameNameAndCompanyGroupCount(): int
     {
-        $groups = Contact::query()
+        return DB::query()->fromSub(self::sameNameAndCompanyGroups(), 'duplicate_groups')->count();
+    }
+
+    /**
+     * Narrows the given contacts query to the live contacts the daily report counts as sharing a phone number with
+     * another live contact of the current organization.
+     *
+     * @param  Builder<Contact>  $contacts
+     * @return Builder<Contact>
+     */
+    public static function whereSharesPhone(Builder $contacts): Builder
+    {
+        return $contacts
+            ->whereNull('contacts.deleted_at')
+            ->whereIn(DB::raw(self::PHONE_DIGITS_SQL), self::samePhoneGroups());
+    }
+
+    /**
+     * Narrows the given contacts query to the live contacts the daily report counts as sharing a name (ignoring case
+     * and outer spaces) with another live contact at one of the same live companies.
+     *
+     * @param  Builder<Contact>  $contacts
+     * @return Builder<Contact>
+     */
+    public static function whereSharesNameAtCompany(Builder $contacts): Builder
+    {
+        return $contacts
+            ->whereNull('contacts.deleted_at')
+            ->whereExists(fn (\Illuminate\Database\Query\Builder $links) => $links
+                ->selectRaw('1')
+                ->from('company_contact as duplicate_links')
+                ->joinSub(self::sameNameAndCompanyGroups(), 'duplicate_groups', 'duplicate_groups.company_id', '=', 'duplicate_links.company_id')
+                ->whereColumn('duplicate_links.contact_id', 'contacts.id')
+                ->whereRaw('duplicate_groups.duplicate_name = '.self::NAME_SQL));
+    }
+
+    private static function samePhoneGroups(): \Illuminate\Database\Query\Builder
+    {
+        return Contact::query()
+            ->whereRaw('length('.self::PHONE_DIGITS_SQL.') >= ?', [self::PHONE_MIN_DIGITS])
+            ->selectRaw(self::PHONE_DIGITS_SQL.' as duplicate_phone')
+            ->groupByRaw(self::PHONE_DIGITS_SQL)
+            ->havingRaw('count(*) > 1')
+            ->toBase();
+    }
+
+    private static function sameNameAndCompanyGroups(): \Illuminate\Database\Query\Builder
+    {
+        return Contact::query()
             ->join('company_contact', 'company_contact.contact_id', '=', 'contacts.id')
             ->join('companies', 'companies.id', '=', 'company_contact.company_id')
             ->whereNull('companies.deleted_at')
@@ -114,8 +159,6 @@ final class PossibleDuplicateContacts
             ->groupByRaw(self::NAME_SQL.', company_contact.company_id')
             ->havingRaw('count(*) > 1')
             ->toBase();
-
-        return DB::query()->fromSub($groups, 'duplicate_groups')->count();
     }
 
     /**

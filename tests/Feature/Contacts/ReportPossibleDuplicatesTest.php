@@ -1,5 +1,7 @@
 <?php
 
+use App\Filament\Resources\Companies\CompanyResource;
+use App\Filament\Resources\Contacts\ContactResource;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\CustomField;
@@ -281,4 +283,68 @@ it('tells nobody when the organization has no owner left', function () {
 
     expect(DatabaseNotification::count())->toBe(0)
         ->and(Artisan::output())->toContain("Organization #{$this->acme->id} has no owner to tell.");
+});
+
+it('adds one button per kind found to the possible duplicates notification, in order', function () {
+    foreach (['+216 22 333 444', '216 22 333 444'] as $phone) {
+        ($this->contact)($this->acme, 'Phone '.$phone, $phone);
+    }
+
+    $initech = ($this->company)($this->acme, 'Initech');
+
+    foreach (range(1, 2) as $copy) {
+        ($this->contact)($this->acme, 'Peter Gibbons')->companies()->attach($initech);
+    }
+
+    ($this->company)($this->acme, 'INITECH');
+
+    Artisan::call('custom-fields:report-duplicates');
+
+    $notification = ($this->notificationsOf)($this->acmeOwner)->first();
+    $actions = $notification->data['actions'];
+
+    expect($actions)->toHaveCount(3)
+        ->and(array_column($actions, 'name'))->toBe(['sameContactPhones', 'sameContactNames', 'sameCompanyNames'])
+        ->and(array_column($actions, 'label'))->toBe(['Contacts with the same phone', 'Contacts with the same name', 'Companies with the same name'])
+        ->and(array_column($actions, 'url'))->toBe([
+            ContactResource::getUrl('index', ['filters' => ['possible_duplicates' => ['value' => 'same_phone']]], panel: 'admin', tenant: $this->acme),
+            ContactResource::getUrl('index', ['filters' => ['possible_duplicates' => ['value' => 'same_name_at_company']]], panel: 'admin', tenant: $this->acme),
+            CompanyResource::getUrl('index', ['filters' => ['possible_duplicates' => ['value' => 'same_name']]], panel: 'admin', tenant: $this->acme),
+        ])
+        ->and($notification->data['body'])->toContain('Same phone number: 1 numbers')
+        ->and(array_column($actions, 'url')[0])->toContain($this->acme->slug);
+});
+
+it('only adds buttons for the kinds found', function () {
+    ($this->company)($this->acme, 'Initech');
+    ($this->company)($this->acme, 'initech');
+
+    Artisan::call('custom-fields:report-duplicates');
+
+    $actions = ($this->notificationsOf)($this->acmeOwner)->first()->data['actions'];
+
+    expect(array_column($actions, 'name'))->toBe(['sameCompanyNames']);
+});
+
+it('keeps the unique field notification without buttons', function () {
+    $customerNumber = CustomField::factory()->for($this->acme)->create(['name' => 'Customer number', 'type' => 'text', 'unique' => true]);
+
+    foreach (range(1, 2) as $copy) {
+        DB::table('contacts')->insert(storedRowOf(Contact::factory()->make([
+            'organization_id' => $this->acme->id,
+            'name' => 'Contact '.$copy,
+            'phone' => null,
+            'custom_field_values' => [$customerNumber->key => 'C-9'],
+        ])));
+    }
+
+    ($this->company)($this->acme, 'Initech');
+    ($this->company)($this->acme, 'initech');
+
+    Artisan::call('custom-fields:report-duplicates');
+
+    $byTitle = ($this->notificationsOf)($this->acmeOwner)->keyBy(fn ($notification) => $notification->data['title']);
+
+    expect($byTitle['Duplicate values in unique fields']->data['actions'])->toBe([])
+        ->and($byTitle[POSSIBLE_DUPLICATES_TITLE]->data['actions'])->toHaveCount(1);
 });

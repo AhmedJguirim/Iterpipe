@@ -16,6 +16,7 @@ use App\Filament\Support\NullsLastSort;
 use App\Jobs\ResyncContactSegments;
 use App\Models\Contact;
 use App\Models\Tag;
+use App\Services\Contacts\PossibleDuplicateContacts;
 use App\Services\Owners\OwnerOptions;
 use App\Support\NotificationText;
 use App\Support\Tenancy\CurrentOrganization;
@@ -129,6 +130,18 @@ class ContactsTable
                     ->searchable(),
 
                 CreatedDateFilter::make('contact'),
+
+                OptionSelectFilter::make('possible_duplicates')
+                    ->label('Possible duplicates')
+                    ->options([
+                        PossibleDuplicateContacts::FILTER_SAME_PHONE => 'Same phone number',
+                        PossibleDuplicateContacts::FILTER_SAME_NAME_AT_COMPANY => 'Same name at the same company',
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                        PossibleDuplicateContacts::FILTER_SAME_PHONE => PossibleDuplicateContacts::whereSharesPhone($query),
+                        PossibleDuplicateContacts::FILTER_SAME_NAME_AT_COMPANY => PossibleDuplicateContacts::whereSharesNameAtCompany($query),
+                        default => $query,
+                    }),
 
                 TernaryFilter::make('erased')
                     ->label('Erased')
