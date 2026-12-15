@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\CatalogItems\Tables;
 
+use App\Filament\Actions\ExportCatalogItemsAction;
 use App\Filament\Resources\CatalogItems\Actions\CatalogItemDeletionActions;
 use App\Models\CatalogItem;
 use App\Support\Tenancy\CurrentOrganization;
@@ -55,6 +56,7 @@ class CatalogItemsTable
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
+                    ExportCatalogItemsAction::forSelection(),
                     CatalogItemDeletionActions::deleteBulk(),
                     CatalogItemDeletionActions::restoreBulk(),
                 ]),

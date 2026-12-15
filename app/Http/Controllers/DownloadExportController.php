@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Enums\ExportFormat;
 use App\Models\Activity;
+use App\Models\CatalogItem;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Deal;
@@ -42,6 +43,7 @@ class DownloadExportController extends Controller
         'activities' => Activity::class,
         'invoices' => Invoice::class,
         'quotes' => Quote::class,
+        'catalog' => CatalogItem::class,
         'contactdata' => Contact::class,
         'everything' => Organization::class,
     ];

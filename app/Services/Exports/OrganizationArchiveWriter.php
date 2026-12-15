@@ -4,6 +4,7 @@ namespace App\Services\Exports;
 
 use App\Enums\ExportFormat;
 use App\Models\Activity;
+use App\Models\CatalogItem;
 use App\Models\Company;
 use App\Models\CompanyCustomField;
 use App\Models\Contact;
@@ -14,6 +15,7 @@ use App\Models\InvoicePayment;
 use App\Models\Quote;
 use App\Models\Task;
 use App\Services\ActivityExportWriter;
+use App\Services\CatalogItemExportWriter;
 use App\Services\CompanyExportWriter;
 use App\Services\ContactExportWriter;
 use App\Services\DealExportWriter;
@@ -29,7 +31,7 @@ use ZipArchive;
 
 /**
  * Writes every kind of record of one organization to one ZIP (FEAT-221): a `README.txt` and one file per kind
- * (`contacts`, `companies`, `deals`, `tasks`, `activities`, `invoices`, `payments`, `quotes`), all in the chosen format, in this
+ * (`contacts`, `companies`, `deals`, `tasks`, `activities`, `invoices`, `payments`, `quotes`, `catalog-items`), all in the chosen format, in this
  * order. Each file has the columns of the list export of the same records, written by the same writers, so the contacts
  * and companies files can be imported again and a cell starting with `=`, `+`, `-` or `@` is neutralised the same way.
  * A file is written even when there is no record (header row only). Archived (soft-deleted) contacts, companies and tasks
@@ -61,7 +63,7 @@ class OrganizationArchiveWriter
     /**
      * Writes the ZIP.
      *
-     * @return int The number of records written over the eight record files (the definition files are not counted).
+     * @return int The number of records written over the nine record files (the definition files are not counted).
      */
     public function write(string $zipPath, ExportFormat $format): int
     {
@@ -193,6 +195,9 @@ class OrganizationArchiveWriter
             'quotes' => fn (string $path): int => (new QuoteExportWriter($this->timezone))->write($path, $format, [
                 Quote::query()->forOrganization($org)->with(['contact', 'company', 'deal', 'creator', 'convertedInvoice'])->lazyById(self::CHUNK_SIZE),
             ]),
+            'catalog-items' => fn (string $path): int => (new CatalogItemExportWriter($this->timezone, $this->homeCurrency))->write($path, $format, [
+                CatalogItem::query()->forOrganization($org)->lazyById(self::CHUNK_SIZE),
+            ]),
         ];
     }
 
@@ -215,6 +220,7 @@ class OrganizationArchiveWriter
             "invoices.{$ext}: the invoices, drafts included, with their amount in {$this->homeCurrency}.",
             "payments.{$ext}: the payments and refunds of those invoices.",
             "quotes.{$ext}: the quotes, drafts included, with the invoice each one was converted to.",
+            "catalog-items.{$ext}: the products and services of the catalog, with their price in {$this->homeCurrency}.",
             '',
             'The definitions folder shows how the organization is set up. Its files are for reference: they cannot be imported.',
             "definitions/tags.{$ext}: the tags.",
@@ -226,7 +232,7 @@ class OrganizationArchiveWriter
             "definitions/segments.{$ext}: the segments and their rules, written as sentences.",
             "definitions/email-templates.{$ext}: the email templates, with their message as HTML.",
             '',
-            'Archived (deleted) contacts, companies, tasks, tags, company types, custom fields and lost reasons are not included.',
+            'Archived (deleted) contacts, companies, tasks, catalog items, tags, company types, custom fields and lost reasons are not included.',
             'Timestamps are in the organization\'s timezone, named in each header. Calendar dates are not shifted.',
         ];
     }

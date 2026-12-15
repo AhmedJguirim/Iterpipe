@@ -11,6 +11,7 @@ use App\Filament\Pages\Auth\Register;
 use App\Filament\Resources\Contacts\Pages\ListContacts;
 use App\Filament\Resources\Segments\Pages\ViewSegment;
 use App\Jobs\ExportActivitiesJob;
+use App\Jobs\ExportCatalogItemsJob;
 use App\Jobs\ExportCompaniesJob;
 use App\Jobs\ExportContactsJob;
 use App\Jobs\ExportDealsJob;
@@ -79,6 +80,7 @@ describe('queue routing', function () {
         'activities' => [fn (int $org, int $user) => new ExportActivitiesJob([1], $org, $user, 'csv', 'x.csv')],
         'invoices' => [fn (int $org, int $user) => new ExportInvoicesJob([1], $org, $user, 'csv', 'x.csv')],
         'quotes' => [fn (int $org, int $user) => new ExportQuotesJob([1], $org, $user, 'csv', 'x.csv')],
+        'catalog' => [fn (int $org, int $user) => new ExportCatalogItemsJob([1], $org, $user, 'csv', 'x.csv')],
     ]);
 
     it('leaves the quick jobs on the default queue', function () {

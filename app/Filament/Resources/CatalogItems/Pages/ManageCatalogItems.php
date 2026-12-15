@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\CatalogItems\Pages;
 
+use App\Filament\Actions\ExportCatalogItemsAction;
 use App\Filament\Resources\CatalogItems\CatalogItemResource;
 use App\Filament\Support\Concerns\ResolvesReadableTableRecordKeys;
 use App\Filament\Support\Concerns\SanitizesTableSearch;
@@ -18,6 +19,7 @@ class ManageCatalogItems extends ManageRecords
     protected function getHeaderActions(): array
     {
         return [
+            ExportCatalogItemsAction::forList(),
             CreateAction::make()
                 ->authorize('create')
                 ->label('New item')
