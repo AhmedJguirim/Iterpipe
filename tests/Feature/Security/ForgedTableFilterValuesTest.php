@@ -13,6 +13,7 @@ use App\Filament\Resources\CompanyTypes\CompanyTypeResource;
 use App\Filament\Resources\CompanyTypes\Pages\ManageCompanyTypes;
 use App\Filament\Resources\Contacts\ContactResource;
 use App\Filament\Resources\Contacts\Pages\ListContacts;
+use App\Filament\Resources\Contacts\Widgets\ContactActivityFeed;
 use App\Filament\Resources\CustomFields\CustomFieldResource;
 use App\Filament\Resources\CustomFields\Pages\ListCustomFields;
 use App\Filament\Resources\Deals\DealResource;
@@ -46,6 +47,7 @@ use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Field;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
+use Livewire\Exceptions\PublicPropertyNotFoundException;
 use Livewire\Livewire;
 use Tests\Feature\Security\SecurityPayloads;
 
@@ -131,7 +133,7 @@ test('every select filter of every list is a guarded filter and ignores junk', f
             $checked++;
         }
 
-        expect(fn () => $component->set("tableFilters.{$name}", 'abc'))->not->toThrow(Throwable::class, "{$name}: whole filter as text");
+        Livewire::test($page)->set("tableFilters.{$name}", 'abc')->assertStatus(419);
 
         $component->set("tableFilters.{$name}", null);
     }
@@ -524,6 +526,126 @@ test('the typed state of a relation manager keeps the 419 of Livewire', function
     Livewire::test(CompanyContactsRelationManager::class, ['ownerRecord' => $company, 'pageClass' => EditCompany::class])
         ->set('tableSort', ['x'])
         ->assertStatus(419);
+});
+
+test('a whole filter set to a string on every list is a logged 419', function (string $page) {
+    config(['app.debug' => true]);
+    $names = array_keys(Livewire::test($page)->instance()->getTable()->getFilters());
+    $componentName = Livewire::test($page)->instance()->getName();
+
+    expect($names)->not->toBeEmpty();
+
+    foreach ($names as $name) {
+        $log = fakeSecurityLog();
+
+        Livewire::test($page)->set("tableFilters.{$name}", 'x')->assertStatus(419);
+
+        $entries = collect(securityLogEntries($log))->where('event', 'request.forged_payload')->values();
+
+        expect($entries)->toHaveCount(1)
+            ->and($entries[0]['context']['guard'])->toBe('table_filter_state')
+            ->and($entries[0]['context']['member'])->toBe('tableFilters')
+            ->and($entries[0]['context']['component'])->toBe($componentName);
+    }
+})->with('forgedFilterPages');
+
+test('a non-array filter state is a logged 419 whatever the path, value and debug mode', function (bool $debug, string $path, mixed $value, string $member) {
+    config(['app.debug' => $debug]);
+    $log = fakeSecurityLog();
+
+    Livewire::test(ListContacts::class)->set($path, $value)->assertStatus(419);
+
+    $entries = collect(securityLogEntries($log))->where('event', 'request.forged_payload')->values();
+
+    expect($entries)->toHaveCount(1)
+        ->and($entries[0]['context']['guard'])->toBe('table_filter_state')
+        ->and($entries[0]['context']['member'])->toBe($member);
+})->with([
+    'string, debug off' => [false, 'tableFilters.erased', 'x', 'tableFilters'],
+    'int' => [true, 'tableFilters.erased', 5, 'tableFilters'],
+    'true' => [true, 'tableFilters.erased', true, 'tableFilters'],
+    'false' => [true, 'tableFilters.erased', false, 'tableFilters'],
+    'string on the duplicates filter, debug off' => [false, 'tableFilters.possible_duplicates', 'x', 'tableFilters'],
+    'unknown filter name' => [true, 'tableFilters.nosuch', 'x', 'tableFilters'],
+    'deferred, debug on' => [true, 'tableDeferredFilters.erased', 'x', 'tableDeferredFilters'],
+    'deferred, debug off' => [false, 'tableDeferredFilters.erased', 'x', 'tableDeferredFilters'],
+    'whole map string, debug on' => [true, 'tableFilters', 'x', 'tableFilters'],
+    'whole map string, debug off' => [false, 'tableFilters', 'x', 'tableFilters'],
+    'whole map with a scalar member' => [true, 'tableFilters', ['erased' => 'x'], 'tableFilters'],
+    'whole map with a scalar member, debug off' => [false, 'tableFilters', ['erased' => 'x'], 'tableFilters'],
+    'whole map with a mixed member list' => [true, 'tableFilters', ['erased' => ['value' => true], 'x' => 1], 'tableFilters'],
+    'whole deferred map with a scalar member' => [true, 'tableDeferredFilters', ['erased' => 'x'], 'tableDeferredFilters'],
+]);
+
+test('a scalar deferred filter state is refused before the apply call', function () {
+    config(['app.debug' => true]);
+    $log = fakeSecurityLog();
+
+    $component = Livewire::test(ListContacts::class)->set('tableDeferredFilters.erased', 'x');
+
+    $component->assertStatus(419);
+    expect(collect(securityLogEntries($log))->where('event', 'request.forged_payload'))->toHaveCount(1);
+});
+
+test('the forged filter state log line never carries the filter name or the value', function () {
+    config(['app.debug' => true]);
+    $log = fakeSecurityLog();
+
+    Livewire::test(ListContacts::class)->set('tableFilters.erased', '1 OR 1=1')->assertStatus(419);
+
+    $entries = collect(securityLogEntries($log))->where('event', 'request.forged_payload')->values();
+
+    expect($entries)->toHaveCount(1)
+        ->and(json_encode($entries[0]['context']))->not->toContain('erased')->not->toContain('1 OR 1=1');
+});
+
+test('a component without table filters is left to Livewire and writes no filter state line', function () {
+    config(['app.debug' => false]);
+    $log = fakeSecurityLog();
+
+    expect(fn () => Livewire::test(ContactActivityFeed::class, ['record' => $this->ann])->set('tableFilters.erased', 'x'))
+        ->toThrow(PublicPropertyNotFoundException::class);
+
+    expect(collect(securityLogEntries($log))->where('context.guard', 'table_filter_state'))->toBeEmpty();
+});
+
+test('a refused filter state changes nothing on the next render', function () {
+    config(['app.debug' => true]);
+    fakeSecurityLog();
+
+    $component = Livewire::test(ListContacts::class)->set('tableFilters.erased', ['value' => true]);
+
+    $component->set('tableFilters.erased', 'x')->assertStatus(419);
+
+    expect(Livewire::test(ListContacts::class)->get('tableFilters.erased.value'))->toBeNull();
+});
+
+test('valid filter states still work and are not logged', function (string $path, mixed $value) {
+    config(['app.debug' => true]);
+    $log = fakeSecurityLog();
+
+    Livewire::test(ListContacts::class)->set($path, $value)->assertSuccessful();
+
+    expect(collect(securityLogEntries($log))->where('event', 'request.forged_payload'))->toBeEmpty();
+})->with([
+    'a filter set to null' => ['tableFilters.erased', null],
+    'a filter set to an empty array' => ['tableFilters.erased', []],
+    'a filter set to a state' => ['tableFilters.erased', ['value' => true]],
+    'the whole map' => ['tableFilters', ['erased' => ['value' => true]]],
+    'the whole map null' => ['tableFilters', null],
+    'the whole map with a null member' => ['tableFilters', ['erased' => null]],
+    'a field below a filter' => ['tableFilters.erased.value', 'x'],
+    'the whole deferred map' => ['tableDeferredFilters', ['erased' => ['value' => true]]],
+    'a deferred filter' => ['tableDeferredFilters.erased', ['value' => true]],
+]);
+
+test('a valid whole filter state still filters the deals list', function () {
+    Livewire::test(ListDeals::class)
+        ->set('tableFilters.contact_id', ['value' => (string) $this->ann->id])
+        ->assertSuccessful()
+        ->assertCanSeeTableRecords([$this->annDeal])
+        ->assertCanNotSeeTableRecords([$this->bobDeal])
+        ->assertSee('Ann Lee');
 });
 
 test('a nested column search is harmless', function () {

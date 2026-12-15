@@ -18,6 +18,7 @@ use App\Support\Livewire\LoggedMethodAccess;
 use App\Support\Livewire\RefuseInternalMethodCalls;
 use App\Support\Livewire\RefuseMistypedCallArguments;
 use App\Support\Livewire\RefuseMistypedPropertyUpdates;
+use App\Support\Livewire\RefuseNonArrayTableFilterStates;
 use App\Support\Livewire\RefuseSubKeysBelowSnapshotStrings;
 use App\Support\Livewire\RefuseSubKeyUpdatesOfScalars;
 use App\Support\Mail\MailEventSubscriber;
@@ -297,7 +298,7 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
-     * Refuses a Livewire update below a scalar, null or model property, or a forged array sent to a scalar-typed property, with a 419 before Livewire applies it (BUG-45, BUG-46, BUG-68).
+     * Refuses a Livewire update below a scalar, null or model property, a forged array sent to a scalar-typed property, or a non-array whole filter state (BUG-120), with a 419 before Livewire applies it (BUG-45, BUG-46, BUG-68).
      * An update path that goes below a string of the snapshot, such as `tableSearch.0abc`, is refused even earlier, on `hydrate`, because Livewire reads it before the `update` hooks run (BUG-86).
      */
     protected function configureLivewireUpdateGuard(): void
@@ -305,6 +306,7 @@ class AppServiceProvider extends ServiceProvider
         before('hydrate', new RefuseSubKeysBelowSnapshotStrings);
         before('update', new RefuseSubKeyUpdatesOfScalars);
         before('update', new RefuseMistypedPropertyUpdates);
+        before('update', new RefuseNonArrayTableFilterStates);
     }
 
     /**
