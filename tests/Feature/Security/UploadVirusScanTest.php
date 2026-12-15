@@ -3,8 +3,10 @@
 use App\Enums\OrganizationRole;
 use App\Filament\Pages\Tenancy\EditOrganization;
 use App\Filament\Pages\Tenancy\RegisterOrganization;
+use App\Filament\Resources\CatalogItems\Pages\ManageCatalogItems;
 use App\Filament\Resources\Companies\Pages\ListCompanies;
 use App\Filament\Resources\Contacts\Pages\ListContacts;
+use App\Jobs\ProcessCatalogItemImportJob;
 use App\Jobs\ProcessCompanyImportJob;
 use App\Jobs\ProcessContactImportJob;
 use App\Models\Organization;
@@ -205,6 +207,7 @@ test('an admin importing an infected file gets the field error and nothing is qu
 })->with([
     'contacts' => [ListContacts::class, 'importContacts', ProcessContactImportJob::class, 'contact-imports', 'contact_import'],
     'companies' => [ListCompanies::class, 'importCompanies', ProcessCompanyImportJob::class, 'company-imports', 'company_import'],
+    'catalog items' => [ManageCatalogItems::class, 'importCatalogItems', ProcessCatalogItemImportJob::class, 'catalog-imports', 'catalog_import'],
 ]);
 
 test('a member who may not import still cannot, and nothing is scanned', function () {

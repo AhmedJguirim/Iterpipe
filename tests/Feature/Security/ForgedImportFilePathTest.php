@@ -2,8 +2,10 @@
 
 use App\Enums\OrganizationRole;
 use App\Filament\Pages\Tenancy\EditOrganization;
+use App\Filament\Resources\CatalogItems\Pages\ManageCatalogItems;
 use App\Filament\Resources\Companies\Pages\ListCompanies;
 use App\Filament\Resources\Contacts\Pages\ListContacts;
+use App\Jobs\ProcessCatalogItemImportJob;
 use App\Jobs\ProcessCompanyImportJob;
 use App\Jobs\ProcessContactImportJob;
 use App\Models\Organization;
@@ -69,6 +71,7 @@ test('an admin forging another organization\'s file path into an import is refus
 })->with([
     'contacts' => [ListContacts::class, 'importContacts', ProcessContactImportJob::class, 'exportPath'],
     'companies' => [ListCompanies::class, 'importCompanies', ProcessCompanyImportJob::class, 'failedPath'],
+    'catalog items' => [ManageCatalogItems::class, 'importCatalogItems', ProcessCatalogItemImportJob::class, 'exportPath'],
 ]);
 
 test('a real upload is still queued and logs nothing', function () {

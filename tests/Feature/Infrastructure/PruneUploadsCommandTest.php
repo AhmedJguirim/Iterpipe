@@ -48,6 +48,8 @@ it('respects the 24-hour boundary', function (string $diskName, string $file, in
     'contact-imports 24 hours 1 second' => ['local', 'contact-imports/'.UPLOAD_NAME.'.csv', 24 * 3600 + 1, false],
     'company-imports exactly 24 hours' => ['local', 'company-imports/'.UPLOAD_NAME.'.xlsx', 24 * 3600, true],
     'company-imports 24 hours 1 second' => ['local', 'company-imports/'.UPLOAD_NAME.'.xlsx', 24 * 3600 + 1, false],
+    'catalog-imports exactly 24 hours' => ['local', 'catalog-imports/'.UPLOAD_NAME.'.csv', 24 * 3600, true],
+    'catalog-imports 24 hours 1 second' => ['local', 'catalog-imports/'.UPLOAD_NAME.'.csv', 24 * 3600 + 1, false],
 ]);
 
 it('prunes the contact mail attachments left behind after 48 hours, with its own boundary', function (int $seconds, bool $exists) {
@@ -181,6 +183,7 @@ it('skips a file that disappears between the listing and the age check', functio
     $local = Mockery::mock(Storage::disk('local'))->makePartial();
     $local->shouldReceive('files')->with('contact-imports')->andReturn(['contact-imports/gone.csv']);
     $local->shouldReceive('files')->with('company-imports')->andReturn([]);
+    $local->shouldReceive('files')->with('catalog-imports')->andReturn([]);
     Storage::set('local', $local);
 
     $this->artisan('uploads:prune')->expectsOutputToContain('Deleted 0 upload files.')->assertSuccessful();

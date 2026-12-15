@@ -52,9 +52,9 @@ class DownloadFailedImportRowsController extends Controller
     }
 
     /**
-     * Whether the link names a valid organization and the logged-in user may still import in it. Contact and company
-     * imports write to the same folder; both policies give `import` to the same roles (`$manageAbilities`,
-     * `ContactPolicy.php:12`, `CompanyPolicy.php:12`).
+     * Whether the link names a valid organization and the logged-in user may still import in it. Contact, company and
+     * catalog item imports write to the same folder; the three policies give `import` to the same roles
+     * (`$manageAbilities`, `ContactPolicy.php:12`, `CompanyPolicy.php:12`, `CatalogItemPolicy.php`, pinned by `PolicyMatrixTest`).
      */
     private function mayStillImport(mixed $organization): bool
     {

@@ -29,7 +29,7 @@ class PruneUploadsCommand extends Command
     private const CONTACT_MAIL_ATTACHMENT_KEEP_HOURS = 48;
 
     /** Import upload folders on the local disk (top level only). */
-    private const IMPORT_DIRECTORIES = ['contact-imports', 'company-imports'];
+    private const IMPORT_DIRECTORIES = ['contact-imports', 'company-imports', 'catalog-imports'];
 
     /**
      * As long as the signed download link (`ReportsImportResults::failedRowsAction()`), so the file always outlives its link.

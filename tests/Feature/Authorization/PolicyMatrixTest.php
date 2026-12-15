@@ -187,6 +187,7 @@ describe('policies', function () {
             ->and(Gate::forUser($user)->allows('export', Invoice::class))->toBe($allowed)
             ->and(Gate::forUser($user)->allows('export', Quote::class))->toBe($allowed)
             ->and(Gate::forUser($user)->allows('export', CatalogItem::class))->toBe($allowed)
+            ->and(Gate::forUser($user)->allows('import', CatalogItem::class))->toBe($allowed)
             ->and(Gate::forUser($user)->allows('publish', authorizationRecord(Segment::class, $this->acme)))->toBe($allowed)
             ->and(Gate::forUser($user)->allows('cancel', authorizationRecord(Invoice::class, $this->acme)))->toBe($allowed)
             ->and(Gate::forUser($user)->allows('refund', authorizationRecord(Invoice::class, $this->acme)))->toBe($allowed)

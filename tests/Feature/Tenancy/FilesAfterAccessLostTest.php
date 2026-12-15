@@ -3,6 +3,7 @@
 use App\Enums\OrganizationRole;
 use App\Exceptions\UnreadableImportFileException;
 use App\Jobs\ExportContactsJob;
+use App\Jobs\ProcessCatalogItemImportJob;
 use App\Jobs\ProcessCompanyImportJob;
 use App\Jobs\ProcessContactImportJob;
 use App\Models\Company;
@@ -141,6 +142,8 @@ test('an import with failed rows that ends after the user lost access keeps no f
     'contacts member' => [ProcessContactImportJob::class, 'contact-imports/acme.csv', "name,email,phone,tags\nBroken,not-an-email,,\n", 'member'],
     'companies detached' => [ProcessCompanyImportJob::class, 'company-imports/acme.csv', "name,website\n,initech.com\n", 'detached'],
     'companies member' => [ProcessCompanyImportJob::class, 'company-imports/acme.csv', "name,website\n,initech.com\n", 'member'],
+    'catalog detached' => [ProcessCatalogItemImportJob::class, 'catalog-imports/acme.csv', "name,unit price\n,10\n", 'detached'],
+    'catalog member' => [ProcessCatalogItemImportJob::class, 'catalog-imports/acme.csv', "name,unit price\n,10\n", 'member'],
 ]);
 
 test('an import without failed rows sends no notification to a removed member but still imports', function (string $job, string $upload, string $csv) {
