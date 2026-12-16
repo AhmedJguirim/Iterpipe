@@ -16,6 +16,7 @@ use App\Services\Segments\SegmentUsageIndex;
 use App\Support\Auth\CaseInsensitiveEmailUserProvider;
 use App\Support\Livewire\LoggedMethodAccess;
 use App\Support\Livewire\RefuseInternalMethodCalls;
+use App\Support\Livewire\RefuseMalformedTableColumnStates;
 use App\Support\Livewire\RefuseMistypedCallArguments;
 use App\Support\Livewire\RefuseMistypedPropertyUpdates;
 use App\Support\Livewire\RefuseNonArrayTableFilterStates;
@@ -298,7 +299,7 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
-     * Refuses a Livewire update below a scalar, null or model property, a forged array sent to a scalar-typed property, a non-array value sent to an `array`-typed property (BUG-121), or a non-array whole filter state (BUG-120), with a 419 before Livewire applies it (BUG-45, BUG-46, BUG-68). The filter-state guard is registered first so a whole `tableFilters` string keeps its own guard name.
+     * Refuses a Livewire update below a scalar, null or model property, a forged array sent to a scalar-typed property, a non-array value sent to an `array`-typed property (BUG-121), a non-array whole filter state (BUG-120), or an update that would leave a malformed column manager state in `tableColumns` (BUG-122), with a 419 before Livewire applies it (BUG-45, BUG-46, BUG-68). The filter-state guard is registered first so a whole `tableFilters` string keeps its own guard name, and the column-state guard after the typed-property one so a whole scalar `tableColumns` keeps `mistyped_property`.
      * An update path that goes below a string of the snapshot, such as `tableSearch.0abc`, is refused even earlier, on `hydrate`, because Livewire reads it before the `update` hooks run (BUG-86).
      */
     protected function configureLivewireUpdateGuard(): void
@@ -307,10 +308,11 @@ class AppServiceProvider extends ServiceProvider
         before('update', new RefuseSubKeyUpdatesOfScalars);
         before('update', new RefuseNonArrayTableFilterStates);
         before('update', new RefuseMistypedPropertyUpdates);
+        before('update', new RefuseMalformedTableColumnStates);
     }
 
     /**
-     * Refuses a forged Livewire call (wrong-typed or missing arguments, malformed `__dispatch`) with a 419 instead of a 500 (BUG-51, BUG-54), and refuses a browser call to a public Filament getter that returns records (BUG-90).
+     * Refuses a forged Livewire call (wrong-typed or missing arguments, malformed `__dispatch`) with a 419 instead of a 500 (BUG-51, BUG-54), refuses a browser call to a public Filament getter that returns records (BUG-90), and refuses an `applyTableColumnManager` call with a malformed column state (BUG-122).
      */
     protected function configureLivewireCallGuard(): void
     {
@@ -320,6 +322,7 @@ class AppServiceProvider extends ServiceProvider
         on('exception', [$guard, 'refuseMissingArgument']);
         on('exception', [$guard, 'refuseUnbuildableArgument']);
         before('call', [$guard, 'refusePaginationArguments']);
+        before('call', [new RefuseMalformedTableColumnStates, 'refuseMalformedApplyState']);
         before('call', [$guard, 'refuseMalformedDispatch']);
         before('call', new RefuseInternalMethodCalls);
     }
