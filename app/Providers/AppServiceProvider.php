@@ -298,15 +298,15 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
-     * Refuses a Livewire update below a scalar, null or model property, a forged array sent to a scalar-typed property, or a non-array whole filter state (BUG-120), with a 419 before Livewire applies it (BUG-45, BUG-46, BUG-68).
+     * Refuses a Livewire update below a scalar, null or model property, a forged array sent to a scalar-typed property, a non-array value sent to an `array`-typed property (BUG-121), or a non-array whole filter state (BUG-120), with a 419 before Livewire applies it (BUG-45, BUG-46, BUG-68). The filter-state guard is registered first so a whole `tableFilters` string keeps its own guard name.
      * An update path that goes below a string of the snapshot, such as `tableSearch.0abc`, is refused even earlier, on `hydrate`, because Livewire reads it before the `update` hooks run (BUG-86).
      */
     protected function configureLivewireUpdateGuard(): void
     {
         before('hydrate', new RefuseSubKeysBelowSnapshotStrings);
         before('update', new RefuseSubKeyUpdatesOfScalars);
-        before('update', new RefuseMistypedPropertyUpdates);
         before('update', new RefuseNonArrayTableFilterStates);
+        before('update', new RefuseMistypedPropertyUpdates);
     }
 
     /**

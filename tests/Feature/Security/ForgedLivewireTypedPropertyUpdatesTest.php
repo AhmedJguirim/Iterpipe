@@ -1,7 +1,10 @@
 <?php
 
+use App\Filament\Resources\Companies\Pages\EditCompany;
+use App\Filament\Resources\Companies\RelationManagers\ContactsRelationManager as CompanyContactsRelationManager;
 use App\Filament\Resources\Contacts\Pages\ListContacts;
 use App\Filament\Resources\Contacts\Widgets\ContactActivityFeed;
+use App\Models\Company;
 use App\Models\Contact;
 use App\Models\User;
 use App\Support\Livewire\RefuseMistypedPropertyUpdates;
@@ -10,6 +13,7 @@ use Livewire\Component;
 use Livewire\Exceptions\PropertyNotFoundException;
 use Livewire\Exceptions\PublicPropertyNotFoundException;
 use Livewire\Livewire;
+use Monolog\Handler\TestHandler;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
 class ForgedTypedPropertiesProbeComponent extends Component
@@ -25,6 +29,8 @@ class ForgedTypedPropertiesProbeComponent extends Component
     public int|string $key = 0;
 
     public array $items = [];
+
+    public ?array $optionalItems = null;
 
     public mixed $anything = null;
 
@@ -150,3 +156,103 @@ test('a Stringable object is let through for a string type only, and dotted path
         expect($exception->getStatusCode())->toBe(419);
     }
 });
+
+/**
+ * @return list<array{event: string, level: string, context: array<string, mixed>}>
+ */
+function typedPropertyForgedLines(TestHandler $log): array
+{
+    return array_values(collect(securityLogEntries($log))->where('event', 'request.forged_payload')->all());
+}
+
+test('a non-array value on a whole Filament table array property is a logged 419', function (bool $debug, string $property, mixed $value) {
+    config(['app.debug' => $debug]);
+    $name = Livewire::test(ListContacts::class)->instance()->getName();
+    $log = fakeSecurityLog();
+
+    Livewire::test(ListContacts::class)->set($property, $value)->assertStatus(419);
+
+    $lines = typedPropertyForgedLines($log);
+
+    expect($lines)->toHaveCount(1)
+        ->and($lines[0]['context']['guard'])->toBe('mistyped_property')
+        ->and($lines[0]['context']['member'])->toBe($property)
+        ->and($lines[0]['context']['component'])->toBe($name)
+        ->and($this->ann->fresh()->only(['name', 'email']))->toBe(['name' => 'Ann Lee', 'email' => 'ann.lee@example.test']);
+})->with([
+    ['debug' => true, 'property' => 'tableColumnSearches', 'value' => 'x'],
+    ['debug' => false, 'property' => 'tableColumnSearches', 'value' => 'x'],
+    ['debug' => true, 'property' => 'tableColumns', 'value' => 'x'],
+    ['debug' => false, 'property' => 'tableColumns', 'value' => 5],
+    ['debug' => true, 'property' => 'selectedTableRecords', 'value' => 'x'],
+    ['debug' => false, 'property' => 'selectedTableRecords', 'value' => true],
+    ['debug' => true, 'property' => 'deselectedTableRecords', 'value' => '0'],
+    ['debug' => false, 'property' => 'deselectedTableRecords', 'value' => 'x'],
+    ['debug' => true, 'property' => 'tableColumns', 'value' => ''],
+    ['debug' => false, 'property' => 'tableColumns', 'value' => null],
+    ['debug' => true, 'property' => 'tableColumnSearches', 'value' => null],
+    ['debug' => true, 'property' => 'selectedTableRecords', 'value' => null],
+    ['debug' => false, 'property' => 'deselectedTableRecords', 'value' => ''],
+]);
+
+test('a non-array value on the table of a relation manager is a logged 419', function () {
+    config(['app.debug' => true]);
+    $company = Company::factory()->create(['organization_id' => $this->org->id, 'name' => 'Acme']);
+    $log = fakeSecurityLog();
+
+    Livewire::test(CompanyContactsRelationManager::class, ['ownerRecord' => $company, 'pageClass' => EditCompany::class])
+        ->set('tableColumns', 'x')
+        ->assertStatus(419);
+
+    $lines = typedPropertyForgedLines($log);
+
+    expect($lines)->toHaveCount(1)
+        ->and($lines[0]['context']['guard'])->toBe('mistyped_property')
+        ->and($lines[0]['context']['member'])->toBe('tableColumns');
+});
+
+test('array and nullable array probe properties refuse a non-array and keep an array', function (string $property, mixed $value, int $status, mixed $expected) {
+    config(['app.debug' => true]);
+    $log = fakeSecurityLog();
+
+    $component = Livewire::test(ForgedTypedPropertiesProbeComponent::class)->set($property, $value)->assertStatus($status);
+
+    if ($status === 200) {
+        $component->assertSet($property, $expected);
+        expect(typedPropertyForgedLines($log))->toBe([]);
+
+        return;
+    }
+
+    expect(typedPropertyForgedLines($log))->toHaveCount(1);
+})->with([
+    'items string' => ['items', 'a', 419, null],
+    'items null' => ['items', null, 419, null],
+    'items empty string' => ['items', '', 419, null],
+    'optionalItems string' => ['optionalItems', 'a', 419, null],
+    'optionalItems empty string' => ['optionalItems', '', 419, null],
+    'optionalItems null' => ['optionalItems', null, 200, null],
+    'optionalItems array' => ['optionalItems', ['a'], 200, ['a']],
+    'items array' => ['items', ['a'], 200, ['a']],
+]);
+
+test('the log line of a refused array property never carries the value', function () {
+    config(['app.debug' => true]);
+    $log = fakeSecurityLog();
+
+    Livewire::test(ListContacts::class)->set('tableColumnSearches', '1 OR 1=1')->assertStatus(419);
+
+    $lines = typedPropertyForgedLines($log);
+
+    expect($lines)->toHaveCount(1)
+        ->and(json_encode($lines[0]['context']))->not->toContain('1 OR 1');
+});
+
+test('an empty array on a whole Filament table array property still works and logs nothing', function (string $property) {
+    config(['app.debug' => true]);
+    $log = fakeSecurityLog();
+
+    Livewire::test(ListContacts::class)->set($property, [])->assertSuccessful();
+
+    expect(typedPropertyForgedLines($log))->toBe([]);
+})->with(['tableColumnSearches', 'tableColumns', 'selectedTableRecords', 'deselectedTableRecords']);
