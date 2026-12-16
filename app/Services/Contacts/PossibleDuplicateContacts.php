@@ -4,6 +4,7 @@ namespace App\Services\Contacts;
 
 use App\Models\Contact;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -106,7 +107,8 @@ final class PossibleDuplicateContacts
 
     /**
      * Narrows the given contacts query to the live contacts the daily report counts as sharing a phone number with
-     * another live contact of the current organization.
+     * another live contact of the current organization. Reads the ids of the duplicate contacts first, so the list
+     * query never re-runs a grouped subquery per row.
      *
      * @param  Builder<Contact>  $contacts
      * @return Builder<Contact>
@@ -115,12 +117,13 @@ final class PossibleDuplicateContacts
     {
         return $contacts
             ->whereNull('contacts.deleted_at')
-            ->whereIn(DB::raw(self::PHONE_DIGITS_SQL), self::samePhoneGroups());
+            ->whereIntegerInRaw('contacts.id', self::samePhoneContactIds());
     }
 
     /**
      * Narrows the given contacts query to the live contacts the daily report counts as sharing a name (ignoring case
-     * and outer spaces) with another live contact at one of the same live companies.
+     * and outer spaces) with another live contact at one of the same live companies. Reads the ids of the duplicate
+     * contacts first, so the list query never re-runs a grouped subquery per row.
      *
      * @param  Builder<Contact>  $contacts
      * @return Builder<Contact>
@@ -129,15 +132,53 @@ final class PossibleDuplicateContacts
     {
         return $contacts
             ->whereNull('contacts.deleted_at')
-            ->whereExists(fn (\Illuminate\Database\Query\Builder $links) => $links
-                ->selectRaw('1')
-                ->from('company_contact as duplicate_links')
-                ->joinSub(self::sameNameAndCompanyGroups(), 'duplicate_groups', 'duplicate_groups.company_id', '=', 'duplicate_links.company_id')
-                ->whereColumn('duplicate_links.contact_id', 'contacts.id')
-                ->whereRaw('duplicate_groups.duplicate_name = '.self::NAME_SQL));
+            ->whereIntegerInRaw('contacts.id', self::sameNameAtCompanyContactIds());
     }
 
-    private static function samePhoneGroups(): \Illuminate\Database\Query\Builder
+    /**
+     * The ids of the live contacts of the current organization that share their phone digits with another live contact.
+     *
+     * @return list<int>
+     */
+    private static function samePhoneContactIds(): array
+    {
+        $rows = Contact::query()
+            ->whereRaw('length('.self::PHONE_DIGITS_SQL.') >= ?', [self::PHONE_MIN_DIGITS])
+            ->selectRaw('contacts.id, count(*) over (partition by '.self::PHONE_DIGITS_SQL.') as duplicate_count')
+            ->toBase();
+
+        return DB::query()
+            ->fromSub($rows, 'duplicate_rows')
+            ->where('duplicate_rows.duplicate_count', '>', 1)
+            ->pluck('duplicate_rows.id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * The ids of the live contacts of the current organization that share their name with another live contact at one
+     * of the same live companies.
+     *
+     * @return list<int>
+     */
+    private static function sameNameAtCompanyContactIds(): array
+    {
+        $rows = self::liveCompanyLinks()
+            ->selectRaw('company_contact.contact_id, count(*) over (partition by '.self::NAME_SQL.', company_contact.company_id) as duplicate_count')
+            ->toBase();
+
+        return DB::query()
+            ->fromSub($rows, 'duplicate_rows')
+            ->where('duplicate_rows.duplicate_count', '>', 1)
+            ->distinct()
+            ->pluck('duplicate_rows.contact_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->values()
+            ->all();
+    }
+
+    private static function samePhoneGroups(): QueryBuilder
     {
         return Contact::query()
             ->whereRaw('length('.self::PHONE_DIGITS_SQL.') >= ?', [self::PHONE_MIN_DIGITS])
@@ -147,18 +188,34 @@ final class PossibleDuplicateContacts
             ->toBase();
     }
 
-    private static function sameNameAndCompanyGroups(): \Illuminate\Database\Query\Builder
+    private static function sameNameAndCompanyGroups(): QueryBuilder
     {
-        return Contact::query()
-            ->join('company_contact', 'company_contact.contact_id', '=', 'contacts.id')
-            ->join('companies', 'companies.id', '=', 'company_contact.company_id')
-            ->whereNull('companies.deleted_at')
-            ->whereColumn('companies.organization_id', 'contacts.organization_id')
-            ->whereRaw(self::NAME_SQL." <> ''")
+        return self::liveCompanyLinks()
             ->selectRaw(self::NAME_SQL.' as duplicate_name, company_contact.company_id')
             ->groupByRaw(self::NAME_SQL.', company_contact.company_id')
             ->havingRaw('count(*) > 1')
             ->toBase();
+    }
+
+    /**
+     * The links of the current organization's live contacts with a non-blank name to a live company of the same
+     * organization. The company is checked with NOT EXISTS rather than a join, so a stale-statistics plan cannot
+     * cross-join every contact with every company (FEAT-239).
+     *
+     * @return Builder<Contact>
+     */
+    private static function liveCompanyLinks(): Builder
+    {
+        return Contact::query()
+            ->join('company_contact', 'company_contact.contact_id', '=', 'contacts.id')
+            ->whereNotExists(fn (QueryBuilder $companies) => $companies
+                ->selectRaw('1')
+                ->from('companies as duplicate_companies')
+                ->whereColumn('duplicate_companies.id', 'company_contact.company_id')
+                ->where(fn (QueryBuilder $guard) => $guard
+                    ->whereNotNull('duplicate_companies.deleted_at')
+                    ->orWhereColumn('duplicate_companies.organization_id', '<>', 'contacts.organization_id')))
+            ->whereRaw(self::NAME_SQL." <> ''");
     }
 
     /**

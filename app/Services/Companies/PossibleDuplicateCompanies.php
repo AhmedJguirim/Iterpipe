@@ -60,7 +60,8 @@ final class PossibleDuplicateCompanies
 
     /**
      * Narrows the given companies query to the live companies the daily report counts as sharing a normalised name
-     * with another live company of the current organization.
+     * with another live company of the current organization. Reads the ids of the duplicate companies first, so the
+     * list query never re-runs a grouped subquery per row.
      *
      * @param  Builder<Company>  $companies
      * @return Builder<Company>
@@ -69,7 +70,28 @@ final class PossibleDuplicateCompanies
     {
         return $companies
             ->whereNull('companies.deleted_at')
-            ->whereIn(DB::raw(self::NAME_SQL), self::sameNameGroups());
+            ->whereIntegerInRaw('companies.id', self::sameNameCompanyIds());
+    }
+
+    /**
+     * The ids of the live companies of the current organization that share their normalised name with another live
+     * company.
+     *
+     * @return list<int>
+     */
+    private static function sameNameCompanyIds(): array
+    {
+        $rows = Company::query()
+            ->selectRaw('companies.id, count(*) over (partition by '.self::NAME_SQL.') as duplicate_count')
+            ->toBase();
+
+        return DB::query()
+            ->fromSub($rows, 'duplicate_rows')
+            ->where('duplicate_rows.duplicate_count', '>', 1)
+            ->pluck('duplicate_rows.id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->values()
+            ->all();
     }
 
     private static function sameNameGroups(): \Illuminate\Database\Query\Builder
