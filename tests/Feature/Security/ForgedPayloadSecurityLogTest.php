@@ -84,6 +84,7 @@ test('each guard writes one line with its guard and member', function (string $g
     'forged table record key' => ['table_record_key', null, fn () => Livewire::test(ListContacts::class)->call('mountAction', 'delete', [], ['table' => true, 'recordKey' => 'abc']), ListContacts::class],
     'non-array table filter state' => ['table_filter_state', 'tableFilters', fn () => Livewire::test(ListContacts::class)->set('tableFilters.erased', 'x'), ListContacts::class],
     'malformed table column state' => ['table_column_state', 'tableColumns', fn () => Livewire::test(ListContacts::class)->set('tableColumns.0', 'x'), ListContacts::class],
+    'forged rows per page' => ['table_records_per_page', 'tableRecordsPerPage', fn () => Livewire::test(ListContacts::class)->set('tableRecordsPerPage', ['x']), ListContacts::class],
     'forged pagination argument' => ['pagination_argument', 'gotoPage', fn () => Livewire::test(ListContacts::class)->call('gotoPage', ['x']), ListContacts::class],
     'malformed dispatch payload' => ['malformed_dispatch', null, fn () => Livewire::test(ForgedPayloadLogProbeComponent::class)->call('__dispatch', 'probe-selected', 'x'), ForgedPayloadLogProbeComponent::class],
 ]);
