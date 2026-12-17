@@ -311,7 +311,7 @@ describe('parallel requests', function () {
         limitsPresetCounter($key, 19);
         limitsInjectOnce(CacheHit::class, $key, InvitationLimits::WINDOW_SECONDS);
 
-        $refusal = InvitationLimits::claim($this->acme, $this->owner);
+        $refusal = InvitationLimits::for($this->acme, $this->owner)->claim();
 
         expect($refusal)->toBe('This organization has sent 20 invitations in the last 24 hours. Try again later.')
             ->and(RateLimiter::attempts($key))->toBe(20)
@@ -323,7 +323,7 @@ describe('parallel requests', function () {
         limitsPresetCounter($key, 49);
         limitsInjectOnce(CacheHit::class, $key, InvitationLimits::WINDOW_SECONDS);
 
-        $refusal = InvitationLimits::claim($this->acme, $this->owner);
+        $refusal = InvitationLimits::for($this->acme, $this->owner)->claim();
 
         expect($refusal)->toBe('You have sent 50 invitations in the last 24 hours. Try again later.')
             ->and(RateLimiter::attempts($key))->toBe(50)
@@ -336,7 +336,7 @@ describe('parallel requests', function () {
         limitsPresetCounter($organizationKey, 5);
         limitsPresetCounter($userKey, 50);
 
-        $refusal = InvitationLimits::claim($this->acme, $this->owner);
+        $refusal = InvitationLimits::for($this->acme, $this->owner)->claim();
 
         expect($refusal)->toBe('You have sent 50 invitations in the last 24 hours. Try again later.')
             ->and(RateLimiter::attempts($organizationKey))->toBe(5)
@@ -347,9 +347,9 @@ describe('parallel requests', function () {
         $key = "invitations:organization:{$this->acme->id}";
         limitsPresetCounter($key, 19);
 
-        expect(InvitationLimits::claim($this->acme, $this->owner))->toBeNull()
+        expect(InvitationLimits::for($this->acme, $this->owner)->claim())->toBeNull()
             ->and(RateLimiter::attempts($key))->toBe(20)
-            ->and(InvitationLimits::claim($this->acme, $this->owner))->toBe('This organization has sent 20 invitations in the last 24 hours. Try again later.')
+            ->and(InvitationLimits::for($this->acme, $this->owner)->claim())->toBe('This organization has sent 20 invitations in the last 24 hours. Try again later.')
             ->and(RateLimiter::attempts($key))->toBe(20);
     });
 
@@ -358,7 +358,7 @@ describe('parallel requests', function () {
         $userKey = "invitations:user:{$this->owner->id}";
         limitsPresetCounter($userKey, 50);
 
-        InvitationLimits::claim($this->acme, $this->owner);
+        InvitationLimits::for($this->acme, $this->owner)->claim();
 
         expect(RateLimiter::attempts($organizationKey))->toBe(0)
             ->and(RateLimiter::attempts($userKey))->toBe(50);

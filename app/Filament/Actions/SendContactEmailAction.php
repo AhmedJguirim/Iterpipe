@@ -302,7 +302,8 @@ final class SendContactEmailAction
         }
 
         $recipients = 1 + count($ccContacts);
-        $refusal = ContactMailLimits::claim($contact->organization, $user, $recipients);
+        $limits = ContactMailLimits::for($contact->organization, $user);
+        $refusal = $limits->claim($recipients);
 
         if ($refusal !== null) {
             SecurityLog::refusal('contact_mail.refused', $context + ['reason' => 'limit']);
@@ -314,7 +315,7 @@ final class SendContactEmailAction
         $scanProblem = $attachments === [] ? null : ContactMailAttachments::scanProblem($attachments);
 
         if ($scanProblem !== null) {
-            ContactMailLimits::release($contact->organization, $user, $recipients);
+            $limits->release();
             SecurityLog::refusal('contact_mail.refused', $context + ['reason' => $scanProblem['reason']] + ($scanProblem['signature'] === null ? [] : ['signature' => $scanProblem['signature']]));
             self::refuse('Email not sent', $scanProblem['message']);
 
@@ -324,7 +325,7 @@ final class SendContactEmailAction
         try {
             app(ContactEmails::class)->queue($contact, $user, (string) $data['subject'], (string) $data['message'], $deal, $company, $ccContacts, $attachments);
         } catch (Throwable $exception) {
-            ContactMailLimits::release($contact->organization, $user, $recipients);
+            $limits->release();
 
             throw $exception;
         }

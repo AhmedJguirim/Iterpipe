@@ -8,6 +8,7 @@ use App\Support\Mail\BillingMailLimits;
 use App\Support\Mail\ContactMailLimits;
 use App\Support\Mail\MailBudget;
 use App\Support\Security\AtomicRateLimiter;
+use App\Support\Security\ClaimedCount;
 use App\Support\Security\LoginLimits;
 use App\Support\Tenancy\InvitationLimits;
 use Illuminate\Cache\ArrayStore;
@@ -133,15 +134,15 @@ describe('parallel requests cannot pass a limit', function () {
         $others = [];
         $this->store->afterNextIncrement = function () use ($organization, $users, &$others) {
             foreach ([1, 2, 3, 4] as $index) {
-                $others[] = ContactMailLimits::claim($organization, $users[$index], 20);
+                $others[] = ContactMailLimits::for($organization, $users[$index])->claim(20);
             }
         };
 
-        $first = ContactMailLimits::claim($organization, $users[0], 20);
+        $first = ContactMailLimits::for($organization, $users[0])->claim(20);
 
         expect($first)->toBeNull()
             ->and($others)->toBe([null, null, null, null])
-            ->and(ContactMailLimits::claim($organization, $users[5]))
+            ->and(ContactMailLimits::for($organization, $users[5])->claim())
             ->toBe('This organization has sent 100 emails to contacts in the last 24 hours. Try again later.')
             ->and(RateLimiter::attempts("contact-mails:organization:{$organization->id}"))->toBe(100);
     });
@@ -154,15 +155,15 @@ describe('parallel requests cannot pass a limit', function () {
         $others = [];
         $this->store->afterNextIncrement = function () use ($organization, $user, &$others) {
             foreach (range(1, 19) as $ignored) {
-                $others[] = InvitationLimits::claim($organization, $user);
+                $others[] = InvitationLimits::for($organization, $user)->claim();
             }
         };
 
-        $first = InvitationLimits::claim($organization, $user);
+        $first = InvitationLimits::for($organization, $user)->claim();
 
         expect($first)->toBeNull()
             ->and($others)->toBe(array_fill(0, 19, null))
-            ->and(InvitationLimits::claim($organization, $user))
+            ->and(InvitationLimits::for($organization, $user)->claim())
             ->toBe('This organization has sent 20 invitations in the last 24 hours. Try again later.');
     });
 
@@ -208,12 +209,12 @@ describe('parallel requests cannot pass a limit', function () {
 
         $others = [];
         $this->store->afterNextIncrement = function () use ($organization, $two, &$others) {
-            $others[] = InvitationLimits::claim($organization, $two);
+            $others[] = InvitationLimits::for($organization, $two)->claim();
         };
 
         $refusal = 'This organization has sent 20 invitations in the last 24 hours. Try again later.';
 
-        expect(InvitationLimits::claim($organization, $one))->toBe($refusal)
+        expect(InvitationLimits::for($organization, $one)->claim())->toBe($refusal)
             ->and($others)->toBe([$refusal])
             ->and(RateLimiter::attempts($key))->toBe(20);
     });
@@ -240,15 +241,33 @@ describe('parallel requests cannot pass a limit', function () {
         $organization = parallelMailOrganization();
         $user = User::factory()->create();
 
-        expect(ContactMailLimits::claim($organization, $user, 20))->toBeNull();
+        $limits = ContactMailLimits::for($organization, $user);
+
+        expect($limits->claim(20))->toBeNull();
 
         Carbon::setTestNow('2026-12-18 13:00:01');
-        ContactMailLimits::release($organization, $user, 20);
+        $limits->release();
 
         expect(RateLimiter::attempts("contact-mails:user-hour:{$user->id}"))->toBe(0)
-            ->and(ContactMailLimits::claim($organization, $user, 20))->toBeNull()
-            ->and(ContactMailLimits::claim($organization, $user))
+            ->and(ContactMailLimits::for($organization, $user)->claim(20))->toBeNull()
+            ->and(ContactMailLimits::for($organization, $user)->claim())
             ->toBe('You have sent 20 emails to contacts in the last hour. Try again later.');
+    });
+
+    it('never lowers a new window when another request reads the old end of the window in its first instant', function () {
+        $first = ClaimedCount::take('race', 3600, 2);
+
+        Carbon::setTestNow('2026-12-18 13:00:01');
+
+        $this->store->afterNextIncrement = function () {
+            ClaimedCount::take('race', 3600, 5)->giveBack();
+        };
+
+        $new = ClaimedCount::take('race', 3600);
+
+        expect($first->count)->toBe(2)
+            ->and($new->count)->toBe(1)
+            ->and(RateLimiter::attempts('race'))->toBe(6);
     });
 
     it('does not touch the count of the new window with a late give-back', function () {

@@ -17,6 +17,7 @@ use App\Support\Security\VirusScanner;
 use App\Support\Security\VirusScanResult;
 use Filament\Facades\Filament;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Storage;
@@ -318,6 +319,26 @@ it('gives the quota back on a refusal, so a following clean send is not limited'
 
     expect(virusScanLastNotification()['title'])->toBe('Email sent')
         ->and(virusScanSentMessages())->toHaveCount(1);
+});
+
+it('does not give the new hour extra emails when the scan ends after the hour', function () {
+    config(['mail.budget.daily' => 0, 'mail.budget.hourly' => 0]);
+    Carbon::setTestNow('2026-12-18 12:30:00');
+    virusScanFake(function () {
+        Carbon::setTestNow('2026-12-18 13:30:01');
+        ContactMailLimits::for($this->acme, $this->mia)->claim(20);
+
+        return VirusScanResult::infected('Bad.One');
+    });
+
+    ($this->attach)(($this->contactPage)(), ['a' => virusScanUpload('quote.pdf', virusScanPdf())])->callMountedAction();
+
+    expect(virusScanLastNotification()['title'])->toBe('Email not sent')
+        ->and(virusScanSentMessages())->toBe([])
+        ->and((int) RateLimiter::attempts('contact-mails:user-hour:'.$this->mia->id))->toBe(20)
+        ->and((int) RateLimiter::attempts('contact-mails:user:'.$this->mia->id))->toBe(20)
+        ->and(OutboundEmail::withoutGlobalScopes()->count())->toBe(0)
+        ->and(Activity::withoutGlobalScopes()->count())->toBe(0);
 });
 
 it('scans the same way on View deal and Edit company', function (string $role, string $page) {

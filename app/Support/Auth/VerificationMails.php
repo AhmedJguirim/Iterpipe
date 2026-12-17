@@ -4,13 +4,14 @@ namespace App\Support\Auth;
 
 use App\Models\User;
 use App\Notifications\QueuedVerifyEmail;
+use App\Support\Security\ClaimedCount;
 use Filament\Facades\Filament;
-use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * Sends the verification mail of the panel and claims the email-change links, at most 5 per user per 24 hours in total
  * (SEC-24, SEC-56). The counter lives in the cache through the RateLimiter and is incremented first, then compared, so
- * parallel requests cannot pass the same count.
+ * parallel requests cannot pass the same count. A refusal gives its count back through `ClaimedCount`, which leaves a new
+ * window alone when the one it was counted in has ended (BUG-125).
  */
 final class VerificationMails
 {
@@ -50,10 +51,10 @@ final class VerificationMails
      */
     public static function claim(User $user): ?string
     {
-        $key = "verification-mails:user:{$user->id}";
+        $count = ClaimedCount::take("verification-mails:user:{$user->id}", self::WINDOW_SECONDS);
 
-        if (RateLimiter::increment($key, self::WINDOW_SECONDS) > self::PER_DAY) {
-            RateLimiter::decrement($key, self::WINDOW_SECONDS);
+        if ($count->count > self::PER_DAY) {
+            $count->giveBack();
 
             return 'You have asked for '.self::PER_DAY.' verification emails in the last 24 hours. Try again later.';
         }

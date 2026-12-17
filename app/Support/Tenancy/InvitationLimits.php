@@ -7,13 +7,16 @@ use App\Models\Organization;
 use App\Models\OrganizationInvite;
 use App\Models\User;
 use App\Support\Mail\MailBudget;
+use App\Support\Security\ClaimedCount;
 use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * Caps the invitation mails one organization and one user can send, and how often one invitation can be resent (SEC-04),
  * so invitations cannot be used as a spam relay. The counters live in the cache through the RateLimiter and are
  * incremented first, then compared, so parallel requests cannot pass the same count; a window starts at the first
- * mail counted.
+ * mail counted. The counts of `claim()` go through `ClaimedCount`, so a give-back after the window it was counted in
+ * ended leaves the new window alone (BUG-125). Make one short-lived instance per use and release on the same instance
+ * that claimed; never keep it in a Livewire property.
  */
 final class InvitationLimits
 {
@@ -28,6 +31,21 @@ final class InvitationLimits
     public const int ORGANIZATIONS_PER_USER = 10;
 
     /**
+     * @var list<list<ClaimedCount>>
+     */
+    private array $claims = [];
+
+    private function __construct(
+        private readonly int $organizationId,
+        private readonly int $userId,
+    ) {}
+
+    public static function for(Organization $organization, User $user): self
+    {
+        return new self((int) $organization->getKey(), (int) $user->getKey());
+    }
+
+    /**
      * Counts one invitation mail (new or resent) against the organization and the user, unless a cap is reached.
      * Each counter is incremented first and the returned count is compared, so parallel requests never pass on the
      * same count. A refused call gives back what it counted. Before anything is counted, the global mail budget is
@@ -36,7 +54,7 @@ final class InvitationLimits
      *
      * @return string|null the text to show when the mail is refused, null when it was counted
      */
-    public static function claim(Organization $organization, User $user): ?string
+    public function claim(): ?string
     {
         $window = MailBudget::roomFor(MailPriority::Standard);
 
@@ -44,32 +62,37 @@ final class InvitationLimits
             return MailBudget::refusalMessage($window);
         }
 
-        $organizationKey = self::organizationKey($organization);
-        $userKey = self::userKey($user);
+        $organization = ClaimedCount::take("invitations:organization:{$this->organizationId}", self::WINDOW_SECONDS);
 
-        if (RateLimiter::increment($organizationKey, self::WINDOW_SECONDS) > self::ORGANIZATION_PER_DAY) {
-            RateLimiter::decrement($organizationKey, self::WINDOW_SECONDS);
+        if ($organization->count > self::ORGANIZATION_PER_DAY) {
+            $organization->giveBack();
 
             return 'This organization has sent '.self::ORGANIZATION_PER_DAY.' invitations in the last 24 hours. Try again later.';
         }
 
-        if (RateLimiter::increment($userKey, self::WINDOW_SECONDS) > self::USER_PER_DAY) {
-            RateLimiter::decrement($userKey, self::WINDOW_SECONDS);
-            RateLimiter::decrement($organizationKey, self::WINDOW_SECONDS);
+        $user = ClaimedCount::take("invitations:user:{$this->userId}", self::WINDOW_SECONDS);
+
+        if ($user->count > self::USER_PER_DAY) {
+            $user->giveBack();
+            $organization->giveBack();
 
             return 'You have sent '.self::USER_PER_DAY.' invitations in the last 24 hours. Try again later.';
         }
+
+        $this->claims[] = [$organization, $user];
 
         return null;
     }
 
     /**
-     * Gives back one invitation counted by claim(), when the invitation could not be created after it was counted.
+     * Gives back the last claim of this instance that was accepted, once, when the invitation could not be created
+     * after it was counted. A counter whose window ended since is left alone. Does nothing without an accepted claim.
      */
-    public static function release(Organization $organization, User $user): void
+    public function release(): void
     {
-        RateLimiter::decrement(self::organizationKey($organization), self::WINDOW_SECONDS);
-        RateLimiter::decrement(self::userKey($user), self::WINDOW_SECONDS);
+        foreach (array_pop($this->claims) ?? [] as $count) {
+            $count->giveBack();
+        }
     }
 
     /**
@@ -101,16 +124,6 @@ final class InvitationLimits
             ->where('created_by', $user->id)
             ->where('personal_team', false)
             ->count() >= self::ORGANIZATIONS_PER_USER;
-    }
-
-    private static function organizationKey(Organization $organization): string
-    {
-        return "invitations:organization:{$organization->id}";
-    }
-
-    private static function userKey(User $user): string
-    {
-        return "invitations:user:{$user->id}";
     }
 
     private static function resendKey(OrganizationInvite $invite): string

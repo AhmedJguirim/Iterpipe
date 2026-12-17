@@ -287,11 +287,13 @@ test('two admins inviting the same address at the same moment is one pending row
 });
 
 test('InvitationLimits::release gives back one claim', function () {
-    expect(InvitationLimits::claim($this->acme, $this->olga))->toBeNull()
-        ->and(InvitationLimits::claim($this->acme, $this->olga))->toBeNull()
+    $limits = InvitationLimits::for($this->acme, $this->olga);
+
+    expect($limits->claim())->toBeNull()
+        ->and(InvitationLimits::for($this->acme, $this->olga)->claim())->toBeNull()
         ->and(RateLimiter::attempts("invitations:organization:{$this->acme->id}"))->toBe(2);
 
-    InvitationLimits::release($this->acme, $this->olga);
+    $limits->release();
 
     expect(RateLimiter::attempts("invitations:organization:{$this->acme->id}"))->toBe(1)
         ->and(RateLimiter::attempts("invitations:user:{$this->olga->id}"))->toBe(1);

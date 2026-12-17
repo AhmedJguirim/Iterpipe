@@ -126,7 +126,7 @@ class InvitationsList extends Component implements HasActions, HasSchemas, HasTa
                         /** @var User $sender */
                         $sender = auth()->user();
 
-                        $refusal = InvitationLimits::claim($organization, $sender);
+                        $refusal = InvitationLimits::for($organization, $sender)->claim();
 
                         if ($refusal !== null) {
                             InvitationLimits::releaseResend($invite);

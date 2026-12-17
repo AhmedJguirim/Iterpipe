@@ -304,7 +304,8 @@ class OrganizationMembers extends Page implements HasTable
                         /** @var User $inviter */
                         $inviter = auth()->user();
 
-                        $refusal = InvitationLimits::claim($organization, $inviter);
+                        $limits = InvitationLimits::for($organization, $inviter);
+                        $refusal = $limits->claim();
 
                         if ($refusal !== null) {
                             Notification::make()
@@ -330,7 +331,7 @@ class OrganizationMembers extends Page implements HasTable
                                 'expires_at' => now()->addDays(7),
                             ]));
                         } catch (UniqueConstraintViolationException) {
-                            InvitationLimits::release($organization, $inviter);
+                            $limits->release();
 
                             Notification::make()
                                 ->warning()
