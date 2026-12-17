@@ -24,6 +24,7 @@ use App\Support\Livewire\RefuseNonArrayTableFilterStates;
 use App\Support\Livewire\RefuseSubKeysBelowSnapshotStrings;
 use App\Support\Livewire\RefuseSubKeyUpdatesOfScalars;
 use App\Support\Mail\MailEventSubscriber;
+use App\Support\Security\AtomicRateLimiter;
 use App\Support\Security\LoginLimits;
 use App\Support\Security\QueueWaitAlert;
 use App\Support\Security\SecurityEventSubscriber;
@@ -35,6 +36,7 @@ use Filament\Schemas\Components\StateCasts\DateTimeStateCast;
 use Filament\Support\Facades\FilamentTimezone;
 use Filament\Support\Livewire\MethodAccess;
 use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Cache\RateLimiter as FrameworkRateLimiter;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Cache\Repository as CacheRepository;
 use Illuminate\Contracts\Cache\Factory as CacheFactory;
@@ -82,6 +84,7 @@ class AppServiceProvider extends ServiceProvider
 
         $this->registerSessionMiddleware();
         $this->registerMailMarkdown();
+        $this->registerRateLimiter();
         $this->registerTypeScriptTransformer();
         $this->registerFilamentStateCasts();
     }
@@ -110,6 +113,19 @@ class AppServiceProvider extends ServiceProvider
             'paths' => $app->make('config')->get('mail.markdown.paths', []),
             'extensions' => $app->make('config')->get('mail.markdown.extensions', []),
         ]));
+    }
+
+    /**
+     * Every limiter of the app (the facade, `throttle:` routes, Filament, Livewire, Fortify and our own mail and sign-in
+     * limits) resolves the framework limiter from the container; the atomic one takes its place so parallel requests
+     * never overwrite a counter or leave it below zero (BUG-124). It extends the binding, as the framework's own provider
+     * is deferred and would replace a singleton.
+     */
+    protected function registerRateLimiter(): void
+    {
+        $this->app->extend(FrameworkRateLimiter::class, fn (FrameworkRateLimiter $limiter, $app): AtomicRateLimiter => new AtomicRateLimiter(
+            $app->make('cache')->driver($app->make('config')->get('cache.limiter')),
+        ));
     }
 
     /**
