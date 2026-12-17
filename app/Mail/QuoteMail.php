@@ -14,6 +14,7 @@ use App\Models\Quote;
 use App\Models\User;
 use App\Services\Quotes\QuotePdf;
 use App\Support\Mail\EmailSuppression;
+use App\Support\Mail\MailSenders;
 use App\Support\NotificationText;
 use App\Support\Tenancy\TenantContext;
 use Filament\Actions\Action;
@@ -123,6 +124,8 @@ final class QuoteMail extends Mailable implements ShouldBeEncrypted, ShouldQueue
         $this->organization = $organization;
         $this->sender = $sender;
 
+        $this->mailer = MailSenders::mailerFor(self::class);
+
         $sent = parent::send($mailer);
 
         if ($sent === null) {
@@ -166,7 +169,7 @@ final class QuoteMail extends Mailable implements ShouldBeEncrypted, ShouldQueue
     public function envelope(): Envelope
     {
         return new Envelope(
-            from: new Address(config('mail.from.address'), $this->organization->name),
+            from: new Address(MailSenders::fromAddress(self::class), $this->organization->name),
             to: [$this->email->recipient_email],
             replyTo: [new Address($this->sender->email, $this->sender->name)],
             subject: $this->subjectLine,

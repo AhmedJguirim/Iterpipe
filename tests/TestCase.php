@@ -199,6 +199,8 @@ abstract class TestCase extends BaseTestCase
             || filled(config('services.resend.key'))
             || filled(config('resend.api_key'))
             || filled(config('mail.mailers.smtp.password'))
+            || filled(config('mail.secondary.mailer'))
+            || filled(config('mail.mailers.secondary.password'))
             || config('queue.default') !== 'sync'
             || config('queue.long_running_connection') !== 'sync';
 

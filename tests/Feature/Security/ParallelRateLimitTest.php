@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\MailPriority;
+use App\Enums\MailSender;
 use App\Models\Organization;
 use App\Models\User;
 use App\Support\Auth\VerificationMails;
@@ -28,6 +29,8 @@ class InterleavingCacheStore extends ArrayStore
 
     public ?Closure $afterNextIncrement = null;
 
+    public ?string $afterOnlyForKey = null;
+
     public int $lowest = PHP_INT_MAX;
 
     public function increment($key, $value = 1)
@@ -42,10 +45,10 @@ class InterleavingCacheStore extends ArrayStore
         $count = parent::increment($key, $value);
         $this->lowest = min($this->lowest, $count);
 
-        $after = $this->afterNextIncrement;
-        $this->afterNextIncrement = null;
-
-        if ($after !== null) {
+        if ($this->afterNextIncrement !== null && ($this->afterOnlyForKey === null || $this->afterOnlyForKey === $key)) {
+            $after = $this->afterNextIncrement;
+            $this->afterNextIncrement = null;
+            $this->afterOnlyForKey = null;
             $after();
         }
 
@@ -199,6 +202,54 @@ describe('parallel requests cannot pass a limit', function () {
         expect(MailBudget::claim(MailPriority::Standard))->toBeNull()
             ->and($others)->toBe([null, null])
             ->and(MailBudget::claim(MailPriority::Standard))->toBe('daily');
+    });
+
+    it('does not let workers sending together pass the secondary monthly mail budget', function () {
+        config([
+            'mail.mailers.second' => ['transport' => 'array'],
+            'mail.secondary.mailer' => 'second',
+            'mail.secondary.budget' => ['daily' => 0, 'hourly' => 0, 'monthly' => 3],
+        ]);
+        $key = 'mail-budget:secondary:monthly:'.now()->utc()->format('Y-m');
+        parallelLimiterAtZero($key, 5356800);
+
+        $others = [];
+        $this->store->afterNextIncrement = function () use (&$others) {
+            $others[] = MailBudget::claim(MailPriority::Standard, 1, MailSender::Secondary);
+            $others[] = MailBudget::claim(MailPriority::Standard, 1, MailSender::Secondary);
+        };
+
+        expect(MailBudget::claim(MailPriority::Standard, 1, MailSender::Secondary))->toBeNull()
+            ->and($others)->toBe([null, null])
+            ->and(MailBudget::claim(MailPriority::Standard, 1, MailSender::Secondary))->toBe('monthly')
+            ->and(RateLimiter::attempts($key))->toBe(3)
+            ->and(RateLimiter::attempts('mail-budget:monthly:'.now()->utc()->format('Y-m')))->toBe(0);
+    });
+
+    it('gives a claim refused across the month end back on the keys it counted, not on the new month', function () {
+        config([
+            'mail.mailers.second' => ['transport' => 'array'],
+            'mail.secondary.mailer' => 'second',
+            'mail.secondary.budget' => ['daily' => 10, 'hourly' => 1, 'monthly' => 10],
+        ]);
+        Carbon::setTestNow('2026-12-31 23:59:59');
+
+        $december = ['month' => 'mail-budget:secondary:monthly:2026-12', 'day' => 'mail-budget:secondary:daily:2026-12-31', 'hour' => 'mail-budget:secondary:hourly:2026-12-31T23'];
+        $january = ['month' => 'mail-budget:secondary:monthly:2027-01', 'day' => 'mail-budget:secondary:daily:2027-01-01', 'hour' => 'mail-budget:secondary:hourly:2027-01-01T00'];
+
+        expect(MailBudget::claim(MailPriority::Standard, 1, MailSender::Secondary))->toBeNull();
+
+        $others = [];
+        $this->store->afterOnlyForKey = $december['hour'];
+        $this->store->afterNextIncrement = function () use (&$others) {
+            Carbon::setTestNow('2027-01-01 00:00:00');
+            $others[] = MailBudget::claim(MailPriority::Standard, 1, MailSender::Secondary);
+        };
+
+        expect(MailBudget::claim(MailPriority::Standard, 1, MailSender::Secondary))->toBe('hourly')
+            ->and($others)->toBe([null])
+            ->and(array_map(fn (string $key): int => RateLimiter::attempts($key), $december))->toBe(['month' => 1, 'day' => 1, 'hour' => 1])
+            ->and(array_map(fn (string $key): int => RateLimiter::attempts($key), $january))->toBe(['month' => 1, 'day' => 1, 'hour' => 1]);
     });
 
     it('gives back only what requests refused together counted', function () {

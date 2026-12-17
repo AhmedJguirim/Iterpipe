@@ -14,6 +14,11 @@ test('the test configuration is the array mailer and sync queues', function () {
         ->and(config('queue.long_running_connection'))->toBe('sync');
 });
 
+test('no second sender is configured in a test', function () {
+    expect(config('mail.secondary.mailer'))->toBeNull()
+        ->and(config('mail.mailers.secondary.password'))->toBeNull();
+});
+
 test('the SMTP mailer has a 15 second timeout and opportunistic TLS by default', function () {
     $transport = Mail::mailer('smtp')->getSymfonyTransport();
 
@@ -64,6 +69,8 @@ test('phpunit.xml forces the safe values', function () {
     expect($forced['MAIL_MAILER'])->toBe(['array', 'true'])
         ->and($forced['RESEND_API_KEY'])->toBe(['(null)', 'true'])
         ->and($forced['MAIL_PASSWORD'])->toBe(['(null)', 'true'])
+        ->and($forced['MAIL_SECONDARY_MAILER'])->toBe(['(null)', 'true'])
+        ->and($forced['MAIL_SECONDARY_PASSWORD'])->toBe(['(null)', 'true'])
         ->and($forced['QUEUE_CONNECTION'])->toBe(['sync', 'true'])
         ->and($forced['QUEUE_LONG_RUNNING_CONNECTION'])->toBe(['sync', 'true']);
 });
@@ -79,6 +86,8 @@ test('the base test case refuses to run with a real mailer, a Resend key or a re
     'a services Resend key' => [fn () => config(['services.resend.key' => 're_live_key'])],
     'a Resend package key' => [fn () => config(['resend.api_key' => 're_live_key'])],
     'an SMTP password' => [fn () => config(['mail.mailers.smtp.password' => 'relay-smtp-secret'])],
+    'a second sender' => [fn () => config(['mail.secondary.mailer' => 'resend'])],
+    'a second sender SMTP password' => [fn () => config(['mail.mailers.secondary.password' => 'second-smtp-secret'])],
     'a redis queue' => [fn () => config(['queue.default' => 'redis'])],
     'a redis long running queue' => [fn () => config(['queue.long_running_connection' => 'redis-long'])],
 ]);

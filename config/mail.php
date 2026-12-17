@@ -50,6 +50,18 @@ return [
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],
 
+        'secondary' => [
+            'transport' => 'smtp',
+            'scheme' => env('MAIL_SECONDARY_SCHEME'),
+            'host' => env('MAIL_SECONDARY_HOST', '127.0.0.1'),
+            'port' => env('MAIL_SECONDARY_PORT', 2525),
+            'username' => env('MAIL_SECONDARY_USERNAME'),
+            'password' => env('MAIL_SECONDARY_PASSWORD'),
+            'require_tls' => env('MAIL_SECONDARY_REQUIRE_TLS', false),
+            'timeout' => (int) (env('MAIL_TIMEOUT') ?: 15),
+            'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
+        ],
+
         'ses' => [
             'transport' => 'ses',
         ],
@@ -121,8 +133,8 @@ return [
     | Global Send Budget (FEAT-184)
     |--------------------------------------------------------------------------
     |
-    | Maximum mails the app sends per UTC day and per UTC hour, set below the
-    | relay's quota. Security mail is always sent, task mail stops at 80 % of a
+    | Maximum mails the main sender sends per UTC day, hour and calendar month,
+    | set below the relay's quota. Security mail is always sent, task mail stops at 80 % of a
     | budget and the rest at 100 %. 0 (or empty) means no budget for that window.
     |
     */
@@ -130,6 +142,35 @@ return [
     'budget' => [
         'daily' => (int) (env('MAIL_DAILY_BUDGET') ?: 0),
         'hourly' => (int) (env('MAIL_HOURLY_BUDGET') ?: 0),
+        'monthly' => (int) (env('MAIL_MONTHLY_BUDGET') ?: 0),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Second Sender (FEAT-243)
+    |--------------------------------------------------------------------------
+    |
+    | An optional second sending service for quote emails and Send email to a
+    | contact only, with its own From address and its own daily, hourly and
+    | monthly budgets. Everything else (sign-in and security mail, alerts,
+    | invitations, invoices, task mail) stays on the default mailer and the
+    | "budget" above, so contact mail can never use up the quota of password
+    | resets. "mailer" is "secondary" (the SMTP mailer above) or an API mailer
+    | other than the default one; empty means one sender and one budget, and the
+    | values below are then ignored. Never point either at a "failover" or
+    | "roundrobin" mailer: that would mix the two budgets and let one sender's
+    | mail leave through the other. 0 (or empty) means no budget for that window.
+    |
+    */
+
+    'secondary' => [
+        'mailer' => env('MAIL_SECONDARY_MAILER') ?: null,
+        'from_address' => env('MAIL_SECONDARY_FROM_ADDRESS') ?: null,
+        'budget' => [
+            'daily' => (int) (env('MAIL_SECONDARY_DAILY_BUDGET') ?: 0),
+            'hourly' => (int) (env('MAIL_SECONDARY_HOURLY_BUDGET') ?: 0),
+            'monthly' => (int) (env('MAIL_SECONDARY_MONTHLY_BUDGET') ?: 0),
+        ],
     ],
 
 ];

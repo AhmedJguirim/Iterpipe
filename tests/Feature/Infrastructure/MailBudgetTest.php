@@ -2,6 +2,7 @@
 
 use App\Enums\AccountSecurityEvent;
 use App\Enums\MailPriority;
+use App\Enums\MailSender;
 use App\Enums\OrganizationRole;
 use App\Enums\OutboundEmailKind;
 use App\Enums\OutboundEmailStatus;
@@ -20,13 +21,16 @@ use App\Notifications\QueuedResetPassword;
 use App\Notifications\TaskDailyDigestNotification;
 use App\Notifications\TaskDueSoonNotification;
 use App\Support\Mail\MailBudget;
+use App\Support\Mail\MailEventSubscriber;
 use Carbon\CarbonImmutable;
 use Illuminate\Mail\Events\MessageSending;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use Symfony\Component\Mime\Email;
 
 function budgetLogRecords(): array
 {
@@ -261,7 +265,8 @@ test('roomFor reads without writing and matches claim', function () {
 
 test('refusal messages are the plain texts', function () {
     expect(MailBudget::refusalMessage('daily'))->toBe('The app has reached its email limit for today. Try again after midnight UTC.')
-        ->and(MailBudget::refusalMessage('hourly'))->toBe('The app has reached its email limit for this hour. Try again in an hour.');
+        ->and(MailBudget::refusalMessage('hourly'))->toBe('The app has reached its email limit for this hour. Try again in an hour.')
+        ->and(MailBudget::refusalMessage('monthly'))->toBe('The app has reached its email limit for this month. Try again after midnight UTC on the 1st.');
 });
 
 test('every mail class has its priority', function (string $class, MailPriority $priority) {
@@ -355,13 +360,25 @@ test('the example env ships the budget with no limit', function () {
     $contents = file_get_contents(base_path('.env.example'));
 
     expect($contents)->toMatch('/^MAIL_DAILY_BUDGET=0$/m')
-        ->and($contents)->toMatch('/^MAIL_HOURLY_BUDGET=0$/m');
+        ->and($contents)->toMatch('/^MAIL_HOURLY_BUDGET=0$/m')
+        ->and($contents)->toMatch('/^MAIL_MONTHLY_BUDGET=0$/m')
+        ->and($contents)->toMatch('/^MAIL_SECONDARY_MAILER=$/m')
+        ->and($contents)->toMatch('/^MAIL_SECONDARY_FROM_ADDRESS=$/m')
+        ->and($contents)->toMatch('/^MAIL_SECONDARY_DAILY_BUDGET=0$/m')
+        ->and($contents)->toMatch('/^MAIL_SECONDARY_HOURLY_BUDGET=0$/m')
+        ->and($contents)->toMatch('/^MAIL_SECONDARY_MONTHLY_BUDGET=0$/m');
 });
 
 test('the budget config defaults to no budget', function () {
     $config = require config_path('mail.php');
 
-    expect($config['budget'])->toBe(['daily' => 0, 'hourly' => 0]);
+    expect($config['budget'])->toBe(['daily' => 0, 'hourly' => 0, 'monthly' => 0])
+        ->and($config['secondary'])->toBe([
+            'mailer' => null,
+            'from_address' => null,
+            'budget' => ['daily' => 0, 'hourly' => 0, 'monthly' => 0],
+        ])
+        ->and($config['mailers']['secondary']['transport'])->toBe('smtp');
 });
 
 test('a claim and a peek count every recipient', function () {
@@ -423,3 +440,240 @@ test('a mail to one person still counts one', function () {
 
     expect(RateLimiter::attempts($this->dailyKey))->toBe(1);
 });
+
+function budgetSecondSender(array $budgets = []): void
+{
+    config([
+        'mail.mailers.second' => ['transport' => 'array'],
+        'mail.secondary.mailer' => 'second',
+        'mail.secondary.from_address' => 'quotes@iterpipe.test',
+        'mail.secondary.budget' => array_merge(['daily' => 0, 'hourly' => 0, 'monthly' => 0], $budgets),
+    ]);
+    Mail::purge('second');
+}
+
+function budgetSecondSentCount(): int
+{
+    return Mail::mailer('second')->getSymfonyTransport()->messages()->count();
+}
+
+test('each sender has its own counters and a refused claim touches only its own', function () {
+    config(['mail.budget.daily' => 2]);
+    budgetSecondSender(['daily' => 3]);
+    $secondKey = 'mail-budget:secondary:daily:2026-12-02';
+
+    foreach (range(1, 3) as $ignored) {
+        expect(MailBudget::claim(MailPriority::Standard, 1, MailSender::Secondary))->toBeNull();
+    }
+
+    expect(MailBudget::claim(MailPriority::Standard, 1, MailSender::Secondary))->toBe('daily')
+        ->and(RateLimiter::attempts($secondKey))->toBe(3)
+        ->and(RateLimiter::attempts($this->dailyKey))->toBe(0)
+        ->and(MailBudget::claim(MailPriority::Standard))->toBeNull()
+        ->and(MailBudget::claim(MailPriority::Standard))->toBeNull()
+        ->and(MailBudget::claim(MailPriority::Standard))->toBe('daily')
+        ->and(RateLimiter::attempts($this->dailyKey))->toBe(2)
+        ->and(RateLimiter::attempts($secondKey))->toBe(3);
+});
+
+test('the month is checked first and a spent month never says try again after midnight', function () {
+    budgetSecondSender(['monthly' => 2, 'daily' => 2]);
+    $monthKey = 'mail-budget:secondary:monthly:2026-12';
+    $dayKey = 'mail-budget:secondary:daily:2026-12-02';
+    RateLimiter::increment($monthKey, 5356800, 2);
+    RateLimiter::increment($dayKey, 172800, 2);
+
+    expect(MailBudget::roomFor(MailPriority::Standard, 1, MailSender::Secondary))->toBe('monthly')
+        ->and(MailBudget::claim(MailPriority::Standard, 1, MailSender::Secondary))->toBe('monthly')
+        ->and(RateLimiter::attempts($monthKey))->toBe(2)
+        ->and(RateLimiter::attempts($dayKey))->toBe(2);
+
+    $this->travelTo(CarbonImmutable::parse('2027-01-01 00:00:00', 'UTC'));
+
+    expect(MailBudget::claim(MailPriority::Standard, 1, MailSender::Secondary))->toBeNull()
+        ->and(RateLimiter::attempts('mail-budget:secondary:monthly:2027-01'))->toBe(1)
+        ->and(RateLimiter::attempts('mail-budget:secondary:daily:2027-01-01'))->toBe(1)
+        ->and(RateLimiter::attempts($monthKey))->toBe(2);
+});
+
+test('the main month is a window of its own with its own key', function () {
+    config(['mail.budget.monthly' => 2]);
+
+    expect(MailBudget::claim(MailPriority::Standard))->toBeNull()
+        ->and(MailBudget::claim(MailPriority::Standard))->toBeNull()
+        ->and(MailBudget::claim(MailPriority::Standard))->toBe('monthly')
+        ->and(RateLimiter::attempts('mail-budget:monthly:2026-12'))->toBe(2)
+        ->and(RateLimiter::attempts($this->dailyKey))->toBe(0);
+});
+
+test('an hourly refusal gives back the monthly and daily counts of that sender only', function () {
+    config(['mail.budget' => ['daily' => 10, 'hourly' => 10, 'monthly' => 10]]);
+    budgetSecondSender(['monthly' => 10, 'daily' => 10, 'hourly' => 1]);
+
+    expect(MailBudget::claim(MailPriority::Standard, 1, MailSender::Secondary))->toBeNull()
+        ->and(MailBudget::claim(MailPriority::Standard, 1, MailSender::Secondary))->toBe('hourly')
+        ->and(RateLimiter::attempts('mail-budget:secondary:monthly:2026-12'))->toBe(1)
+        ->and(RateLimiter::attempts('mail-budget:secondary:daily:2026-12-02'))->toBe(1)
+        ->and(RateLimiter::attempts('mail-budget:secondary:hourly:2026-12-02T10'))->toBe(1)
+        ->and(RateLimiter::attempts('mail-budget:monthly:2026-12'))->toBe(0)
+        ->and(RateLimiter::attempts($this->dailyKey))->toBe(0)
+        ->and(RateLimiter::attempts('mail-budget:hourly:2026-12-02T10'))->toBe(0);
+});
+
+test('security mail is counted but never refused when the month is spent, task mail stops at 80 percent of it', function () {
+    config(['mail.budget.monthly' => 10]);
+    RateLimiter::increment('mail-budget:monthly:2026-12', 5356800, 10);
+
+    expect(MailBudget::claim(MailPriority::Critical))->toBeNull()
+        ->and(RateLimiter::attempts('mail-budget:monthly:2026-12'))->toBe(11);
+
+    RateLimiter::clear('mail-budget:monthly:2026-12');
+    RateLimiter::increment('mail-budget:monthly:2026-12', 5356800, 7);
+
+    expect(MailBudget::claim(MailPriority::Low))->toBeNull()
+        ->and(MailBudget::claim(MailPriority::Low))->toBe('monthly')
+        ->and(RateLimiter::attempts('mail-budget:monthly:2026-12'))->toBe(8);
+});
+
+test('while the second sender is off, a Secondary claim uses the main budget and its keys', function (?string $mailer) {
+    config([
+        'mail.secondary.mailer' => $mailer,
+        'mail.secondary.budget' => ['daily' => 1, 'hourly' => 1, 'monthly' => 1],
+        'mail.budget.daily' => 2,
+    ]);
+
+    expect(MailBudget::claim(MailPriority::Standard, 1, MailSender::Secondary))->toBeNull()
+        ->and(MailBudget::claim(MailPriority::Standard, 1, MailSender::Secondary))->toBeNull()
+        ->and(MailBudget::roomFor(MailPriority::Standard, 1, MailSender::Secondary))->toBe('daily')
+        ->and(RateLimiter::attempts($this->dailyKey))->toBe(2)
+        ->and(RateLimiter::attempts('mail-budget:secondary:daily:2026-12-02'))->toBe(0)
+        ->and(RateLimiter::attempts('mail-budget:secondary:hourly:2026-12-02T10'))->toBe(0)
+        ->and(RateLimiter::attempts('mail-budget:secondary:monthly:2026-12'))->toBe(0);
+})->with([null, '', 'array']);
+
+test('a contact mail to To and two Cc counts three on the second sender and is skipped whole when it has room for fewer', function () {
+    config(['mail.budget.hourly' => 100, 'mail.from.address' => 'no-reply@iterpipe.test']);
+    budgetSecondSender(['hourly' => 10]);
+    $hourKey = 'mail-budget:secondary:hourly:2026-12-02T10';
+    RateLimiter::increment($hourKey, 7200, 8);
+
+    $contact = Contact::factory()->create(['organization_id' => $this->org->id, 'email' => 'zoe@client.test']);
+    $paul = Contact::factory()->create(['organization_id' => $this->org->id, 'email' => 'paul@client.test']);
+    $lea = Contact::factory()->create(['organization_id' => $this->org->id, 'email' => 'lea@client.test']);
+    $queueWithTwoCc = function () use ($contact, $paul, $lea): OutboundEmail {
+        $row = OutboundEmail::factory()->create([
+            'organization_id' => $this->org->id, 'sender_id' => $this->alice->id, 'contact_id' => $contact->id,
+            'invoice_id' => null, 'kind' => OutboundEmailKind::Contact, 'recipient_email' => 'zoe@client.test',
+        ]);
+        OutboundEmailCc::factory()->create(['organization_id' => $this->org->id, 'outbound_email_id' => $row->id, 'contact_id' => $paul->id, 'recipient_email' => 'paul@client.test']);
+        OutboundEmailCc::factory()->create(['organization_id' => $this->org->id, 'outbound_email_id' => $row->id, 'contact_id' => $lea->id, 'recipient_email' => 'lea@client.test']);
+        Mail::queue(new ContactMail($row->id, $this->org->id, 'Hi', 'Body'));
+
+        return $row;
+    };
+
+    $first = $queueWithTwoCc();
+
+    expect(budgetSecondSentCount())->toBe(0)
+        ->and(budgetSentCount())->toBe(0)
+        ->and($first->fresh()->status)->toBe(OutboundEmailStatus::Cancelled)
+        ->and($first->fresh()->status_reason)->toBe(OutboundEmail::REASON_BUDGET)
+        ->and(RateLimiter::attempts($hourKey))->toBe(8)
+        ->and(RateLimiter::attempts('mail-budget:hourly:2026-12-02T10'))->toBe(0)
+        ->and(budgetSkippedRecords())->toHaveCount(1)
+        ->and(budgetSkippedRecords()[0]->context['mailer'])->toBe('second');
+
+    RateLimiter::clear($hourKey);
+    RateLimiter::increment($hourKey, 7200, 7);
+    $second = $queueWithTwoCc();
+
+    expect(budgetSecondSentCount())->toBe(1)
+        ->and(budgetSentCount())->toBe(0)
+        ->and($second->fresh()->status)->toBe(OutboundEmailStatus::Sent)
+        ->and(RateLimiter::attempts($hourKey))->toBe(10)
+        ->and(RateLimiter::attempts('mail-budget:hourly:2026-12-02T10'))->toBe(0);
+});
+
+test('a month counter lives for the whole month and the next one, so a spent month never reopens', function (MailSender $sender) {
+    if ($sender === MailSender::Secondary) {
+        budgetSecondSender(['monthly' => 2]);
+    } else {
+        config(['mail.budget' => ['daily' => 0, 'hourly' => 0, 'monthly' => 2]]);
+    }
+
+    $this->travelTo(CarbonImmutable::parse('2026-12-01 00:00:00', 'UTC'));
+
+    expect(MailBudget::claim(MailPriority::Standard, 2, $sender))->toBeNull();
+
+    $this->travelTo(CarbonImmutable::parse('2026-12-31 23:59:59', 'UTC'));
+
+    expect(MailBudget::claim(MailPriority::Standard, 1, $sender))->toBe('monthly')
+        ->and(MailBudget::roomFor(MailPriority::Standard, 1, $sender))->toBe('monthly');
+
+    $this->travelTo(CarbonImmutable::parse('2027-01-30 23:59:59', 'UTC'));
+
+    $previous = collect(MailBudget::readings())
+        ->first(fn (array $reading): bool => $reading['sender'] === $sender && $reading['window'] === 'monthly' && ! $reading['current']);
+
+    expect($previous['start']->format('Y-m'))->toBe('2026-12')
+        ->and($previous['count'])->toBe(2);
+})->with([MailSender::Main, MailSender::Secondary]);
+
+test('every budget setting is read from its own environment name', function () {
+    $names = [
+        'MAIL_DAILY_BUDGET' => '11',
+        'MAIL_HOURLY_BUDGET' => '12',
+        'MAIL_MONTHLY_BUDGET' => '13',
+        'MAIL_SECONDARY_MAILER' => 'secondary',
+        'MAIL_SECONDARY_FROM_ADDRESS' => 'quotes@iterpipe.test',
+        'MAIL_SECONDARY_DAILY_BUDGET' => '21',
+        'MAIL_SECONDARY_HOURLY_BUDGET' => '22',
+        'MAIL_SECONDARY_MONTHLY_BUDGET' => '23',
+    ];
+
+    $before = [];
+
+    foreach ($names as $name => $value) {
+        $before[$name] = [$_ENV[$name] ?? null, $_SERVER[$name] ?? null, getenv($name)];
+        $_ENV[$name] = $_SERVER[$name] = $value;
+        putenv("{$name}={$value}");
+    }
+
+    try {
+        $config = require config_path('mail.php');
+    } finally {
+        foreach ($before as $name => [$env, $server, $process]) {
+            $env === null ? Arr::forget($_ENV, $name) : $_ENV[$name] = $env;
+            $server === null ? Arr::forget($_SERVER, $name) : $_SERVER[$name] = $server;
+            putenv($process === false ? $name : "{$name}={$process}");
+        }
+    }
+
+    expect($config['budget'])->toBe(['daily' => 11, 'hourly' => 12, 'monthly' => 13])
+        ->and($config['secondary'])->toBe([
+            'mailer' => 'secondary',
+            'from_address' => 'quotes@iterpipe.test',
+            'budget' => ['daily' => 21, 'hourly' => 22, 'monthly' => 23],
+        ]);
+});
+
+test('a mail event without a usable mailer name is charged to the main sender', function (mixed $mailer) {
+    budgetSecondSender(['daily' => 5]);
+    config(['mail.budget.daily' => 1]);
+    RateLimiter::increment($this->dailyKey, 172800);
+    $data = ['__laravel_notification' => TaskDailyDigestNotification::class];
+
+    if ($mailer !== 'missing') {
+        $data['mailer'] = $mailer;
+    }
+
+    $message = (new Email)->to('zoe@client.test');
+    $result = app(MailEventSubscriber::class)->handleMessageSending(new MessageSending($message, $data));
+    $skipped = budgetSkippedRecords();
+
+    expect($result)->toBeFalse()
+        ->and($skipped)->toHaveCount(1)
+        ->and($skipped[0]->context['mailer'])->toBe('array')
+        ->and(RateLimiter::attempts('mail-budget:secondary:daily:2026-12-02'))->toBe(0)
+        ->and(RateLimiter::attempts($this->dailyKey))->toBe(1);
+})->with(['missing', 'an array' => [['second']], 'an empty string' => [''], 'null' => [null]]);

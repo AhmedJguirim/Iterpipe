@@ -3,6 +3,7 @@
 namespace App\Support\Mail;
 
 use App\Enums\MailPriority;
+use App\Enums\MailSender;
 use App\Enums\OrganizationPlan;
 use App\Models\Organization;
 use App\Models\User;
@@ -14,8 +15,8 @@ use Illuminate\Support\Facades\RateLimiter;
  * Quotes and invoices are counted separately, and the limits depend on the plan of the organization, read fresh from
  * the database when the instance is made. The counters live in the cache through the RateLimiter, hold integers only,
  * and are incremented first, then compared, so parallel requests cannot pass the same count. The user counter spans
- * every organization of the user that has the same plan. The global mail budget (FEAT-184) is peeked before anything
- * is counted. Make one short-lived instance per use; never keep it in a Livewire property.
+ * every organization of the user that has the same plan. The mail budget of the sender that carries the mail (FEAT-184, FEAT-243: quotes the second
+ * sender, invoices the main one) is peeked before anything is counted. Make one short-lived instance per use; never keep it in a Livewire property.
  */
 final class BillingMailLimits
 {
@@ -64,7 +65,7 @@ final class BillingMailLimits
      */
     public function refusal(): ?string
     {
-        $window = MailBudget::roomFor(MailPriority::Standard);
+        $window = MailBudget::roomFor(MailPriority::Standard, 1, $this->budgetSender());
 
         if ($window !== null) {
             return MailBudget::refusalMessage($window);
@@ -105,7 +106,7 @@ final class BillingMailLimits
      */
     public function claim(): ?string
     {
-        $window = MailBudget::roomFor(MailPriority::Standard);
+        $window = MailBudget::roomFor(MailPriority::Standard, 1, $this->budgetSender());
 
         if ($window !== null) {
             return MailBudget::refusalMessage($window);
@@ -157,6 +158,11 @@ final class BillingMailLimits
         return $isDraft
             ? 'To send it now, use Download PDF, email it yourself, then click Mark as Sent.'
             : 'To send it now, use Download PDF and email it yourself.';
+    }
+
+    private function budgetSender(): MailSender
+    {
+        return $this->kind === 'quote' ? MailSender::Secondary : MailSender::Main;
     }
 
     private function organizationRefusal(): string

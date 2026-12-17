@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\MailSender;
 use App\Notifications\MailBudgetAlertNotification;
 use App\Support\Mail\MailBudget;
 use Carbon\CarbonImmutable;
@@ -347,4 +348,215 @@ test('the schedule runs it every five minutes without overlapping lock', functio
     expect($event)->not->toBeNull()
         ->and($event->expression)->toBe('*/5 * * * *')
         ->and($event->withoutOverlapping)->toBeFalse();
+});
+
+function mbaSecondSender(int $daily = 0, int $hourly = 0, int $monthly = 0): void
+{
+    config([
+        'mail.mailers.second' => ['transport' => 'array'],
+        'mail.secondary.mailer' => 'second',
+        'mail.secondary.budget' => ['daily' => $daily, 'hourly' => $hourly, 'monthly' => $monthly],
+    ]);
+    Mail::purge('second');
+}
+
+test('the secondary sender at 72 of 90 today sends one alert with the secondary texts and its own slot', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-18 10:30:00', 'UTC'));
+    mbaBudget(100);
+    mbaSecondSender(daily: 90);
+    mbaCount('mail-budget:daily:2026-12-18', 10);
+    mbaCount('mail-budget:secondary:daily:2026-12-18', 72);
+
+    $this->artisan('mail:check-budget')
+        ->expectsOutput('Secondary mail budget alert sent to the owner address: 72 of 90 mails for 2026-12-18 (80%).')
+        ->assertSuccessful();
+
+    $notification = mbaSent()[0];
+    $mail = $notification->toMail(new AnonymousNotifiable);
+
+    expect(mbaSent())->toHaveCount(1)
+        ->and($mail->subject)->toBe('Secondary mail budget 80% used on Iterpipe')
+        ->and($mail->introLines)->toBe([
+            'Iterpipe has sent 72 of its 90 secondary sender mails for 2026-12-18 (UTC), 80% of the daily budget.',
+            'The secondary sender carries quote emails and emails to contacts. At 100% they are refused until the budget starts again, and the person sending sees why. Sign-in and security mail, invitations, invoices and task mail use the main sender and are not affected.',
+            "Skipped mails are listed as mail.skipped in storage/logs/mail-YYYY-MM-DD.log. If this happens often, raise MAIL_SECONDARY_DAILY_BUDGET, MAIL_SECONDARY_HOURLY_BUDGET or MAIL_SECONDARY_MONTHLY_BUDGET within your sending service's quota, or move to a larger plan.",
+            "You get at most one alert a day for the secondary sender's daily and hourly budgets.",
+        ])
+        ->and(Cache::has('mail-budget-alert:secondary:2026-12-18'))->toBeTrue()
+        ->and(Cache::has('mail-budget-alert:2026-12-18'))->toBeFalse();
+});
+
+test('both senders at 80 percent send one alert per run, main first, then none', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-18 10:30:00', 'UTC'));
+    mbaBudget(100);
+    mbaSecondSender(daily: 90);
+    mbaCount('mail-budget:daily:2026-12-18', 80);
+    mbaCount('mail-budget:secondary:daily:2026-12-18', 72);
+
+    $this->artisan('mail:check-budget')
+        ->expectsOutput('Mail budget alert sent to the owner address: 80 of 100 mails for 2026-12-18 (80%).')
+        ->assertSuccessful();
+    $this->artisan('mail:check-budget')
+        ->expectsOutput('Secondary mail budget alert sent to the owner address: 72 of 90 mails for 2026-12-18 (80%).')
+        ->assertSuccessful();
+    $this->artisan('mail:check-budget')
+        ->expectsOutput('The mail budget alert for 2026-12-18 was already sent.')
+        ->assertSuccessful();
+
+    expect(array_map(fn (MailBudgetAlertNotification $notification): string => $notification->sender->value, mbaSent()))->toBe(['main', 'secondary']);
+});
+
+test('the secondary month at 2240 of 2800 sends one alert for the month and none later on', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-18 10:30:00', 'UTC'));
+    mbaSecondSender(monthly: 2800);
+    mbaCount('mail-budget:secondary:monthly:2026-12', 2240);
+
+    $this->artisan('mail:check-budget')
+        ->expectsOutput('Secondary mail budget alert sent to the owner address: 2240 of 2800 mails for 2026-12 (80%).')
+        ->assertSuccessful();
+
+    expect(mbaLines(mbaSent()[0]))->toBe([
+        'Iterpipe has sent 2240 of its 2800 secondary sender mails for 2026-12 (UTC), 80% of the monthly budget.',
+        'The secondary sender carries quote emails and emails to contacts. At 100% they are refused until the budget starts again, and the person sending sees why. Sign-in and security mail, invitations, invoices and task mail use the main sender and are not affected.',
+        "Skipped mails are listed as mail.skipped in storage/logs/mail-YYYY-MM-DD.log. If this happens often, raise MAIL_SECONDARY_DAILY_BUDGET, MAIL_SECONDARY_HOURLY_BUDGET or MAIL_SECONDARY_MONTHLY_BUDGET within your sending service's quota, or move to a larger plan.",
+        "You get one alert for each month's budget.",
+    ]);
+
+    foreach (['2026-12-19 08:00:00', '2026-12-25 08:00:00', '2027-01-02 08:00:00'] as $later) {
+        $this->travelTo(CarbonImmutable::parse($later, 'UTC'));
+        $this->artisan('mail:check-budget')->assertSuccessful();
+    }
+
+    expect(mbaSent())->toHaveCount(1)
+        ->and(Cache::has('mail-budget-alert:secondary:monthly:2026-12'))->toBeTrue();
+});
+
+test('the main month sends its own alert with the monthly texts', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-18 10:30:00', 'UTC'));
+    config(['mail.budget.monthly' => 100]);
+    mbaCount('mail-budget:monthly:2026-12', 85);
+
+    $this->artisan('mail:check-budget')
+        ->expectsOutput('Mail budget alert sent to the owner address: 85 of 100 mails for 2026-12 (85%).')
+        ->assertSuccessful();
+
+    $mail = mbaSent()[0]->toMail(new AnonymousNotifiable);
+
+    expect($mail->subject)->toBe('Mail budget 85% used on Iterpipe')
+        ->and($mail->introLines)->toBe([
+            'Iterpipe has sent 85 of its 100 mails for 2026-12 (UTC), 85% of the monthly budget.',
+            'From 80% of a budget, task reminders, overdue mails and daily digests are skipped. At 100%, invitations are skipped too and admins who invite someone see a refusal. Sign-in and security mail is always sent.',
+            "Skipped mails are listed as mail.skipped in storage/logs/mail-YYYY-MM-DD.log. If this happens often, raise MAIL_MONTHLY_BUDGET within your sending service's quota, or move to a larger plan.",
+            "You get one alert for each month's budget.",
+        ])
+        ->and(Cache::has('mail-budget-alert:monthly:2026-12'))->toBeTrue();
+});
+
+test('the hourly secondary text and the main texts that did not change', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-18 10:30:00', 'UTC'));
+    $start = CarbonImmutable::parse('2026-12-18 10:00:00', 'UTC');
+
+    $secondary = (new MailBudgetAlertNotification('hourly', $start, 9, 10, MailSender::Secondary))->toMail(new AnonymousNotifiable);
+    $main = (new MailBudgetAlertNotification('hourly', $start, 9, 10))->toMail(new AnonymousNotifiable);
+
+    expect($secondary->introLines[0])->toBe('Iterpipe has sent 9 of its 10 secondary sender mails for the hour from 10:00 to 11:00 UTC on 2026-12-18, 90% of the hourly budget.')
+        ->and($secondary->introLines[3])->toBe("You get at most one alert a day for the secondary sender's daily and hourly budgets.")
+        ->and($main->subject)->toBe('Mail budget 90% used on Iterpipe')
+        ->and($main->introLines[2])->toBe("Skipped mails are listed as mail.skipped in storage/logs/mail-YYYY-MM-DD.log. If this happens often, raise MAIL_DAILY_BUDGET or MAIL_HOURLY_BUDGET within your sending service's quota, or move to a larger plan.")
+        ->and($main->introLines[3])->toBe('You get at most one mail budget alert a day.');
+});
+
+test('on the first of the month a daily and a monthly alert have different slots and both are sent', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-01 10:30:00', 'UTC'));
+    config(['mail.budget.daily' => 100, 'mail.budget.monthly' => 100]);
+    mbaCount('mail-budget:daily:2026-12-01', 85);
+    mbaCount('mail-budget:monthly:2026-12', 85);
+
+    $this->artisan('mail:check-budget')
+        ->expectsOutput('Mail budget alert sent to the owner address: 85 of 100 mails for 2026-12-01 (85%).')
+        ->assertSuccessful();
+    $this->artisan('mail:check-budget')
+        ->expectsOutput('Mail budget alert sent to the owner address: 85 of 100 mails for 2026-12 (85%).')
+        ->assertSuccessful();
+    $this->artisan('mail:check-budget')->assertSuccessful();
+
+    expect(mbaSent())->toHaveCount(2)
+        ->and(Cache::has('mail-budget-alert:2026-12-01'))->toBeTrue()
+        ->and(Cache::has('mail-budget-alert:monthly:2026-12'))->toBeTrue();
+});
+
+test('the OK line has a monthly part and a secondary part for every window of the second sender', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-18 10:30:00', 'UTC'));
+    mbaBudget(100);
+    mbaSecondSender(daily: 90, monthly: 2800);
+    mbaCount('mail-budget:daily:2026-12-18', 10);
+    mbaCount('mail-budget:secondary:daily:2026-12-18', 5);
+    mbaCount('mail-budget:secondary:monthly:2026-12', 40);
+
+    $this->artisan('mail:check-budget')
+        ->expectsOutput('Mail budget OK: 10 of 100 mails today, secondary sender: 5 of 90 mails today, secondary sender: 40 of 2800 mails this month.')
+        ->assertSuccessful();
+
+    config(['mail.budget.monthly' => 500]);
+    mbaCount('mail-budget:monthly:2026-12', 12);
+
+    $this->artisan('mail:check-budget')
+        ->expectsOutput('Mail budget OK: 10 of 100 mails today, 12 of 500 mails this month, secondary sender: 5 of 90 mails today, secondary sender: 40 of 2800 mails this month.')
+        ->assertSuccessful();
+
+    expect(mbaSent())->toBe([]);
+});
+
+test('the secondary budgets are ignored and never read while the second sender is off', function (?string $mailer) {
+    mbaBudget(100);
+    config(['mail.secondary.mailer' => $mailer, 'mail.secondary.budget' => ['daily' => 90, 'hourly' => 10, 'monthly' => 2800]]);
+    mbaCount('mail-budget:secondary:daily:2026-12-02', 90);
+
+    $this->artisan('mail:check-budget')->assertSuccessful();
+
+    expect(array_column(MailBudget::readings(), 'sender'))->each->toBe(MailSender::Main)
+        ->and(mbaSent())->toBe([]);
+})->with([null, '', 'array']);
+
+test('readings list the main windows then the secondary ones, month last, with their sender', function () {
+    mbaBudget(100, 10);
+    config(['mail.budget.monthly' => 1000]);
+    mbaSecondSender(90, 9, 2800);
+    mbaCount('mail-budget:monthly:2026-12', 7);
+    mbaCount('mail-budget:monthly:2026-11', 6);
+    mbaCount('mail-budget:secondary:monthly:2026-12', 5);
+    mbaCount('mail-budget:secondary:daily:2026-12-01', 4);
+
+    $readings = array_map(
+        fn (array $reading): string => implode('|', [$reading['sender']->value, $reading['window'], $reading['start']->format('Y-m-d H:i'), $reading['current'] ? 'now' : 'past', $reading['count'], $reading['budget']]),
+        MailBudget::readings(),
+    );
+
+    expect($readings)->toBe([
+        'main|daily|2026-12-02 00:00|now|0|100',
+        'main|hourly|2026-12-02 10:00|now|0|10',
+        'main|hourly|2026-12-02 09:00|past|0|10',
+        'main|daily|2026-12-01 00:00|past|0|100',
+        'main|monthly|2026-12-01 00:00|now|7|1000',
+        'main|monthly|2026-11-01 00:00|past|6|1000',
+        'secondary|daily|2026-12-02 00:00|now|0|90',
+        'secondary|hourly|2026-12-02 10:00|now|0|9',
+        'secondary|hourly|2026-12-02 09:00|past|0|9',
+        'secondary|daily|2026-12-01 00:00|past|4|90',
+        'secondary|monthly|2026-12-01 00:00|now|5|2800',
+        'secondary|monthly|2026-11-01 00:00|past|0|2800',
+    ]);
+});
+
+test('the alert leaves through the main sender even when the second one is on and spent', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-18 10:30:00', 'UTC'));
+    Notification::swap(new ChannelManager(app()));
+    mbaSecondSender(daily: 10);
+    mbaCount('mail-budget:secondary:daily:2026-12-18', 10);
+
+    $this->artisan('mail:check-budget')->assertSuccessful();
+
+    expect(Mail::mailer()->getSymfonyTransport()->messages())->toHaveCount(1)
+        ->and(Mail::mailer('second')->getSymfonyTransport()->messages())->toHaveCount(0)
+        ->and(RateLimiter::attempts('mail-budget:secondary:daily:2026-12-18'))->toBe(10);
 });

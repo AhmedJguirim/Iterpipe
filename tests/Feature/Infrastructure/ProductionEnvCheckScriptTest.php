@@ -46,6 +46,13 @@ function envCheckSafeValues(): array
         'MAIL_PASSWORD' => 'relay-smtp-secret-2026',
         'MAIL_FROM_ADDRESS' => 'no-reply@iterpipe.com',
         'MAIL_DAILY_BUDGET' => '80',
+        'MAIL_SECONDARY_MAILER' => 'secondary',
+        'MAIL_SECONDARY_HOST' => 'smtp.second.example.net',
+        'MAIL_SECONDARY_PORT' => '587',
+        'MAIL_SECONDARY_REQUIRE_TLS' => 'true',
+        'MAIL_SECONDARY_USERNAME' => 'second-user',
+        'MAIL_SECONDARY_PASSWORD' => 'second-smtp-secret-2026',
+        'MAIL_SECONDARY_DAILY_BUDGET' => '90',
     ];
 }
 
@@ -142,7 +149,29 @@ const ENV_CHECK_LINES = [
     'antivirus_off_suffix' => ': Send email attachments, organization logos and import files would be accepted without a virus scan. Remove the line or set ANTIVIRUS_ENABLED=true, and install ClamAV with setup-antivirus.sh.',
     'antivirus_allow' => 'WARN  ANTIVIRUS_WHEN_UNAVAILABLE is allow: while ClamAV is down, Send email attachments, organization logos and import files are accepted without a virus scan (logged as contact_mail.attachment_not_scanned and file_upload.not_scanned). Remove the line to refuse them instead.',
     'mail_hourly_suffix' => '", not a whole number: the app reads it as no hourly budget. Set a whole number below the sending service\'s hourly quota, or 0 when it has none.',
+    'second_empty' => 'WARN  MAIL_SECONDARY_MAILER is empty: quote emails and emails to contacts use the main sending service and its budget, the same as password resets. Set up a second sending service (see .env.example).',
+    'second_same_prefix' => 'FAIL  MAIL_SECONDARY_MAILER is "',
+    'second_same_suffix' => '", the same as MAIL_MAILER: the app then uses one sender and one budget. Use secondary with the MAIL_SECONDARY_ settings, or another API mailer (resend, postmark, ses).',
+    'second_account' => 'FAIL  MAIL_SECONDARY_HOST and MAIL_SECONDARY_USERNAME are the same as the main sender: both budgets would draw on one account. Use a second sending service.',
+    'second_unsupported_prefix' => 'FAIL  MAIL_SECONDARY_MAILER is "',
+    'second_unsupported_suffix' => '", which this check does not support: use secondary with the MAIL_SECONDARY_ settings, or an API mailer (resend, postmark, ses).',
+    'second_daily_prefix' => 'FAIL  MAIL_SECONDARY_DAILY_BUDGET is "',
+    'second_daily_suffix' => '", not a positive whole number: quote emails and emails to contacts could pass the second sending service\'s quota and be lost. Set it below that service\'s daily quota, e.g. MAIL_SECONDARY_DAILY_BUDGET=90 for 100 mails a day.',
 ];
+
+function envCheckSecondLine(string $kind, string $value, ?string $key = null): string
+{
+    return match ($kind) {
+        'same' => ENV_CHECK_LINES['second_same_prefix'].$value.ENV_CHECK_LINES['second_same_suffix'],
+        'unsupported' => ENV_CHECK_LINES['second_unsupported_prefix'].$value.ENV_CHECK_LINES['second_unsupported_suffix'],
+        'daily' => ENV_CHECK_LINES['second_daily_prefix'].$value.ENV_CHECK_LINES['second_daily_suffix'],
+        'host' => 'FAIL  MAIL_SECONDARY_HOST is "'.$value.'", a local address: mail would go to a local catcher such as Mailpit, not to your sending service. Set the SMTP host of your sending service.',
+        'credentials' => 'FAIL  MAIL_SECONDARY_USERNAME or MAIL_SECONDARY_PASSWORD is empty: the sending service refuses unauthenticated mail. Set both from your sending service.',
+        'tls' => 'FAIL  MAIL_SECONDARY_PORT is "'.$value.'" without TLS: mail and the SMTP password would cross the network unencrypted. Use port 465, or port 587 with MAIL_SECONDARY_REQUIRE_TLS=true.',
+        'key' => 'FAIL  MAIL_SECONDARY_MAILER is '.$value.' but '.$key.' is empty: no mail can be sent. Set it from your sending service.',
+        'budget' => 'FAIL  '.$key.' is "'.$value.'", not a whole number: the app reads it as no '.strtolower(explode('_', $key)[count(explode('_', $key)) - 2]).' budget. Set a whole number below the sending service\'s '.strtolower(explode('_', $key)[count(explode('_', $key)) - 2]).' quota, or 0 when it has none.',
+    };
+}
 
 function envCheckAntivirusOffLine(string $shown): string
 {
@@ -253,6 +282,31 @@ dataset('env check single failures', [
     'MAIL_HOURLY_BUDGET=abc' => [['MAIL_HOURLY_BUDGET' => 'abc'], envCheckBudgetLine('hourly', 'abc')],
     'MAIL_HOURLY_BUDGET=-1' => [['MAIL_HOURLY_BUDGET' => '-1'], envCheckBudgetLine('hourly', '-1')],
     'MAIL_HOURLY_BUDGET=1.5' => [['MAIL_HOURLY_BUDGET' => '1.5'], envCheckBudgetLine('hourly', '1.5')],
+    'MAIL_MONTHLY_BUDGET=abc' => [['MAIL_MONTHLY_BUDGET' => 'abc'], envCheckSecondLine('budget', 'abc', 'MAIL_MONTHLY_BUDGET')],
+    'MAIL_MONTHLY_BUDGET=-1' => [['MAIL_MONTHLY_BUDGET' => '-1'], envCheckSecondLine('budget', '-1', 'MAIL_MONTHLY_BUDGET')],
+    'MAIL_SECONDARY_MAILER same as MAIL_MAILER' => [['MAIL_SECONDARY_MAILER' => 'smtp'], envCheckSecondLine('same', 'smtp')],
+    'MAIL_SECONDARY_MAILER same as an API MAIL_MAILER' => [['MAIL_MAILER' => 'resend', 'RESEND_API_KEY' => 're_live_relaykey_2026', 'MAIL_SECONDARY_MAILER' => 'resend'], envCheckSecondLine('same', 'resend')],
+    'MAIL_SECONDARY_HOST=127.0.0.1' => [['MAIL_SECONDARY_HOST' => '127.0.0.1'], envCheckSecondLine('host', '127.0.0.1')],
+    'MAIL_SECONDARY_HOST removed' => [['MAIL_SECONDARY_HOST' => null], envCheckSecondLine('host', '127.0.0.1')],
+    'MAIL_SECONDARY_HOST=mailpit' => [['MAIL_SECONDARY_HOST' => 'mailpit'], envCheckSecondLine('host', 'mailpit')],
+    'MAIL_SECONDARY_PASSWORD=null' => [['MAIL_SECONDARY_PASSWORD' => 'null'], envCheckSecondLine('credentials', '')],
+    'MAIL_SECONDARY_USERNAME removed' => [['MAIL_SECONDARY_USERNAME' => null], envCheckSecondLine('credentials', '')],
+    'MAIL_SECONDARY_REQUIRE_TLS=false' => [['MAIL_SECONDARY_REQUIRE_TLS' => 'false'], envCheckSecondLine('tls', '587')],
+    'MAIL_SECONDARY_REQUIRE_TLS removed on port 2525' => [['MAIL_SECONDARY_REQUIRE_TLS' => null, 'MAIL_SECONDARY_PORT' => '2525'], envCheckSecondLine('tls', '2525')],
+    'the main host and username used for the second sender' => [['MAIL_SECONDARY_HOST' => 'SMTP.Relay.Example.net', 'MAIL_SECONDARY_USERNAME' => 'relay-user'], ENV_CHECK_LINES['second_account']],
+    'MAIL_SECONDARY_MAILER=resend without key' => [['MAIL_SECONDARY_MAILER' => 'resend'], envCheckSecondLine('key', 'resend', 'RESEND_API_KEY')],
+    'MAIL_SECONDARY_MAILER=postmark without key' => [['MAIL_SECONDARY_MAILER' => 'postmark'], envCheckSecondLine('key', 'postmark', 'POSTMARK_API_KEY')],
+    'MAIL_SECONDARY_MAILER=ses without secret' => [['MAIL_SECONDARY_MAILER' => 'ses', 'AWS_ACCESS_KEY_ID' => 'AKIAEXAMPLE'], envCheckSecondLine('key', 'ses', 'AWS_ACCESS_KEY_ID or AWS_SECRET_ACCESS_KEY')],
+    'MAIL_SECONDARY_MAILER=Resend (names are case-sensitive)' => [['MAIL_SECONDARY_MAILER' => 'Resend', 'RESEND_API_KEY' => 're_live_relaykey_2026'], envCheckSecondLine('unsupported', 'Resend')],
+    'MAIL_SECONDARY_MAILER=failover' => [['MAIL_SECONDARY_MAILER' => 'failover'], envCheckSecondLine('unsupported', 'failover')],
+    'MAIL_SECONDARY_MAILER=roundrobin' => [['MAIL_SECONDARY_MAILER' => 'roundrobin'], envCheckSecondLine('unsupported', 'roundrobin')],
+    'MAIL_SECONDARY_MAILER=log' => [['MAIL_SECONDARY_MAILER' => 'log'], envCheckSecondLine('unsupported', 'log')],
+    'MAIL_SECONDARY_DAILY_BUDGET removed' => [['MAIL_SECONDARY_DAILY_BUDGET' => null], envCheckSecondLine('daily', '')],
+    'MAIL_SECONDARY_DAILY_BUDGET=0' => [['MAIL_SECONDARY_DAILY_BUDGET' => '0'], envCheckSecondLine('daily', '0')],
+    'MAIL_SECONDARY_DAILY_BUDGET=abc' => [['MAIL_SECONDARY_DAILY_BUDGET' => 'abc'], envCheckSecondLine('daily', 'abc')],
+    'MAIL_SECONDARY_DAILY_BUDGET=1.5' => [['MAIL_SECONDARY_DAILY_BUDGET' => '1.5'], envCheckSecondLine('daily', '1.5')],
+    'MAIL_SECONDARY_HOURLY_BUDGET=abc' => [['MAIL_SECONDARY_HOURLY_BUDGET' => 'abc'], envCheckSecondLine('budget', 'abc', 'MAIL_SECONDARY_HOURLY_BUDGET')],
+    'MAIL_SECONDARY_MONTHLY_BUDGET=2.5' => [['MAIL_SECONDARY_MONTHLY_BUDGET' => '2.5'], envCheckSecondLine('budget', '2.5', 'MAIL_SECONDARY_MONTHLY_BUDGET')],
     'ANTIVIRUS_ENABLED=false' => [['ANTIVIRUS_ENABLED' => 'false'], envCheckAntivirusOffLine('false')],
     'ANTIVIRUS_ENABLED=0' => [['ANTIVIRUS_ENABLED' => '0'], envCheckAntivirusOffLine('0')],
     'ANTIVIRUS_ENABLED=1' => [['ANTIVIRUS_ENABLED' => '1'], envCheckAntivirusOffLine('1')],
@@ -299,6 +353,20 @@ test('queue, proxy, mail and antivirus settings that are fine give no line', fun
     'postmark with a key' => [['MAIL_MAILER' => 'postmark', 'POSTMARK_API_KEY' => 'pm-live-key-2026']],
     'ses with both keys' => [['MAIL_MAILER' => 'ses', 'AWS_ACCESS_KEY_ID' => 'AKIAEXAMPLE', 'AWS_SECRET_ACCESS_KEY' => 'aws-secret-2026']],
     'ses-v2 with both keys' => [['MAIL_MAILER' => 'ses-v2', 'AWS_ACCESS_KEY_ID' => 'AKIAEXAMPLE', 'AWS_SECRET_ACCESS_KEY' => 'aws-secret-2026']],
+    'MAIL_MONTHLY_BUDGET=2800' => [['MAIL_MONTHLY_BUDGET' => '2800']],
+    'MAIL_MONTHLY_BUDGET=0' => [['MAIL_MONTHLY_BUDGET' => '0']],
+    'MAIL_SECONDARY_HOURLY_BUDGET=9' => [['MAIL_SECONDARY_HOURLY_BUDGET' => '9']],
+    'MAIL_SECONDARY_HOURLY_BUDGET=null' => [['MAIL_SECONDARY_HOURLY_BUDGET' => 'null']],
+    'MAIL_SECONDARY_MONTHLY_BUDGET=2800' => [['MAIL_SECONDARY_MONTHLY_BUDGET' => '2800']],
+    'the second sender on port 465' => [['MAIL_SECONDARY_PORT' => '465', 'MAIL_SECONDARY_REQUIRE_TLS' => null]],
+    'the second sender with the smtps scheme' => [['MAIL_SECONDARY_SCHEME' => 'smtps', 'MAIL_SECONDARY_PORT' => '2465', 'MAIL_SECONDARY_REQUIRE_TLS' => null]],
+    'the second sender on the same host with another login' => [['MAIL_SECONDARY_HOST' => 'smtp.relay.example.net']],
+    'the second sender with the main login on another host' => [['MAIL_SECONDARY_USERNAME' => 'relay-user']],
+    'the second sender with the main host and login while the main one is an API' => [['MAIL_MAILER' => 'resend', 'RESEND_API_KEY' => 're_live_relaykey_2026', 'MAIL_SECONDARY_HOST' => 'smtp.relay.example.net', 'MAIL_SECONDARY_USERNAME' => 'relay-user']],
+    'the second sender via resend with a key' => [['MAIL_SECONDARY_MAILER' => 'resend', 'RESEND_API_KEY' => 're_live_relaykey_2026']],
+    'the second sender via postmark with a key' => [['MAIL_SECONDARY_MAILER' => 'postmark', 'POSTMARK_API_KEY' => 'pm-live-key-2026']],
+    'the second sender via ses with both keys' => [['MAIL_SECONDARY_MAILER' => 'ses', 'AWS_ACCESS_KEY_ID' => 'AKIAEXAMPLE', 'AWS_SECRET_ACCESS_KEY' => 'aws-secret-2026']],
+    'the second sender via ses-v2 with both keys' => [['MAIL_SECONDARY_MAILER' => 'ses-v2', 'AWS_ACCESS_KEY_ID' => 'AKIAEXAMPLE', 'AWS_SECRET_ACCESS_KEY' => 'aws-secret-2026']],
     'ANTIVIRUS_ENABLED=true' => [['ANTIVIRUS_ENABLED' => 'true']],
     'ANTIVIRUS_ENABLED=TRUE' => [['ANTIVIRUS_ENABLED' => 'TRUE']],
     'ANTIVIRUS_ENABLED=(true)' => [['ANTIVIRUS_ENABLED' => '(true)']],
@@ -346,6 +414,10 @@ test('both development packages are listed in order', function () {
 
 dataset('env check single warnings', [
     'DB_PASSWORD removed' => [['DB_PASSWORD' => null], ENV_CHECK_LINES['password_empty']],
+    'MAIL_SECONDARY_MAILER removed' => [['MAIL_SECONDARY_MAILER' => null], ENV_CHECK_LINES['second_empty']],
+    'MAIL_SECONDARY_MAILER empty' => [['MAIL_SECONDARY_MAILER' => ''], ENV_CHECK_LINES['second_empty']],
+    'MAIL_SECONDARY_MAILER=null' => [['MAIL_SECONDARY_MAILER' => 'null'], ENV_CHECK_LINES['second_empty']],
+    'MAIL_SECONDARY_MAILER empty with other second settings gone' => [['MAIL_SECONDARY_MAILER' => '', 'MAIL_SECONDARY_HOST' => '127.0.0.1', 'MAIL_SECONDARY_DAILY_BUDGET' => 'abc', 'MAIL_SECONDARY_USERNAME' => null], ENV_CHECK_LINES['second_empty']],
     'SESSION_ENCRYPT=false' => [['SESSION_ENCRYPT' => 'false'], ENV_CHECK_LINES['encrypt']],
     'LOG_LEVEL removed' => [['LOG_LEVEL' => null], ENV_CHECK_LINES['log_level']],
     'LOG_STACK removed' => [['LOG_STACK' => null], ENV_CHECK_LINES['log_single']],
@@ -471,6 +543,7 @@ test('secrets are never printed', function () {
         'RESEND_API_KEY' => 're_live_relaykey_2026',
         'POSTMARK_API_KEY' => 'pm-live-key-2026',
         'AWS_SECRET_ACCESS_KEY' => 'aws-secret-2026',
+        'MAIL_SECONDARY_HOST' => 'localhost',
     ]);
     File::ensureDirectoryExists($dir.'/vendor/laravel/boost');
 
@@ -486,7 +559,8 @@ test('secrets are never printed', function () {
         ->and($output)->not->toContain('url-secret-2026')
         ->and($output)->not->toContain('re_live_relaykey_2026')
         ->and($output)->not->toContain('pm-live-key-2026')
-        ->and($output)->not->toContain('aws-secret-2026');
+        ->and($output)->not->toContain('aws-secret-2026')
+        ->and($output)->not->toContain('second-smtp-secret-2026');
 });
 
 test('the mail secrets are not printed when their own check fails', function () {
@@ -495,6 +569,38 @@ test('the mail secrets are not printed when their own check fails', function () 
     expect($output)->toContain('FAIL')
         ->and($output)->not->toContain('relay-smtp-secret-2026')
         ->and($output)->not->toContain('relay-user');
+});
+
+test('the second sender secrets are not printed when its own check fails', function () {
+    $output = envCheckRun(envCheckDirectory(['MAIL_SECONDARY_REQUIRE_TLS' => 'false', 'MAIL_SECONDARY_HOST' => 'localhost']))['output'];
+
+    expect($output)->toContain('FAIL')
+        ->and($output)->not->toContain('second-smtp-secret-2026')
+        ->and($output)->not->toContain('second-user');
+});
+
+test('a missing second sender is a warning that does not stop the deploy and skips every other second sender check', function () {
+    $result = envCheckRun(envCheckDirectory(['MAIL_SECONDARY_MAILER' => null, 'MAIL_SECONDARY_DAILY_BUDGET' => null]));
+
+    expect($result['code'])->toBe(0)
+        ->and($result['lines'])->toContain(ENV_CHECK_LINES['second_empty'])
+        ->and(end($result['lines']))->toBe('Production env check: 0 failure(s), 1 warning(s).');
+});
+
+test('a Mailpit env copied for the second sender fails three times', function () {
+    $result = envCheckRun(envCheckDirectory([
+        'MAIL_SECONDARY_HOST' => '127.0.0.1',
+        'MAIL_SECONDARY_PORT' => '1025',
+        'MAIL_SECONDARY_USERNAME' => 'null',
+        'MAIL_SECONDARY_PASSWORD' => 'null',
+        'MAIL_SECONDARY_REQUIRE_TLS' => null,
+    ]));
+
+    expect($result['code'])->toBe(1)
+        ->and($result['lines'])->toContain(envCheckSecondLine('host', '127.0.0.1'))
+        ->and($result['lines'])->toContain(envCheckSecondLine('credentials', ''))
+        ->and($result['lines'])->toContain(envCheckSecondLine('tls', '1025'))
+        ->and(end($result['lines']))->toBe('Production env check: 3 failure(s), 0 warning(s).');
 });
 
 test('the env file is read as text and never executed', function () {

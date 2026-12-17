@@ -35,6 +35,8 @@
         <env name="MAIL_MAILER" value="array" force="true"/>
         <env name="RESEND_API_KEY" value="(null)" force="true"/>
         <env name="MAIL_PASSWORD" value="(null)" force="true"/>
+        <env name="MAIL_SECONDARY_MAILER" value="(null)" force="true"/>
+        <env name="MAIL_SECONDARY_PASSWORD" value="(null)" force="true"/>
         <env name="QUEUE_CONNECTION" value="sync" force="true"/>
         <env name="QUEUE_LONG_RUNNING_CONNECTION" value="sync" force="true"/>
         <env name="TRUSTED_PROXIES" value="(null)" force="true"/>

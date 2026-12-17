@@ -6,7 +6,7 @@
 # Output:     one line per finding, "FAIL  ..." or "WARN  ...", then a summary line
 # Exit code:  0 no failure (warnings allowed), 1 at least one failure, 2 no .env file or .env not readable
 # Secrets:    the values of APP_KEY, APP_PREVIOUS_KEYS, DB_PASSWORD, RESEND_WEBHOOK_SECRET and
-#             REDIS_PASSWORD, MAIL_PASSWORD, MAIL_URL, RESEND_API_KEY, POSTMARK_API_KEY and
+#             REDIS_PASSWORD, MAIL_PASSWORD, MAIL_SECONDARY_PASSWORD, MAIL_URL, RESEND_API_KEY, POSTMARK_API_KEY and
 #             AWS_SECRET_ACCESS_KEY are never printed. The .env file is read as text, never sourced.
 set -u
 
@@ -309,6 +309,39 @@ if is_set TRUSTED_PROXIES; then
     done
 fi
 
+# Checks the SMTP settings of a mailer whose variables start with the given prefix (MAIL or MAIL_SECONDARY).
+check_smtp_settings() {
+    local prefix=$1 host port tls_value tls_required
+    host=$(value_or_default "${prefix}_HOST" 127.0.0.1)
+    case $(lower "$host") in
+        ''|localhost|127.*|0.0.0.0|::1|'[::1]'|*.test|*.local|*.localhost|mailpit)
+            fail "${prefix}_HOST is \"$host\", a local address: mail would go to a local catcher such as Mailpit, not to your sending service. Set the SMTP host of your sending service."
+            ;;
+    esac
+    if is_off "$(value_or_default "${prefix}_USERNAME" "")" || is_off "$(value_or_default "${prefix}_PASSWORD" "")"; then
+        fail "${prefix}_USERNAME or ${prefix}_PASSWORD is empty: the sending service refuses unauthenticated mail. Set both from your sending service."
+    fi
+    port=$(value_or_default "${prefix}_PORT" 2525)
+    case $(lower "$(value_or_default "${prefix}_REQUIRE_TLS" false)") in
+        true|'(true)'|1|on|yes) tls_required=1 ;;
+        *) tls_required=0 ;;
+    esac
+    if [ "$port" != "465" ] && [ "$(lower "$(value_or_default "${prefix}_SCHEME" "")")" != "smtps" ] && [ "$tls_required" = 0 ]; then
+        fail "${prefix}_PORT is \"$port\" without TLS: mail and the SMTP password would cross the network unencrypted. Use port 465, or port 587 with ${prefix}_REQUIRE_TLS=true."
+    fi
+}
+
+# Checks an optional budget: unset or off is fine, anything else must be a whole number.
+check_optional_budget() {
+    local variable=$1 window=$2 value
+    value=$(value_or_default "$variable" 0)
+    if ! is_off "$value"; then
+        case $value in
+            *[!0-9]*) fail "$variable is \"$value\", not a whole number: the app reads it as no $window budget. Set a whole number below the sending service's $window quota, or 0 when it has none." ;;
+        esac
+    fi
+}
+
 # 16
 mailer=$(lower "$(value_or_default MAIL_MAILER log)")
 case $mailer in
@@ -319,23 +352,7 @@ case $mailer in
         if ! is_off "$(value_or_default MAIL_URL "")"; then
             fail "MAIL_URL is set: it overrides MAIL_HOST, MAIL_PORT and the credentials and cannot be checked. Remove it and set MAIL_HOST, MAIL_PORT, MAIL_USERNAME and MAIL_PASSWORD."
         else
-            mail_host=$(value_or_default MAIL_HOST 127.0.0.1)
-            case $(lower "$mail_host") in
-                ''|localhost|127.*|0.0.0.0|::1|'[::1]'|*.test|*.local|*.localhost|mailpit)
-                    fail "MAIL_HOST is \"$mail_host\", a local address: mail would go to a local catcher such as Mailpit, not to your sending service. Set the SMTP host of your sending service."
-                    ;;
-            esac
-            if is_off "$(value_or_default MAIL_USERNAME "")" || is_off "$(value_or_default MAIL_PASSWORD "")"; then
-                fail "MAIL_USERNAME or MAIL_PASSWORD is empty: the sending service refuses unauthenticated mail. Set both from your sending service."
-            fi
-            mail_port=$(value_or_default MAIL_PORT 2525)
-            case $(lower "$(value_or_default MAIL_REQUIRE_TLS false)") in
-                true|'(true)'|1|on|yes) mail_tls_required=1 ;;
-                *) mail_tls_required=0 ;;
-            esac
-            if [ "$mail_port" != "465" ] && [ "$(lower "$(value_or_default MAIL_SCHEME "")")" != "smtps" ] && [ "$mail_tls_required" = 0 ]; then
-                fail "MAIL_PORT is \"$mail_port\" without TLS: mail and the SMTP password would cross the network unencrypted. Use port 465, or port 587 with MAIL_REQUIRE_TLS=true."
-            fi
+            check_smtp_settings MAIL
         fi
         ;;
     resend)
@@ -372,11 +389,56 @@ esac
 if [ "$mail_daily_budget_ok" = 0 ]; then
     fail "MAIL_DAILY_BUDGET is \"$mail_daily_budget\", not a positive whole number: task mail and invitations could use up the sending service's quota and stop password resets. Set it below the service's daily quota, e.g. MAIL_DAILY_BUDGET=80 for 100 mails a day."
 fi
-mail_hourly_budget=$(value_or_default MAIL_HOURLY_BUDGET 0)
-if ! is_off "$mail_hourly_budget"; then
-    case $mail_hourly_budget in
-        *[!0-9]*) fail "MAIL_HOURLY_BUDGET is \"$mail_hourly_budget\", not a whole number: the app reads it as no hourly budget. Set a whole number below the sending service's hourly quota, or 0 when it has none." ;;
+check_optional_budget MAIL_HOURLY_BUDGET hourly
+check_optional_budget MAIL_MONTHLY_BUDGET monthly
+
+# 17b: the second sender (quote emails and emails to contacts), optional
+secondary_mailer=$(value_or_default MAIL_SECONDARY_MAILER "")
+if is_off "$secondary_mailer"; then
+    warn "MAIL_SECONDARY_MAILER is empty: quote emails and emails to contacts use the main sending service and its budget, the same as password resets. Set up a second sending service (see .env.example)."
+else
+    case $secondary_mailer in
+        "$(value_or_default MAIL_MAILER log)")
+            fail "MAIL_SECONDARY_MAILER is \"$secondary_mailer\", the same as MAIL_MAILER: the app then uses one sender and one budget. Use secondary with the MAIL_SECONDARY_ settings, or another API mailer (resend, postmark, ses)."
+            ;;
+        secondary)
+            check_smtp_settings MAIL_SECONDARY
+            if [ "$mailer" = "smtp" ] \
+                && [ "$(lower "$(value_or_default MAIL_SECONDARY_HOST 127.0.0.1)")" = "$(lower "$(value_or_default MAIL_HOST 127.0.0.1)")" ] \
+                && [ "$(value_or_default MAIL_SECONDARY_USERNAME "")" = "$(value_or_default MAIL_USERNAME "")" ]; then
+                fail "MAIL_SECONDARY_HOST and MAIL_SECONDARY_USERNAME are the same as the main sender: both budgets would draw on one account. Use a second sending service."
+            fi
+            ;;
+        resend)
+            if is_off "$(value_or_default RESEND_API_KEY "")"; then
+                fail "MAIL_SECONDARY_MAILER is resend but RESEND_API_KEY is empty: no mail can be sent. Set it from your sending service."
+            fi
+            ;;
+        postmark)
+            if is_off "$(value_or_default POSTMARK_API_KEY "")"; then
+                fail "MAIL_SECONDARY_MAILER is postmark but POSTMARK_API_KEY is empty: no mail can be sent. Set it from your sending service."
+            fi
+            ;;
+        ses|ses-v2)
+            if is_off "$(value_or_default AWS_ACCESS_KEY_ID "")" || is_off "$(value_or_default AWS_SECRET_ACCESS_KEY "")"; then
+                fail "MAIL_SECONDARY_MAILER is $secondary_mailer but AWS_ACCESS_KEY_ID or AWS_SECRET_ACCESS_KEY is empty: no mail can be sent. Set it from your sending service."
+            fi
+            ;;
+        *)
+            fail "MAIL_SECONDARY_MAILER is \"$secondary_mailer\", which this check does not support: use secondary with the MAIL_SECONDARY_ settings, or an API mailer (resend, postmark, ses)."
+            ;;
     esac
+    secondary_daily_budget=$(value_or_default MAIL_SECONDARY_DAILY_BUDGET "")
+    case $secondary_daily_budget in
+        ''|*[!0-9]*) secondary_daily_budget_ok=0 ;;
+        *[1-9]*) secondary_daily_budget_ok=1 ;;
+        *) secondary_daily_budget_ok=0 ;;
+    esac
+    if [ "$secondary_daily_budget_ok" = 0 ]; then
+        fail "MAIL_SECONDARY_DAILY_BUDGET is \"$secondary_daily_budget\", not a positive whole number: quote emails and emails to contacts could pass the second sending service's quota and be lost. Set it below that service's daily quota, e.g. MAIL_SECONDARY_DAILY_BUDGET=90 for 100 mails a day."
+    fi
+    check_optional_budget MAIL_SECONDARY_HOURLY_BUDGET hourly
+    check_optional_budget MAIL_SECONDARY_MONTHLY_BUDGET monthly
 fi
 
 # 18
