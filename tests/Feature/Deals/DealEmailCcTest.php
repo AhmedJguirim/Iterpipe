@@ -61,8 +61,8 @@ beforeEach(function () {
     $this->travelTo('2026-12-04 10:00:00');
     config(['mail.from.address' => 'no-reply@iterpipe.test']);
 
-    $this->acme = Organization::factory()->timezone('UTC')->create(['name' => 'Acme Studio']);
-    $this->globex = Organization::factory()->timezone('UTC')->create(['name' => 'Globex']);
+    $this->acme = Organization::factory()->timezone('UTC')->paid()->create(['name' => 'Acme Studio']);
+    $this->globex = Organization::factory()->timezone('UTC')->paid()->create(['name' => 'Globex']);
 
     $this->mia = User::factory()->onboardingCompleted()->create(['name' => 'Mia Member', 'email' => 'mia@example.com']);
     $this->acme->members()->attach($this->mia, ['role' => OrganizationRole::Member->value]);

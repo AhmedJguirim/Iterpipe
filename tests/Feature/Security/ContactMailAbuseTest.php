@@ -33,8 +33,8 @@ beforeEach(function () {
     Cache::flush();
     config(['mail.from.address' => 'no-reply@iterpipe.test']);
 
-    $this->acme = Organization::factory()->timezone('UTC')->create(['name' => 'Acme Studio']);
-    $this->globex = Organization::factory()->timezone('UTC')->create(['name' => 'Globex']);
+    $this->acme = Organization::factory()->timezone('UTC')->paid()->create(['name' => 'Acme Studio']);
+    $this->globex = Organization::factory()->timezone('UTC')->paid()->create(['name' => 'Globex']);
 
     $this->member = function (OrganizationRole $role, string $name, ?Organization $organization = null): User {
         $user = User::factory()->onboardingCompleted()->create(['name' => $name, 'email' => strtolower($name).'@example.com']);

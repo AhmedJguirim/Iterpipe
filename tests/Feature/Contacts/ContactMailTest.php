@@ -2,6 +2,7 @@
 
 use App\Enums\ActivityType;
 use App\Enums\MailPriority;
+use App\Enums\OrganizationPlan;
 use App\Enums\OrganizationRole;
 use App\Enums\OutboundEmailKind;
 use App\Enums\OutboundEmailStatus;
@@ -57,11 +58,11 @@ beforeEach(function () {
     $this->olga = User::factory()->onboardingCompleted()->create(['email' => 'olga@example.com', 'name' => 'Olga Owner']);
     $this->mia = User::factory()->onboardingCompleted()->create(['email' => 'mia@example.com', 'name' => 'Mia Member']);
 
-    $this->acme = Organization::factory()->timezone('UTC')->create(['name' => 'Acme Studio', 'created_by' => $this->olga->id]);
+    $this->acme = Organization::factory()->timezone('UTC')->paid()->create(['name' => 'Acme Studio', 'created_by' => $this->olga->id]);
     $this->acme->members()->attach($this->olga->id, ['role' => OrganizationRole::Owner->value]);
     $this->acme->members()->attach($this->mia->id, ['role' => OrganizationRole::Member->value]);
 
-    $this->globex = Organization::factory()->timezone('UTC')->create(['name' => 'Globex', 'created_by' => $this->olga->id]);
+    $this->globex = Organization::factory()->timezone('UTC')->paid()->create(['name' => 'Globex', 'created_by' => $this->olga->id]);
     $this->globex->members()->attach($this->olga->id, ['role' => OrganizationRole::Owner->value]);
 
     $this->zoe = Contact::factory()->create(['organization_id' => $this->acme->id, 'name' => 'Zoé Martin', 'email' => 'Zoe@Client.test ']);
@@ -275,6 +276,18 @@ it('never sends a row that already left queued, nor the same row twice', functio
         ->and($row->fresh()->toArray())->toBe($before)
         ->and(Activity::withoutGlobalScopes()->count())->toBe(0);
 })->with([OutboundEmailStatus::Sent, OutboundEmailStatus::Cancelled, OutboundEmailStatus::Failed]);
+
+it('still delivers a mail queued while the organization was paid after it is switched to free', function () {
+    $row = contactMailQueuedRow($this);
+
+    Organization::query()->find($this->acme->id)->forceFill(['plan' => OrganizationPlan::Free])->save();
+
+    Mail::queue(new ContactMail($row->id, $this->acme->id, 'Hi', 'Body'));
+
+    expect(contactMailSent())->toHaveCount(1)
+        ->and($row->fresh()->status)->toBe(OutboundEmailStatus::Sent)
+        ->and(Activity::withoutGlobalScopes()->where('type', ActivityType::Email)->count())->toBe(1);
+});
 
 it('a retry after a successful send sends nothing more and logs one activity', function () {
     $row = app(ContactEmails::class)->queue($this->zoe, $this->mia, 'Hi', 'Body');

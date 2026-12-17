@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Enums\Currency;
+use App\Enums\OrganizationPlan;
 use App\Models\Organization;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -36,6 +37,13 @@ class OrganizationFactory extends Factory
     {
         return $this->state(fn (array $attributes) => [
             'timezone' => $timezone,
+        ]);
+    }
+
+    public function paid(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'plan' => OrganizationPlan::Paid,
         ]);
     }
 

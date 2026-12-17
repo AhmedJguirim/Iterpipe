@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\Currency;
 use App\Enums\InviteStatus;
 use App\Enums\InvoiceStatus;
+use App\Enums\OrganizationPlan;
 use App\Enums\OrganizationRole;
 use App\Observers\OrganizationObserver;
 use Carbon\CarbonImmutable;
@@ -37,6 +38,7 @@ class Organization extends Model
      */
     protected $attributes = [
         'default_tax_rate' => '0.00',
+        'plan' => 'free',
     ];
 
     protected $fillable = [
@@ -66,7 +68,17 @@ class Organization extends Model
             'personal_team' => 'boolean',
             'currency' => Currency::class,
             'default_tax_rate' => 'decimal:2',
+            'plan' => OrganizationPlan::class,
         ];
+    }
+
+    /**
+     * Whether the organization is on the paid plan (FEAT-241). The plan is not fillable: only the operator changes it
+     * (`organizations:set-plan`), so no form or request can write it.
+     */
+    public function isPaid(): bool
+    {
+        return $this->plan === OrganizationPlan::Paid;
     }
 
     /**

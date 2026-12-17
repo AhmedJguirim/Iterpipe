@@ -20,7 +20,7 @@
                 <dt class="text-xs font-medium uppercase tracking-wide text-gray-400 dark:text-gray-500">Email</dt>
                 <dd class="mt-1 text-sm text-gray-700 dark:text-gray-300">
                     @if($record->email)
-                        <a href="mailto:{{ $record->email }}" class="hover:underline">{{ $record->email }}</a>
+                        <a href="{{ \App\Support\Mail\MailtoLink::to($record->email) }}" class="hover:underline">{{ $record->email }}</a>
                     @else
                         <span class="text-gray-400 dark:text-gray-600">—</span>
                     @endif

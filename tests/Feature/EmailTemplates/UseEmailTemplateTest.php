@@ -40,7 +40,7 @@ beforeEach(function () {
     $this->travelTo('2026-12-05 10:00:00');
     config(['mail.from.address' => 'no-reply@iterpipe.test']);
 
-    $this->acme = Organization::factory()->timezone('UTC')->create(['name' => 'Acme Studio']);
+    $this->acme = Organization::factory()->timezone('UTC')->paid()->create(['name' => 'Acme Studio']);
     $this->mia = User::factory()->onboardingCompleted()->create(['name' => 'Mia Member', 'email' => 'mia@example.com']);
     $this->acme->members()->attach($this->mia, ['role' => OrganizationRole::Member->value]);
 
@@ -168,7 +168,7 @@ it('replaces what was typed, and "No template" changes nothing', function () {
 });
 
 it('lists only this organization\'s templates by name, and hides the field when there are none', function () {
-    $globex = Organization::factory()->create(['name' => 'Globex']);
+    $globex = Organization::factory()->paid()->create(['name' => 'Globex']);
     EmailTemplate::factory()->create(['organization_id' => $globex->id, 'name' => 'Globex intro']);
     $zeta = EmailTemplate::factory()->create(['organization_id' => $this->acme->id, 'name' => 'Zeta']);
 

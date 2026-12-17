@@ -18,6 +18,7 @@ use App\Support\Mail\ContactMailBodyRule;
 use App\Support\Mail\ContactMailLimits;
 use App\Support\Mail\EmailSignature;
 use App\Support\Mail\EmailSuppression;
+use App\Support\Mail\MailtoLink;
 use App\Support\Mail\MergeFields;
 use App\Support\NotificationText;
 use App\Support\Security\SecurityLog;
@@ -27,7 +28,9 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Support\Icons\Heroicon;
@@ -43,13 +46,19 @@ use Throwable;
  * the deal's company). The recipients are never taken from the form data. Up to `ContactMailAttachments::MAX_FILES`
  * files can be attached (FEAT-193): the field keeps them as temporary uploads, and `send()` checks them again on the
  * server before anything is written or counted. Attachments are scanned by ClamAV after the mail limits are claimed
- * (FEAT-199).
+ * (FEAT-199). Sending is part of the paid plan (FEAT-241): on a free organization the modal shows the contact's address and
+ * a link to the user's own mail app instead of the form, and every entry point refuses on the server (the plan is read
+ * fresh from the database, before anything is written, counted, scanned or stored).
  */
 final class SendContactEmailAction
 {
     private const int MAX_COMPANY_RECIPIENTS = 200;
 
     public const int MAX_CC = 5;
+
+    private const string FREE_DESCRIPTION = 'Your organization is on the free plan. Sending email from here is part of the paid plan, so write this one in your own mail app. Use Log Activity afterwards to keep it in the history.';
+
+    private const string FREE_REFUSAL = 'Your organization is on the free plan, so this email was not sent. Click Send email again to write it in your own mail app.';
 
     /**
      * The action of View contact: hidden for a merged or deleted contact, disabled while the address cannot be mailed.
@@ -69,15 +78,21 @@ final class SendContactEmailAction
                 default => null,
             })
             ->modalHeading(fn (Contact $record): string => 'Email '.$record->name)
-            ->modalDescription(fn (Contact $record): string => 'To '.$record->email.'. Replies go to your email address. The email is logged on each contact.')
+            ->modalDescription(fn (Contact $record): string => self::isPaid($record)
+                ? 'To '.$record->email.'. Replies go to your email address. The email is logged on each contact.'
+                : self::FREE_DESCRIPTION)
             ->modalSubmitActionLabel('Send')
-            ->schema([
-                self::ccField(fn (Contact $record): array => self::contactCcOptions($record), 'A contact in Cc no longer shares a company with this contact. Remove it.')
-                    ->helperText('Only contacts that share a company with this contact can be copied.'),
-                self::templateField(fn (Contact $record, Get $get): array => self::contactMergeValues($record)),
-                ...self::fields(),
-            ])
-            ->fillForm(fn (Contact $record): array => self::defaults($record) + ['cc_contact_ids' => []])
+            ->modalSubmitAction(fn (Contact $record): ?bool => self::isPaid($record) ? null : false)
+            ->modalCancelActionLabel(fn (Contact $record): string => self::isPaid($record) ? 'Cancel' : 'Close')
+            ->schema(fn (Contact $record): array => self::isPaid($record)
+                ? [
+                    self::ccField(fn (Contact $record): array => self::contactCcOptions($record), 'A contact in Cc no longer shares a company with this contact. Remove it.')
+                        ->helperText('Only contacts that share a company with this contact can be copied.'),
+                    self::templateField(fn (Contact $record, Get $get): array => self::contactMergeValues($record)),
+                    ...self::fields(),
+                ]
+                : self::freeFields(fn (Model $record, Get $get): ?Contact => $record instanceof Contact ? $record : null))
+            ->fillForm(fn (Contact $record): array => self::isPaid($record) ? self::defaults($record) + ['cc_contact_ids' => []] : [])
             ->action(fn (array $data, Contact $record) => self::sendForContact($record->refresh(), $data));
     }
 
@@ -95,18 +110,24 @@ final class SendContactEmailAction
             ->disabled(fn (Deal $record): bool => self::dealRecipientProblem($record) !== null)
             ->tooltip(fn (Deal $record): ?string => self::dealRecipientProblem($record))
             ->modalHeading(fn (Deal $record): string => 'Email '.$record->contact?->name)
-            ->modalDescription(fn (Deal $record): string => 'To '.$record->contact?->email.'. Replies go to your email address. The email is logged on each contact and on this deal.')
+            ->modalDescription(fn (Deal $record): string => self::isPaid($record)
+                ? 'To '.$record->contact?->email.'. Replies go to your email address. The email is logged on each contact and on this deal.'
+                : self::FREE_DESCRIPTION)
             ->modalSubmitActionLabel('Send')
-            ->schema([
-                self::ccField(fn (Deal $record): array => self::dealCcOptions($record), "A contact in Cc is no longer linked to this deal's company. Remove it.")
-                    ->helperText(fn (Deal $record): string => $record->company()->exists() ? "Only contacts of this deal's company can be copied." : 'Link a company to this deal to copy its contacts.'),
-                self::templateField(fn (Deal $record, Get $get): array => self::dealMergeValues($record)),
-                ...self::fields(),
-                RecordKeyField::hidden('contact_id'),
-            ])
-            ->fillForm(fn (Deal $record): array => $record->contact === null
+            ->modalSubmitAction(fn (Deal $record): ?bool => self::isPaid($record) ? null : false)
+            ->modalCancelActionLabel(fn (Deal $record): string => self::isPaid($record) ? 'Cancel' : 'Close')
+            ->schema(fn (Deal $record): array => self::isPaid($record)
+                ? [
+                    self::ccField(fn (Deal $record): array => self::dealCcOptions($record), "A contact in Cc is no longer linked to this deal's company. Remove it.")
+                        ->helperText(fn (Deal $record): string => $record->company()->exists() ? "Only contacts of this deal's company can be copied." : 'Link a company to this deal to copy its contacts.'),
+                    self::templateField(fn (Deal $record, Get $get): array => self::dealMergeValues($record)),
+                    ...self::fields(),
+                    RecordKeyField::hidden('contact_id'),
+                ]
+                : self::freeFields(fn (Model $record, Get $get): ?Contact => $record instanceof Deal ? $record->contact()->first() : null))
+            ->fillForm(fn (Deal $record): array => ! self::isPaid($record) ? [] : ($record->contact === null
                 ? ['contact_id' => $record->contact_id, 'cc_contact_ids' => []]
-                : self::defaults($record->contact) + ['contact_id' => $record->contact_id, 'cc_contact_ids' => []])
+                : self::defaults($record->contact) + ['contact_id' => $record->contact_id, 'cc_contact_ids' => []]))
             ->action(fn (array $data, Deal $record) => self::sendForDeal($record->refresh(), $data));
     }
 
@@ -125,47 +146,38 @@ final class SendContactEmailAction
             ->disabled(fn (Company $record): bool => self::companyRecipientOptions($record) === [])
             ->tooltip(fn (Company $record): ?string => self::companyRecipientOptions($record) === [] ? 'Link a contact with an email address to this company first.' : null)
             ->modalHeading(fn (Company $record): string => 'Email a contact of '.$record->name)
-            ->modalDescription('Replies go to your email address. The email is logged on each contact and on this company.')
+            ->modalDescription(fn (Company $record): string => self::isPaid($record)
+                ? 'Replies go to your email address. The email is logged on each contact and on this company.'
+                : self::FREE_DESCRIPTION)
             ->modalSubmitActionLabel('Send')
-            ->schema([
-                RecordKeyField::select('contact_id')
-                    ->label('To')
-                    ->options(fn (Company $record): array => self::companyRecipientOptions($record))
-                    ->searchable()
-                    ->required()
-                    ->placeholder('Pick a contact')
-                    ->live()
-                    ->afterStateUpdated(function (Get $get, Set $set): void {
-                        if ($get('email_template_id') === null) {
-                            return;
-                        }
-
-                        $set('email_template_id', null);
-
-                        Notification::make()
-                            ->warning()
-                            ->title('Check the message')
-                            ->body('The template was filled in for the previous contact. Pick the template again to fill it in for this one.')
-                            ->send();
-                    })
-                    ->validationMessages([
-                        'required' => 'Pick a contact to email.',
-                        'in' => 'This contact can no longer be emailed from this company. Pick another one.',
-                    ]),
-                self::ccField(fn (Company $record): array => self::companyRecipientOptions($record), 'A contact in Cc can no longer be emailed from this company. Remove it.')
-                    ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
-                        if (is_array($value) && is_numeric($get('contact_id')) && in_array((int) $get('contact_id'), array_map('intval', $value), true)) {
-                            $fail('The contact in To cannot also be in Cc.');
-                        }
-                    }),
-                self::templateField(fn (Company $record, Get $get): array => self::companyMergeValues($record, $get), needsContact: true),
-                ...self::fields(),
-            ])
+            ->modalSubmitAction(fn (Company $record): ?bool => self::isPaid($record) ? null : false)
+            ->modalCancelActionLabel(fn (Company $record): string => self::isPaid($record) ? 'Cancel' : 'Close')
+            ->schema(fn (Company $record): array => self::isPaid($record)
+                ? [
+                    self::companyToField(),
+                    self::ccField(fn (Company $record): array => self::companyRecipientOptions($record), 'A contact in Cc can no longer be emailed from this company. Remove it.')
+                        ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                            if (is_array($value) && is_numeric($get('contact_id')) && in_array((int) $get('contact_id'), array_map('intval', $value), true)) {
+                                $fail('The contact in To cannot also be in Cc.');
+                            }
+                        }),
+                    self::templateField(fn (Company $record, Get $get): array => self::companyMergeValues($record, $get), needsContact: true),
+                    ...self::fields(),
+                ]
+                : [
+                    self::companyToField(),
+                    ...self::freeFields(fn (Model $record, Get $get): ?Contact => self::pickedCompanyContact($record, $get)),
+                ])
             ->fillForm(function (Company $record): array {
                 $options = self::companyRecipientOptions($record);
+                $picked = count($options) === 1 ? array_key_first($options) : null;
+
+                if (! self::isPaid($record)) {
+                    return ['contact_id' => $picked];
+                }
 
                 return [
-                    'contact_id' => count($options) === 1 ? array_key_first($options) : null,
+                    'contact_id' => $picked,
                     'cc_contact_ids' => [],
                     'subject' => '',
                     'message' => '<p>Hello,</p><p></p>'.self::closing(),
@@ -193,6 +205,10 @@ final class SendContactEmailAction
             + ($deal === null ? [] : ['deal_id' => $deal->getKey()])
             + ($company === null ? [] : ['company_id' => $company->getKey()])
             + ($ccContacts === [] ? [] : ['cc_count' => count($ccContacts)]);
+
+        if (self::refusedForFreePlan($contact->organization_id, $context)) {
+            return;
+        }
 
         if ($contact->isMerged()) {
             self::refuse('Email not sent', 'This contact was merged. Email the contact it was merged into.');
@@ -330,6 +346,10 @@ final class SendContactEmailAction
      */
     public static function sendForDeal(Deal $deal, array $data): void
     {
+        if (self::refusedForFreePlan($deal->organization_id, ['deal_id' => $deal->getKey()])) {
+            return;
+        }
+
         $contact = $deal->contact()->first();
 
         if ($deal->contact_id === null) {
@@ -393,6 +413,10 @@ final class SendContactEmailAction
      */
     public static function sendForContact(Contact $contact, array $data): void
     {
+        if (self::refusedForFreePlan($contact->organization_id, ['contact_id' => $contact->getKey()])) {
+            return;
+        }
+
         $ccIds = self::pickedCcIds($data, $contact->getKey());
 
         if ($ccIds === null) {
@@ -485,6 +509,10 @@ final class SendContactEmailAction
      */
     public static function sendForCompany(Company $company, array $data): void
     {
+        if (self::refusedForFreePlan($company->organization_id, ['company_id' => $company->getKey()])) {
+            return;
+        }
+
         if ($company->trashed() || $company->isMerged()) {
             self::refuse('Email not sent', 'This company is deleted or merged. Email from a live company.');
 
@@ -536,6 +564,125 @@ final class SendContactEmailAction
             $count === 1 => ' and 1 contact in Cc',
             default => " and {$count} contacts in Cc",
         };
+    }
+
+    /**
+     * Whether the record's organization is on the paid plan, read from the record at this request (FEAT-241). It only
+     * picks which modal to show; the server rules in `refusedForFreePlan()` and `ContactEmails::queue()` decide a send.
+     */
+    private static function isPaid(Model $record): bool
+    {
+        return $record->organization?->isPaid() === true;
+    }
+
+    /**
+     * Server rule of FEAT-241: the plan is read fresh from the database, before anything else is checked, written,
+     * counted, scanned or stored. A free organization gets one `contact_mail.refused` line (reason `plan`) and the
+     * notification; the caller stops.
+     *
+     * @param  array<string, scalar|null>  $context
+     */
+    private static function refusedForFreePlan(int $organizationId, array $context): bool
+    {
+        if (Organization::query()->find($organizationId)?->isPaid() === true) {
+            return false;
+        }
+
+        SecurityLog::refusal('contact_mail.refused', $context + ['reason' => 'plan']);
+        self::refuse('Email not sent', self::FREE_REFUSAL);
+
+        return true;
+    }
+
+    /**
+     * The "To" select of the company modal, on both plans.
+     */
+    private static function companyToField(): Select
+    {
+        return RecordKeyField::select('contact_id')
+            ->label('To')
+            ->options(fn (Company $record): array => self::companyRecipientOptions($record))
+            ->searchable()
+            ->required()
+            ->placeholder('Pick a contact')
+            ->live()
+            ->afterStateUpdated(function (Get $get, Set $set): void {
+                if ($get('email_template_id') === null) {
+                    return;
+                }
+
+                $set('email_template_id', null);
+
+                Notification::make()
+                    ->warning()
+                    ->title('Check the message')
+                    ->body('The template was filled in for the previous contact. Pick the template again to fill it in for this one.')
+                    ->send();
+            })
+            ->validationMessages([
+                'required' => 'Pick a contact to email.',
+                'in' => 'This contact can no longer be emailed from this company. Pick another one.',
+            ]);
+    }
+
+    /**
+     * The contact picked in the company modal, only when its id is one of the company's mailable contacts (a forged or
+     * other-organization id gives null), read through the company's own contacts.
+     */
+    private static function pickedCompanyContact(Model $record, Get $get): ?Contact
+    {
+        $id = RecordKeyStateCast::toKey($get('contact_id'));
+
+        if (! $record instanceof Company || $id === null || ! array_key_exists($id, self::companyRecipientOptions($record))) {
+            return null;
+        }
+
+        return $record->contacts()->whereKey($id)->first();
+    }
+
+    /**
+     * What the free plan's modal shows instead of the form (FEAT-241): the contact's address (copyable) and a link that
+     * opens the user's own mail app, or the "Do not email" sentence. `$contactFor` gives the contact to write to, or
+     * null. No address and no link while there is no mailable contact or the contact is marked "Do not email".
+     *
+     * @param  Closure(Model, Get): ?Contact  $contactFor
+     * @return list<TextEntry|Actions>
+     */
+    private static function freeFields(Closure $contactFor): array
+    {
+        $mailable = function (Model $record, Get $get) use ($contactFor): ?Contact {
+            $contact = $contactFor($record, $get);
+
+            if ($contact === null || $contact->isMerged() || $contact->trashed() || ! ContactEmails::isSendableAddress($contact->email)) {
+                return null;
+            }
+
+            return $contact;
+        };
+        $suppressing = function (Model $record, Get $get) use ($mailable): ?Contact {
+            $contact = $mailable($record, $get);
+
+            return $contact === null ? null : EmailSuppression::suppressingContact($contact->organization_id, $contact->email);
+        };
+
+        return [
+            TextEntry::make('mail_app_to')
+                ->label('To')
+                ->state(fn (Model $record, Get $get): ?string => ($contact = $mailable($record, $get)) === null ? null : mb_strtolower(trim($contact->email)))
+                ->copyable()
+                ->visible(fn (Model $record, Get $get): bool => $mailable($record, $get) !== null && $suppressing($record, $get) === null),
+            Actions::make([
+                Action::make('openMailApp')
+                    ->label('Open my mail app')
+                    ->icon(Heroicon::OutlinedEnvelope)
+                    ->url(fn (Model $record, Get $get): ?string => ($contact = $mailable($record, $get)) === null ? null : MailtoLink::to($contact->email)),
+            ])
+                ->visible(fn (Model $record, Get $get): bool => $mailable($record, $get) !== null && $suppressing($record, $get) === null),
+            TextEntry::make('mail_app_blocked')
+                ->hiddenLabel()
+                ->state(fn (Model $record, Get $get): ?string => ($contact = $suppressing($record, $get)) === null ? null : EmailSuppression::refusalMessage($contact))
+                ->visible(fn (Model $record, Get $get): bool => $suppressing($record, $get) !== null),
+        ];
     }
 
     /**

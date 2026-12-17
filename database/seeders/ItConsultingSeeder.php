@@ -13,6 +13,7 @@ use App\Enums\DealStatus;
 use App\Enums\InvoicePaymentKind;
 use App\Enums\InvoiceStatus;
 use App\Enums\LeadSource;
+use App\Enums\OrganizationPlan;
 use App\Enums\OrganizationRole;
 use App\Enums\PaymentMethod;
 use App\Enums\SegmentConditionType;
@@ -87,6 +88,7 @@ class ItConsultingSeeder extends Seeder
         }
 
         $org = $user->personalOrganization() ?? $user->createPersonalOrganization();
+        $org->forceFill(['plan' => OrganizationPlan::Paid])->save();
 
         $roleUsers = $this->seedRoleUsers($org);
 

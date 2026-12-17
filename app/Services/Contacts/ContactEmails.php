@@ -8,6 +8,7 @@ use App\Mail\ContactMail;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Deal;
+use App\Models\Organization;
 use App\Models\OutboundEmail;
 use App\Models\OutboundEmailCc;
 use App\Models\User;
@@ -45,7 +46,7 @@ final class ContactEmails
      * @param  list<TemporaryUploadedFile>  $attachments  the uploads to attach, checked here with `ContactMailAttachments::problem()`
      *
      * @throws InvalidArgumentException when the contact's address is not one bare address, the subject or message is not valid, or the deal is not in the contact's organization or not the contact's deal, or the company is not in the contact's organization or not linked to the contact, or a Cc contact is not valid (more than `MAX_CC`, another organization, the To contact, merged, deleted, an address the app cannot mail, a repeated address, or not reachable: not linked to the company, to the deal's company, or sharing no live company with the contact), or an attachment is not valid (see `ContactMailAttachments::problem()`, also a file already deleted)
-     * @throws AuthorizationException when the sender is not a member of the contact's organization
+     * @throws AuthorizationException when the sender is not a member of the contact's organization, or the organization is not on the paid plan (FEAT-241, read fresh from the database)
      */
     public function queue(Contact $contact, User $sender, string $subject, string $message, ?Deal $deal = null, ?Company $company = null, array $ccContacts = [], array $attachments = []): OutboundEmail
     {
@@ -66,6 +67,7 @@ final class ContactEmails
         $ccAddresses = $this->validateCc($contact, $recipient, $deal, $company, $ccContacts);
 
         throw_unless($contact->organization?->hasMember($sender) === true, AuthorizationException::class);
+        throw_unless(Organization::query()->find($contact->organization_id)?->isPaid() === true, AuthorizationException::class);
 
         if (ContactMailAttachments::problem($attachments) !== null) {
             throw new InvalidArgumentException('Invalid attachments.');

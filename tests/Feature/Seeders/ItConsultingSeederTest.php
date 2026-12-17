@@ -8,6 +8,7 @@ use App\Enums\Currency;
 use App\Enums\DealStatus;
 use App\Enums\InvoicePaymentKind;
 use App\Enums\InvoiceStatus;
+use App\Enums\OrganizationPlan;
 use App\Enums\OrganizationRole;
 use App\Enums\PaymentMethod;
 use App\Enums\ReportPeriodPreset;
@@ -93,6 +94,14 @@ test('it consulting seeder seeds core crm modules data', function () {
         ->and(Deal::query()->where('status', DealStatus::Lost)->count())->toBe(6)
         ->and(Task::query()->where('status', TaskStatus::Done)->count())->toBe(13)
         ->and(Task::query()->where('type', TaskType::Invoice)->count())->toBe(2);
+});
+
+test('it consulting seeder puts Test User\'s Workspace on the paid plan and Globex Demo on the free one', function () {
+    $this->seed(ItConsultingSeeder::class);
+    $this->seed(ItConsultingSeeder::class);
+
+    expect(Organization::query()->where('name', "Test User's Workspace")->sole()->plan)->toBe(OrganizationPlan::Paid)
+        ->and(Organization::query()->where('slug', 'globex-demo')->sole()->plan)->toBe(OrganizationPlan::Free);
 });
 
 test('it consulting seeder is idempotent for deals and tasks', function () {

@@ -28,8 +28,8 @@ use Tests\Feature\Security\SecurityPayloads;
  */
 
 beforeEach(function () {
-    $this->acme = Organization::factory()->create(['name' => 'Acme Studio']);
-    $this->globex = Organization::factory()->create(['name' => 'Globex']);
+    $this->acme = Organization::factory()->paid()->create(['name' => 'Acme Studio']);
+    $this->globex = Organization::factory()->paid()->create(['name' => 'Globex']);
     $this->olivia = User::factory()->onboardingCompleted()->create(['name' => 'Olivia Owner']);
     $this->acme->members()->attach($this->olivia, ['role' => OrganizationRole::Owner->value]);
 

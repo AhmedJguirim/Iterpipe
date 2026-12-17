@@ -2,6 +2,7 @@
 
 use App\Enums\Currency;
 use App\Enums\InvoiceStatus;
+use App\Enums\OrganizationPlan;
 use App\Enums\OrganizationRole;
 use App\Models\Contact;
 use App\Models\Deal;
@@ -48,6 +49,12 @@ test('it creates a verified login owning a workspace filled with the demo data',
         ->and(demoCount($organization, Deal::class))->toBe(19)
         ->and($roles->sort()->values()->all())->toBe([OrganizationRole::Admin->value, OrganizationRole::Member->value, OrganizationRole::Owner->value])
         ->and($roles->keys()->reject(fn (string $email): bool => $email === 'jane@acme.test')->every(fn (string $email): bool => str_ends_with($email, '@demo.invalid')))->toBeTrue();
+});
+
+test('the workspace of a demo account is on the free plan', function () {
+    createDemoAccount($this, 'jane@acme.test');
+
+    expect(User::query()->where('email', 'jane@acme.test')->sole()->personalOrganization()->plan)->toBe(OrganizationPlan::Free);
 });
 
 test('it creates none of the dev seed accounts with known passwords', function () {

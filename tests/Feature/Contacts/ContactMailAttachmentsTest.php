@@ -97,8 +97,8 @@ beforeEach(function () {
     Storage::fake('tmp-for-tests');
     config(['mail.from.address' => 'no-reply@iterpipe.test']);
 
-    $this->acme = Organization::factory()->timezone('UTC')->create(['name' => 'Acme Studio']);
-    $this->globex = Organization::factory()->timezone('UTC')->create(['name' => 'Globex']);
+    $this->acme = Organization::factory()->timezone('UTC')->paid()->create(['name' => 'Acme Studio']);
+    $this->globex = Organization::factory()->timezone('UTC')->paid()->create(['name' => 'Globex']);
 
     $this->mia = User::factory()->onboardingCompleted()->create(['name' => 'Mia Member', 'email' => 'mia@example.com']);
     $this->vic = User::factory()->onboardingCompleted()->create(['name' => 'Vic Viewer', 'email' => 'vic@example.com']);

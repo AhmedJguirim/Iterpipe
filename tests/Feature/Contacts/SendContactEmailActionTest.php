@@ -40,7 +40,7 @@ beforeEach(function () {
     $this->travelTo('2026-12-04 10:00:00');
     config(['mail.from.address' => 'no-reply@iterpipe.test']);
 
-    $this->acme = Organization::factory()->timezone('UTC')->create(['name' => 'Acme Studio']);
+    $this->acme = Organization::factory()->timezone('UTC')->paid()->create(['name' => 'Acme Studio']);
 
     $this->member = function (OrganizationRole $role, string $name): User {
         $user = User::factory()->onboardingCompleted()->create(['name' => $name, 'email' => strtolower(explode(' ', $name)[0]).'@example.com']);
