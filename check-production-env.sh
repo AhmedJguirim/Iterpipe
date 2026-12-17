@@ -441,6 +441,18 @@ else
     check_optional_budget MAIL_SECONDARY_MONTHLY_BUDGET monthly
 fi
 
+# 17c: the "About us" footer of the main sender's mail (FEAT-244), optional
+missing_footer_values=""
+for footer_name in MAIL_FOOTER_NAME MAIL_FOOTER_ADDRESS MAIL_FOOTER_PHONE MAIL_FOOTER_EMAIL MAIL_FOOTER_ABUSE_NAME MAIL_FOOTER_ABUSE_CONTACT; do
+    footer_value=$(value_or_default "$footer_name" "")
+    if is_off "$(trim "$footer_value")"; then
+        missing_footer_values="${missing_footer_values:+$missing_footer_values, }$footer_name"
+    fi
+done
+if [ -n "$missing_footer_values" ]; then
+    warn "These values of the mail footer are empty: $missing_footer_values. Mail leaves without them, and some sending services require all six (see .env.example)."
+fi
+
 # 18
 if is_set ANTIVIRUS_ENABLED; then
     antivirus_enabled=$(value_or_default ANTIVIRUS_ENABLED "")

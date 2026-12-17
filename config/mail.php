@@ -173,4 +173,26 @@ return [
         ],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | "About Us" Footer (FEAT-244)
+    |--------------------------------------------------------------------------
+    |
+    | Who runs the mail service and where to report abuse, added at the end of
+    | every mail carried by the main sender (the second sender's mail never has
+    | it), in HTML and in plain text. A value that is not set prints no line,
+    | and with none set the mail is unchanged. Every recipient reads these
+    | values, so they are public.
+    |
+    */
+
+    'footer' => [
+        'name' => env('MAIL_FOOTER_NAME') ?: null,
+        'address' => env('MAIL_FOOTER_ADDRESS') ?: null,
+        'phone' => env('MAIL_FOOTER_PHONE') ?: null,
+        'email' => env('MAIL_FOOTER_EMAIL') ?: null,
+        'abuse_name' => env('MAIL_FOOTER_ABUSE_NAME') ?: null,
+        'abuse_contact' => env('MAIL_FOOTER_ABUSE_CONTACT') ?: null,
+    ],
+
 ];

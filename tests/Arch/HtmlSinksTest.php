@@ -21,6 +21,9 @@ function htmlSinkAllowList(): array
         'app/Notifications/Concerns/RespectsTaskReminderMailSetting.php' => [
             'html-string' => 'footer line of fixed text and app-built signed and route URLs only, no user text; TaskMailUnsubscribeTest',
         ],
+        'app/Support/Mail/MailFooter.php' => [
+            'html-method' => 'sets the mail HTML part (Symfony Email::html()) with the footer; every configured value goes through e(), no user text; MailFooterTest',
+        ],
         'app/Services/Segments/SegmentConditionDescriber.php' => [
             'html-string' => 'every piece escaped with e() / highlight(); XssRenderingTest',
         ],

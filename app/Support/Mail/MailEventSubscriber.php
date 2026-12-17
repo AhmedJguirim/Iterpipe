@@ -2,6 +2,7 @@
 
 namespace App\Support\Mail;
 
+use App\Enums\MailSender;
 use Illuminate\Events\Dispatcher;
 use Illuminate\Mail\Events\MessageSending;
 use Illuminate\Mail\Events\MessageSent;
@@ -16,7 +17,8 @@ use Throwable;
  * the send budget refused (`mail.skipped`, FEAT-184): the mailable or notification class, the mailer that carried the
  * mail (for a failure, the mailer its class goes through, FEAT-243), the Message-ID (sent), the exception class (failed) or the priority and budget window (skipped). It never
  * holds an address, a subject, a body, a token or the exception message (SMTP errors quote the address), and a logging
- * failure is reported but never thrown, so a mail that left the server is never retried because of its log line.
+ * failure is reported but never thrown, so a mail that left the server is never retried because of its log line. It
+ * also adds the "About us" footer (`MailFooter`) to the mails the main sender carries, just before they go.
  */
 class MailEventSubscriber
 {
@@ -40,7 +42,8 @@ class MailEventSubscriber
      * (FEAT-243) and cancels the send (returning false) when its priority is over
      * budget; the mail is skipped, never retried, and leaves one `mail.skipped` line without address. It must return
      * null, never true, when the mail may go: the dispatcher stops at the first non-null answer. A cache failure lets
-     * the mail go.
+     * the mail go. Whenever the mail may go (both `null` answers) a mail carried by the main sender also gets the
+     * "About us" footer (FEAT-244); a refused mail is left alone.
      */
     public function handleMessageSending(MessageSending $event): ?bool
     {
@@ -53,11 +56,14 @@ class MailEventSubscriber
             $window = MailBudget::claim($priority, $recipients, MailSenders::senderOfMailer($mailer));
         } catch (Throwable $exception) {
             report($exception);
+            $this->addFooter($event);
 
             return null;
         }
 
         if ($window === null) {
+            $this->addFooter($event);
+
             return null;
         }
 
@@ -73,6 +79,21 @@ class MailEventSubscriber
         }
 
         return false;
+    }
+
+    /**
+     * Adds the footer when the mailer that really carries the message belongs to the main sender (the second sender's
+     * mail never has it). Any failure is reported and the mail leaves without the footer: it must never block a mail.
+     */
+    private function addFooter(MessageSending $event): void
+    {
+        try {
+            if (MailSenders::senderOfMailer($this->carryingMailer($event->data)) === MailSender::Main) {
+                MailFooter::addTo($event->message);
+            }
+        } catch (Throwable $exception) {
+            report($exception);
+        }
     }
 
     public function handleMessageSent(MessageSent $event): void

@@ -53,6 +53,12 @@ function envCheckSafeValues(): array
         'MAIL_SECONDARY_USERNAME' => 'second-user',
         'MAIL_SECONDARY_PASSWORD' => 'second-smtp-secret-2026',
         'MAIL_SECONDARY_DAILY_BUDGET' => '90',
+        'MAIL_FOOTER_NAME' => '"Example Studio SARL"',
+        'MAIL_FOOTER_ADDRESS' => '"12 Rue de Marseille, 1000 Tunis, Tunisia"',
+        'MAIL_FOOTER_PHONE' => '"+216 70 000 000"',
+        'MAIL_FOOTER_EMAIL' => 'contact@iterpipe.test',
+        'MAIL_FOOTER_ABUSE_NAME' => '"Olga Owner"',
+        'MAIL_FOOTER_ABUSE_CONTACT' => 'abuse@iterpipe.test',
     ];
 }
 
@@ -412,6 +418,18 @@ test('both development packages are listed in order', function () {
     expect(envCheckRun($dir)['lines'])->toContain('FAIL  Development packages are installed (vendor/fruitcake/laravel-debugbar, vendor/laravel/boost). Deploy with: composer install --no-dev --optimize-autoloader');
 });
 
+function envCheckFooterLine(string $names): string
+{
+    return 'WARN  These values of the mail footer are empty: '.$names.'. Mail leaves without them, and some sending services require all six (see .env.example).';
+}
+
+test('six footer values with quoted spaces give no footer line and the footer values are never printed', function () {
+    $result = envCheckRun(envCheckDirectory());
+
+    expect(implode("\n", $result['lines']))->not->toContain('mail footer')
+        ->and(implode("\n", $result['lines']))->not->toContain('Example Studio');
+});
+
 dataset('env check single warnings', [
     'DB_PASSWORD removed' => [['DB_PASSWORD' => null], ENV_CHECK_LINES['password_empty']],
     'MAIL_SECONDARY_MAILER removed' => [['MAIL_SECONDARY_MAILER' => null], ENV_CHECK_LINES['second_empty']],
@@ -426,6 +444,10 @@ dataset('env check single warnings', [
     'REDIS_PASSWORD=null' => [['REDIS_PASSWORD' => 'null'], ENV_CHECK_LINES['redis']],
     'ANTIVIRUS_WHEN_UNAVAILABLE=allow' => [['ANTIVIRUS_WHEN_UNAVAILABLE' => 'allow'], ENV_CHECK_LINES['antivirus_allow']],
     'ANTIVIRUS_WHEN_UNAVAILABLE quoted allow' => [['ANTIVIRUS_WHEN_UNAVAILABLE' => '"allow"'], ENV_CHECK_LINES['antivirus_allow']],
+    'MAIL_FOOTER_PHONE removed' => [['MAIL_FOOTER_PHONE' => null], envCheckFooterLine('MAIL_FOOTER_PHONE')],
+    'MAIL_FOOTER_NAME empty and MAIL_FOOTER_ABUSE_CONTACT=null' => [['MAIL_FOOTER_NAME' => '', 'MAIL_FOOTER_ABUSE_CONTACT' => 'null'], envCheckFooterLine('MAIL_FOOTER_NAME, MAIL_FOOTER_ABUSE_CONTACT')],
+    'MAIL_FOOTER_EMAIL blank in quotes' => [['MAIL_FOOTER_EMAIL' => '"   "'], envCheckFooterLine('MAIL_FOOTER_EMAIL')],
+    'all six footer values removed' => [['MAIL_FOOTER_NAME' => null, 'MAIL_FOOTER_ADDRESS' => null, 'MAIL_FOOTER_PHONE' => null, 'MAIL_FOOTER_EMAIL' => null, 'MAIL_FOOTER_ABUSE_NAME' => null, 'MAIL_FOOTER_ABUSE_CONTACT' => null], envCheckFooterLine('MAIL_FOOTER_NAME, MAIL_FOOTER_ADDRESS, MAIL_FOOTER_PHONE, MAIL_FOOTER_EMAIL, MAIL_FOOTER_ABUSE_NAME, MAIL_FOOTER_ABUSE_CONTACT')],
     'APP_URL local https' => [['APP_URL' => 'https://crm.test'], 'WARN  APP_URL points to a local address ("https://crm.test"): set the public address of the application.'],
 ]);
 
