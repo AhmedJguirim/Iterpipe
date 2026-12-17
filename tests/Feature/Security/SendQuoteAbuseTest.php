@@ -50,8 +50,8 @@ beforeEach(function () {
     Repeater::fake();
     config(['mail.from.address' => 'no-reply@iterpipe.test']);
 
-    $this->acme = Organization::factory()->timezone('UTC')->create(['name' => 'Acme Studio']);
-    $this->globex = Organization::factory()->timezone('UTC')->create(['name' => 'Globex']);
+    $this->acme = Organization::factory()->paid()->timezone('UTC')->create(['name' => 'Acme Studio']);
+    $this->globex = Organization::factory()->paid()->timezone('UTC')->create(['name' => 'Globex']);
 
     $this->member = function (OrganizationRole $role, string $name, ?Organization $organization = null): User {
         $user = User::factory()->onboardingCompleted()->create(['name' => $name, 'email' => strtolower($name).'@example.com']);
@@ -114,7 +114,7 @@ it('refuses a forged send from a member who did not create the quote and from a 
     $page->assertNotNotified();
     ($this->nothingWritten)($quote);
     expect(securityLogEntries($log))->toBe([])
-        ->and((int) RateLimiter::attempts('invoice-mails:organization:'.$this->acme->id))->toBe(0);
+        ->and((int) RateLimiter::attempts('quote-mails:2026-12-10:organization:'.$this->acme->id))->toBe(0);
 })->with(['member who did not create it' => 'mia', 'viewer' => 'vic']);
 
 it('refuses a creator who was demoted to viewer while the modal was open', function () {
@@ -128,7 +128,7 @@ it('refuses a creator who was demoted to viewer while the modal was open', funct
     $page->setActionData(quoteAbuseData())->callMountedAction();
 
     ($this->nothingWritten)($quote);
-    expect((int) RateLimiter::attempts('invoice-mails:user:'.$this->carl->id))->toBe(0);
+    expect((int) RateLimiter::attempts('quote-mails:2026-12-10:user:'.$this->carl->id.':paid'))->toBe(0);
 });
 
 it('does not resolve the quote of another organization', function () {
@@ -153,7 +153,7 @@ it('refuses a recipient or subject carrying a header injection', function (strin
 
     expect($page->errors()->get("mountedActions.0.data.{$field}"))->toContain($message);
     ($this->nothingWritten)($quote);
-    expect((int) RateLimiter::attempts('invoice-mails:user:'.$this->olga->id))->toBe(0);
+    expect((int) RateLimiter::attempts('quote-mails:2026-12-10:user:'.$this->olga->id.':paid'))->toBe(0);
 })->with([
     'recipient Bcc' => ['recipient', "zoe@client.test\r\nBcc: eve@evil.test", 'Enter one email address.'],
     'two addresses' => ['recipient', 'a@b.test, c@d.test', 'Enter one email address.'],
@@ -191,7 +191,7 @@ it('sends a message written as markup as escaped text', function () {
     expect($html)->toContain('&lt;script&gt;')->not->toContain('<script>alert(1)</script>');
 });
 
-it('counts the user cap across organizations, invoices and quotes together', function () {
+it('counts invoices and quotes separately: 15 invoices leave the quote count at 0 and the 31st quote is refused', function () {
     ($this->as)($this->olga);
 
     $invoice = Invoice::factory()->create([
@@ -214,16 +214,17 @@ it('counts the user cap across organizations, invoices and quotes together', fun
     ($this->as)($this->olga);
     $quotePage = Livewire::test(ViewQuote::class, ['record' => $quote->id]);
 
-    foreach (range(1, 15) as $ignored) {
+    foreach (range(1, 30) as $ignored) {
         $quotePage->callAction('sendQuote', quoteAbuseData('billing@client.test'))->assertHasNoActionErrors();
     }
 
     $quotePage->callAction('sendQuote', quoteAbuseData('billing@client.test'))
-        ->assertNotified(Notification::make()->danger()->title('Too many quote emails')->body('You have sent 30 invoice and quote emails in the last 24 hours. Try again later.'));
+        ->assertNotified(Notification::make()->danger()->title('Too many quote emails')->body('You have used your 30 quote emails for today across your paid organizations. You can send more after midnight UTC. To send it now, use Download PDF and email it yourself.'));
 
-    expect(quoteAbuseSentMessages())->toHaveCount(30)
-        ->and(OutboundEmail::withoutGlobalScopes()->count())->toBe(30)
-        ->and((int) RateLimiter::attempts('invoice-mails:user:'.$this->olga->id))->toBe(30);
+    expect(quoteAbuseSentMessages())->toHaveCount(45)
+        ->and(OutboundEmail::withoutGlobalScopes()->count())->toBe(45)
+        ->and((int) RateLimiter::attempts('quote-mails:2026-12-10:user:'.$this->olga->id.':paid'))->toBe(30)
+        ->and((int) RateLimiter::attempts('invoice-mails:2026-12-10:user:'.$this->olga->id.':paid'))->toBe(15);
 });
 
 it('logs a refusal without the address, subject or message', function (string $reason, Closure $setup) {
@@ -243,7 +244,7 @@ it('logs a refusal without the address, subject or message', function (string $r
     ($this->nothingWritten)($quote);
 })->with([
     'suppressed' => ['suppressed', fn ($t) => $t->zoe->update(['do_not_email' => true])],
-    'user cap' => ['limit', fn ($t) => RateLimiter::increment('invoice-mails:user:'.$t->olga->id, 86400, 30)],
+    'user cap' => ['limit', fn ($t) => RateLimiter::increment('quote-mails:2026-12-10:user:'.$t->olga->id.':paid', 172800, 30)],
 ]);
 
 it('does not list the ledger row of another organization that points at our quote', function () {

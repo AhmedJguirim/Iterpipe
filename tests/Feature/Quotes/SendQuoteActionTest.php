@@ -18,7 +18,6 @@ use App\Models\Quote;
 use App\Models\User;
 use App\Services\Quotes\QuoteLines;
 use App\Support\Mail\EmailSuppression;
-use App\Support\Mail\InvoiceMailLimits;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
@@ -29,6 +28,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Livewire\Livewire;
+
+const QUOTE_LEFT_PAID = 'You have 30 of 30 quote emails left today across your paid organizations (resets at midnight UTC).';
 
 /**
  * FEAT-231: the "Send" action on View quote.
@@ -55,7 +56,7 @@ beforeEach(function () {
     Repeater::fake();
     config(['mail.from.address' => 'no-reply@iterpipe.test']);
 
-    $this->acme = Organization::factory()->timezone('UTC')->create(['name' => 'Acme Studio']);
+    $this->acme = Organization::factory()->paid()->timezone('UTC')->create(['name' => 'Acme Studio']);
 
     $this->member = function (OrganizationRole $role, string $name): User {
         $user = User::factory()->onboardingCompleted()->create(['name' => $name, 'email' => strtolower($name).'@example.com']);
@@ -102,8 +103,8 @@ beforeEach(function () {
         OutboundEmail::forOrganization($this->acme->id)->count(),
         count(quoteSentMessages()),
         Activity::forOrganization($this->acme->id)->count(),
-        (int) RateLimiter::attempts('invoice-mails:organization:'.$this->acme->id),
-        (int) RateLimiter::attempts('invoice-mails:user:'.$this->adam->id),
+        (int) RateLimiter::attempts('quote-mails:2026-12-10:organization:'.$this->acme->id),
+        (int) RateLimiter::attempts('quote-mails:2026-12-10:user:'.$this->adam->id.':paid'),
     ];
 });
 
@@ -120,7 +121,7 @@ it('prefills the form, marks a Draft as Sent and queues one mail', function () {
         ]);
 
     expect($page->instance()->getMountedAction()->getModalDescription())
-        ->toBe('The PDF of the quote is attached. Replies go to your email address. The quote is marked as sent.');
+        ->toBe('The PDF of the quote is attached. Replies go to your email address. The quote is marked as sent. '.QUOTE_LEFT_PAID);
 
     $page->setActionData(sendQuoteData('Zoe@Client.test'))->callMountedAction()->assertHasNoActionErrors();
 
@@ -227,11 +228,11 @@ describe('refusals write nothing and count nothing', function () {
         'do not email' => ['Quote not sent', 'zoe@client.test is marked "Do not email" on the contact Zoé Client.', function ($test) {
             $test->zoe->update(['do_not_email' => true]);
         }],
-        'user cap' => ['Too many quote emails', 'You have sent 30 invoice and quote emails in the last 24 hours. Try again later.', function ($test) {
-            RateLimiter::increment('invoice-mails:user:'.$test->adam->id, InvoiceMailLimits::WINDOW_SECONDS, 30);
+        'user cap' => ['Too many quote emails', 'You have used your 30 quote emails for today across your paid organizations. You can send more after midnight UTC. To send it now, use Download PDF, email it yourself, then click Mark as Sent.', function ($test) {
+            RateLimiter::increment('quote-mails:2026-12-10:user:'.$test->adam->id.':paid', 172800, 30);
         }],
-        'organization cap' => ['Too many quote emails', 'This organization has sent 50 invoice and quote emails in the last 24 hours. Try again later.', function ($test) {
-            RateLimiter::increment('invoice-mails:organization:'.$test->acme->id, InvoiceMailLimits::WINDOW_SECONDS, 50);
+        'organization cap' => ['Too many quote emails', 'Your organization has used its quote emails for today. You can send more after midnight UTC. To send it now, use Download PDF, email it yourself, then click Mark as Sent.', function ($test) {
+            RateLimiter::increment('quote-mails:2026-12-10:organization:'.$test->acme->id, 172800, 50);
         }],
     ]);
 
@@ -352,7 +353,7 @@ describe('prefill', function () {
 
         $page->assertActionDataSet(['message' => "Hello,\n\nPlease find attached quote Q-0002, valid until ".$quote->valid_until->format('M j, Y').".\n\nKind regards,\nOlga"]);
         expect($page->instance()->getMountedAction()->getModalDescription())
-            ->toBe('The PDF of the quote is attached. Replies go to your email address.');
+            ->toBe('The PDF of the quote is attached. Replies go to your email address. '.QUOTE_LEFT_PAID);
     });
 
     it('asks for a billing email when neither the contact nor the company has one', function () {
@@ -363,6 +364,6 @@ describe('prefill', function () {
         $page = ($this->page)($quote)->mountAction('sendQuote')->assertActionDataSet(['recipient' => null]);
 
         expect($page->instance()->getMountedAction()->getModalDescription())
-            ->toBe('The PDF of the quote is attached. Replies go to your email address. Add a billing email on the company to fill in the To field next time.');
+            ->toBe('The PDF of the quote is attached. Replies go to your email address. Add a billing email on the company to fill in the To field next time. '.QUOTE_LEFT_PAID);
     });
 });

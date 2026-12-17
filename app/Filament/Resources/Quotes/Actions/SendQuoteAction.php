@@ -9,8 +9,8 @@ use App\Models\Quote;
 use App\Models\User;
 use App\Services\Quotes\QuoteEmails;
 use App\Services\Quotes\QuoteStatuses;
+use App\Support\Mail\BillingMailLimits;
 use App\Support\Mail\EmailSuppression;
-use App\Support\Mail\InvoiceMailLimits;
 use App\Support\NotificationText;
 use App\Support\Security\SecurityLog;
 use Filament\Actions\Action;
@@ -24,7 +24,9 @@ use Throwable;
 /**
  * "Send" on the quote View page (FEAT-231): queues the quote PDF to one address through `QuoteEmails`, like the invoice
  * mail. Needs the `changeStatus` ability; a Draft becomes Sent in the same transaction. Every refusal is a
- * notification that writes and counts nothing.
+ * notification that writes and counts nothing. The window says how many quote emails are left today (FEAT-242); when
+ * none are left it has no Send button and explains how to send the quote without the app, but the refusal that counts
+ * is the `BillingMailLimits::claim()` in `send()`.
  */
 class SendQuoteAction
 {
@@ -39,10 +41,10 @@ class SendQuoteAction
             ->color('primary')
             ->visible(fn (Quote $record): bool => in_array($record->status, self::SENDABLE, true))
             ->modalHeading(fn (Quote $record): string => 'Send quote '.$record->quote_number)
-            ->modalDescription(fn (Quote $record): string => 'The PDF of the quote is attached. Replies go to your email address.'
-                .($record->status === QuoteStatus::Draft ? ' The quote is marked as sent.' : '')
-                .(self::missesBillingEmail($record) ? ' Add a billing email on the company to fill in the To field next time.' : ''))
+            ->modalDescription(fn (Quote $record): string => self::description($record))
             ->modalSubmitActionLabel('Send')
+            ->modalSubmitAction(fn (Quote $record): ?bool => self::blockedText($record) !== null ? false : null)
+            ->modalCancelActionLabel(fn (Quote $record): string => self::blockedText($record) !== null ? 'Close' : 'Cancel')
             ->schema([
                 TextInput::make('recipient')
                     ->label('To')
@@ -64,6 +66,42 @@ class SendQuoteAction
             ])
             ->fillForm(fn (Quote $record): array => self::defaults($record))
             ->action(fn (Quote $record, array $data, Action $action) => self::send($record, $data, $action));
+    }
+
+    /**
+     * The text of the Send window: the usual description and how many emails are left, or, when none can be sent, the
+     * refusal and how to send the quote without the app. Reads the counters, writes nothing.
+     */
+    private static function description(Quote $record): string
+    {
+        $blocked = self::blockedText($record);
+
+        if ($blocked !== null) {
+            return $blocked;
+        }
+
+        return 'The PDF of the quote is attached. Replies go to your email address.'
+            .($record->status === QuoteStatus::Draft ? ' The quote is marked as sent.' : '')
+            .(self::missesBillingEmail($record) ? ' Add a billing email on the company to fill in the To field next time.' : '')
+            .' '.self::limits($record)->leftText();
+    }
+
+    /**
+     * The refusal plus the advice when no quote email can be sent now, null when one can.
+     */
+    private static function blockedText(Quote $record): ?string
+    {
+        $refusal = self::limits($record)->refusal();
+
+        return $refusal === null ? null : $refusal.' '.BillingMailLimits::sendItYourself($record->status === QuoteStatus::Draft);
+    }
+
+    private static function limits(Quote $record): BillingMailLimits
+    {
+        /** @var User $user */
+        $user = auth()->user();
+
+        return BillingMailLimits::quotes($record->organization, $user);
     }
 
     /**
@@ -131,11 +169,12 @@ class SendQuoteAction
             return;
         }
 
-        $refusal = InvoiceMailLimits::claim($quote->organization, $user);
+        $limits = BillingMailLimits::quotes($quote->organization, $user);
+        $refusal = $limits->claim();
 
         if ($refusal !== null) {
             SecurityLog::refusal('quote_mail.refused', ['quote_id' => $quote->getKey(), 'reason' => 'limit']);
-            self::refuse('Too many quote emails', $refusal);
+            self::refuse('Too many quote emails', $refusal.' '.BillingMailLimits::sendItYourself($quote->status === QuoteStatus::Draft));
 
             return;
         }
@@ -149,12 +188,12 @@ class SendQuoteAction
                 app(QuoteEmails::class)->queue($quote, $user, $recipient, (string) $data['subject'], (string) ($data['message'] ?? ''));
             });
         } catch (QuoteStatusRefused $exception) {
-            InvoiceMailLimits::release($quote->organization, $user);
+            $limits->release();
             self::refuse('Quote not sent', $exception->getMessage());
 
             return;
         } catch (Throwable $exception) {
-            InvoiceMailLimits::release($quote->organization, $user);
+            $limits->release();
 
             throw $exception;
         }

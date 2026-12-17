@@ -3,8 +3,8 @@
 use App\Enums\OrganizationRole;
 use App\Models\Organization;
 use App\Models\User;
+use App\Support\Mail\BillingMailLimits;
 use App\Support\Mail\ContactMailLimits;
-use App\Support\Mail\InvoiceMailLimits;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\RateLimiter;
 
@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\RateLimiter;
  */
 function contactLimitsOrganization(User $owner, string $name): Organization
 {
-    $organization = Organization::factory()->create(['name' => $name, 'created_by' => $owner->id]);
+    $organization = Organization::factory()->paid()->create(['name' => $name, 'created_by' => $owner->id]);
     $organization->members()->attach($owner->id, ['role' => OrganizationRole::Owner->value]);
 
     return $organization;
@@ -125,7 +125,7 @@ test('release gives every counter back', function () {
 
 test('invoice claims never consume a contact mail slot', function () {
     foreach (range(1, 30) as $ignored) {
-        InvoiceMailLimits::claim($this->acme, $this->olga);
+        BillingMailLimits::invoices($this->acme, $this->olga)->claim();
     }
 
     expect(contactLimitsCounts($this->acme, $this->olga))->toBe([0, 0, 0])

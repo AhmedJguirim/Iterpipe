@@ -44,8 +44,8 @@ beforeEach(function () {
     Cache::flush();
     config(['mail.from.address' => 'no-reply@iterpipe.test']);
 
-    $this->acme = Organization::factory()->timezone('UTC')->create(['name' => 'Acme Studio']);
-    $this->globex = Organization::factory()->timezone('UTC')->create(['name' => 'Globex']);
+    $this->acme = Organization::factory()->paid()->timezone('UTC')->create(['name' => 'Acme Studio']);
+    $this->globex = Organization::factory()->paid()->timezone('UTC')->create(['name' => 'Globex']);
 
     $this->member = function (OrganizationRole $role, string $name, ?Organization $organization = null): User {
         $user = User::factory()->onboardingCompleted()->create(['name' => $name, 'email' => strtolower($name).'@example.com']);
@@ -105,7 +105,7 @@ it('refuses a forged send from a member who did not create the invoice and from 
     $page->assertNotNotified();
     ($this->nothingWritten)($invoice);
     expect(securityLogEntries($log))->toBe([])
-        ->and((int) RateLimiter::attempts('invoice-mails:organization:'.$this->acme->id))->toBe(0);
+        ->and((int) RateLimiter::attempts('invoice-mails:2026-02-21:organization:'.$this->acme->id))->toBe(0);
 })->with(['mia', 'vic']);
 
 it('refuses a creator who was demoted to viewer while the modal was open', function () {
@@ -119,7 +119,7 @@ it('refuses a creator who was demoted to viewer while the modal was open', funct
     $page->setActionData(abuseData())->callMountedAction();
 
     ($this->nothingWritten)($invoice);
-    expect((int) RateLimiter::attempts('invoice-mails:user:'.$this->carl->id))->toBe(0);
+    expect((int) RateLimiter::attempts('invoice-mails:2026-02-21:user:'.$this->carl->id.':paid'))->toBe(0);
 });
 
 it('does not resolve the invoice of another organization', function () {
@@ -146,7 +146,7 @@ it('refuses a recipient or subject carrying a header injection', function (strin
 
     expect($page->errors()->get("mountedActions.0.data.{$field}"))->toContain($message);
     ($this->nothingWritten)($invoice);
-    expect((int) RateLimiter::attempts('invoice-mails:user:'.$this->olga->id))->toBe(0);
+    expect((int) RateLimiter::attempts('invoice-mails:2026-02-21:user:'.$this->olga->id.':paid'))->toBe(0);
 })->with([
     'recipient Bcc' => ['recipient', "zoe@client.test\r\nBcc: eve@evil.test", 'Enter one email address.'],
     'recipient newline' => ['recipient', "zoe@client.test\nBcc: eve@evil.test", 'Enter one email address.'],
@@ -169,8 +169,8 @@ it('refuses a billing email that belongs to a "Do not email" contact', function 
         ->assertNotified(Notification::make()->danger()->title('Invoice not sent')->body('paul@globex.fr is marked "Do not email" on the contact Paul Roux.'));
 
     ($this->nothingWritten)($invoice);
-    expect((int) RateLimiter::attempts('invoice-mails:organization:'.$this->acme->id))->toBe(0)
-        ->and((int) RateLimiter::attempts('invoice-mails:user:'.$this->olga->id))->toBe(0);
+    expect((int) RateLimiter::attempts('invoice-mails:2026-02-21:organization:'.$this->acme->id))->toBe(0)
+        ->and((int) RateLimiter::attempts('invoice-mails:2026-02-21:user:'.$this->olga->id.':paid'))->toBe(0);
 });
 
 it('logs a refusal without the address, subject or message', function (string $reason, Closure $setup) {
@@ -192,8 +192,8 @@ it('logs a refusal without the address, subject or message', function (string $r
     ($this->nothingWritten)($invoice);
 })->with([
     'suppressed' => ['suppressed', fn ($t) => $t->zoe->update(['do_not_email' => true])],
-    'organization cap' => ['limit', fn ($t) => RateLimiter::increment('invoice-mails:organization:'.$t->acme->id, 86400, 50)],
-    'user cap' => ['limit', fn ($t) => RateLimiter::increment('invoice-mails:user:'.$t->olga->id, 86400, 30)],
+    'organization cap' => ['limit', fn ($t) => RateLimiter::increment('invoice-mails:2026-02-21:organization:'.$t->acme->id, 172800, 50)],
+    'user cap' => ['limit', fn ($t) => RateLimiter::increment('invoice-mails:2026-02-21:user:'.$t->olga->id.':paid', 172800, 30)],
 ]);
 
 it('writes no security line for a successful send', function () {
@@ -218,19 +218,19 @@ it('stops repeated sends at the user cap', function () {
     }
 
     $page->callAction('sendInvoice', abuseData('billing@client.test'))
-        ->assertNotified(Notification::make()->danger()->title('Too many invoice emails')->body('You have sent 30 invoice and quote emails in the last 24 hours. Try again later.'));
+        ->assertNotified(Notification::make()->danger()->title('Too many invoice emails')->body('You have used your 30 invoice emails for today across your paid organizations. You can send more after midnight UTC. To send it now, use Download PDF and email it yourself.'));
 
     expect(abuseSentMessages())->toBe(30)
         ->and(OutboundEmail::withoutGlobalScopes()->count())->toBe(30)
         ->and(Activity::withoutGlobalScopes()->count())->toBe(30)
-        ->and((int) RateLimiter::attempts('invoice-mails:user:'.$this->olga->id))->toBe(30)
-        ->and((int) RateLimiter::attempts('invoice-mails:organization:'.$this->acme->id))->toBe(30);
+        ->and((int) RateLimiter::attempts('invoice-mails:2026-02-21:user:'.$this->olga->id.':paid'))->toBe(30)
+        ->and((int) RateLimiter::attempts('invoice-mails:2026-02-21:organization:'.$this->acme->id))->toBe(30);
 });
 
 it('counts the cap of an organization per organization, not for the whole app', function () {
     $invoice = ($this->makeInvoice)();
     ($this->as)($this->olga);
-    RateLimiter::increment('invoice-mails:organization:'.$this->globex->id, 86400, 50);
+    RateLimiter::increment('invoice-mails:2026-02-21:organization:'.$this->globex->id, 172800, 50);
 
     Livewire::test(ViewInvoice::class, ['record' => $invoice->id])->callAction('sendInvoice', abuseData())->assertHasNoActionErrors();
 

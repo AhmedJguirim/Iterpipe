@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\RateLimiter;
 
 /**
  * Caps the mails one organization and one user can send to contacts from a contact page (FEAT-176), so the Send email
- * action cannot be used as a spam relay. Same pattern as `InvoiceMailLimits`, with its own counters: the organization
+ * action cannot be used as a spam relay. Same pattern as `BillingMailLimits`, with its own counters: the organization
  * and the user per 24 hours and the user per hour. The counters live in the cache through the RateLimiter and are
  * incremented first, then compared, so parallel requests cannot pass the same count. The user counters span every
  * organization of the user. The global mail budget (FEAT-184) is peeked before anything is counted.

@@ -10,8 +10,8 @@ use App\Filament\Support\BillingDocumentFields;
 use App\Models\Invoice;
 use App\Models\User;
 use App\Services\Invoices\InvoiceEmails;
+use App\Support\Mail\BillingMailLimits;
 use App\Support\Mail\EmailSuppression;
-use App\Support\Mail\InvoiceMailLimits;
 use App\Support\NotificationText;
 use App\Support\Security\SecurityLog;
 use Filament\Actions\Action;
@@ -71,10 +71,10 @@ class ViewInvoice extends ViewRecord
                 ->color('primary')
                 ->visible(fn (): bool => $this->getRecord()->status !== InvoiceStatus::Cancelled)
                 ->modalHeading(fn (): string => 'Send invoice '.$this->getRecord()->invoice_number)
-                ->modalDescription(fn (): string => 'The PDF of the invoice is attached. Replies go to your email address.'
-                    .($this->sendsDraftInForeignCurrency() ? ' The exchange rate is frozen once the invoice is sent.' : '')
-                    .($this->missesBillingEmail() ? ' Add a billing email on the company to fill in the To field next time.' : ''))
+                ->modalDescription(fn (): string => $this->sendInvoiceDescription())
                 ->modalSubmitActionLabel('Send')
+                ->modalSubmitAction(fn (): ?bool => $this->sendInvoiceBlockedText() !== null ? false : null)
+                ->modalCancelActionLabel(fn (): string => $this->sendInvoiceBlockedText() !== null ? 'Close' : 'Cancel')
                 ->schema(fn (): array => [
                     TextInput::make('recipient')
                         ->label('To')
@@ -148,6 +148,42 @@ class ViewInvoice extends ViewRecord
     }
 
     /**
+     * The text of the Send window (FEAT-242): the usual description and how many emails are left, or, when none can be
+     * sent, the refusal and how to send the invoice without the app. Reads the counters, writes nothing.
+     */
+    private function sendInvoiceDescription(): string
+    {
+        $blocked = $this->sendInvoiceBlockedText();
+
+        if ($blocked !== null) {
+            return $blocked;
+        }
+
+        return 'The PDF of the invoice is attached. Replies go to your email address.'
+            .($this->sendsDraftInForeignCurrency() ? ' The exchange rate is frozen once the invoice is sent.' : '')
+            .($this->missesBillingEmail() ? ' Add a billing email on the company to fill in the To field next time.' : '')
+            .' '.$this->invoiceMailLimits()->leftText();
+    }
+
+    /**
+     * The refusal plus the advice when no invoice email can be sent now, null when one can.
+     */
+    private function sendInvoiceBlockedText(): ?string
+    {
+        $refusal = $this->invoiceMailLimits()->refusal();
+
+        return $refusal === null ? null : $refusal.' '.BillingMailLimits::sendItYourself($this->getRecord()->status === InvoiceStatus::Draft);
+    }
+
+    private function invoiceMailLimits(): BillingMailLimits
+    {
+        /** @var User $user */
+        $user = auth()->user();
+
+        return BillingMailLimits::invoices($this->getRecord()->organization, $user);
+    }
+
+    /**
      * The prefill of the Send modal (a wording the user can change; nothing of it is stored).
      *
      * @return array<string, string|null>
@@ -210,11 +246,12 @@ class ViewInvoice extends ViewRecord
             return;
         }
 
-        $refusal = InvoiceMailLimits::claim($invoice->organization, $user);
+        $limits = BillingMailLimits::invoices($invoice->organization, $user);
+        $refusal = $limits->claim();
 
         if ($refusal !== null) {
             SecurityLog::refusal('invoice_mail.refused', ['invoice_id' => $invoice->getKey(), 'reason' => 'limit']);
-            $this->refuseInvoiceMail('Too many invoice emails', $refusal);
+            $this->refuseInvoiceMail('Too many invoice emails', $refusal.' '.BillingMailLimits::sendItYourself($invoice->status === InvoiceStatus::Draft));
 
             return;
         }
@@ -228,7 +265,7 @@ class ViewInvoice extends ViewRecord
                 app(InvoiceEmails::class)->queue($invoice, $user, $recipient, (string) $data['subject'], (string) ($data['message'] ?? ''));
             });
         } catch (Throwable $exception) {
-            InvoiceMailLimits::release($invoice->organization, $user);
+            $limits->release();
 
             throw $exception;
         }
