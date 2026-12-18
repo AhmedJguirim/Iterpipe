@@ -64,6 +64,9 @@ function rawSqlAllowList(): array
             'constant' => 'regexp_replace of the phone and lower(trim(name)) compared to bindings, for the possible-duplicate hint',
             'dynamic' => 'the PHONE_DIGITS_SQL and NAME_SQL class constants (fixed expressions, no user text) shared by the hints and the daily duplicate report; typed values and the minimum digit count are bindings',
         ],
+        'Services/DealImportService.php' => [
+            'constant' => 'lower(trim(name)) = ? for a contact name and for a lost reason name, the cell as a binding (the deals import)',
+        ],
         'Services/Deals/DealForecast.php' => [
             'constant' => 'constant aggregate select (COUNT, COALESCE(SUM(value), 0)) for the forecast by close month',
         ],

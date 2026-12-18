@@ -4,11 +4,12 @@ namespace App\Services\Owners;
 
 use App\Models\Company;
 use App\Models\Contact;
+use App\Models\Deal;
 use App\Models\Organization;
 use Illuminate\Support\Str;
 
 /**
- * Reads the `owner` column of a contacts or companies import: the email of a current member of the organization.
+ * Reads the `owner` column of a contacts, companies or deals import: the email of a current member of the organization.
  *
  * - The cell is trimmed, loses the `'` an export puts before a formula-looking cell (`'+sales@example.com`), and is
  *   matched in lowercase against the current members of the organization (any role); a user of another organization
@@ -71,7 +72,7 @@ final class ImportOwnerResolver
      * @param  array<string, string>  $row  Keyed by canonical column.
      * @return array{attributes: array{owner_id?: ?int}, error: ?string}
      */
-    public function forExistingRecord(Contact|Company $record, array $row): array
+    public function forExistingRecord(Contact|Company|Deal $record, array $row): array
     {
         $cell = trim((string) ($row[self::COLUMN] ?? ''));
 

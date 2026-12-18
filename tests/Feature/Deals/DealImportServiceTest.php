@@ -1,0 +1,444 @@
+<?php
+
+use App\Enums\Currency;
+use App\Enums\DealStatus;
+use App\Enums\ImportMode;
+use App\Enums\OrganizationRole;
+use App\Jobs\ResyncContactSegments;
+use App\Models\Company;
+use App\Models\Contact;
+use App\Models\Deal;
+use App\Models\DealStageChange;
+use App\Models\LostReason;
+use App\Models\PipelineStage;
+use App\Models\Segment;
+use App\Models\User;
+use App\Services\DealImportService;
+use App\Support\CsvDialect;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Queue;
+
+beforeEach(function () {
+    Carbon::setTestNow('2026-12-18 10:00:00');
+
+    $this->owner = User::factory()->onboardingCompleted()->withPersonalOrganization()->create(['email' => 'owner@acme.test']);
+    $this->org = $this->owner->personalOrganization();
+    $this->org->update(['currency' => Currency::Eur]);
+    $this->sam = User::factory()->create(['email' => 'sam@acme.test']);
+    $this->org->members()->attach($this->sam, ['role' => OrganizationRole::Member->value]);
+
+    $this->makeDeal = fn (array $attributes = []): Deal => Deal::factory()->create([
+        'organization_id' => $this->org->id,
+        'created_by' => $this->owner->id,
+        'value' => null,
+        'expected_close_date' => null,
+        'notes' => null,
+        ...$attributes,
+    ]);
+    $this->service = fn (ImportMode $mode = ImportMode::CreateOnly, ?CsvDialect $dialect = null): DealImportService => new DealImportService($this->org->id, $this->owner->id, $dialect, $mode);
+    $this->import = fn (array $row, ImportMode $mode = ImportMode::CreateOnly, ?CsvDialect $dialect = null): array => ($this->service)($mode, $dialect)->processRow($row);
+    $this->dealTitled = fn (string $title): ?Deal => Deal::forOrganization($this->org->id)->where('title', $title)->first();
+    $this->stageName = fn (Deal $deal): string => PipelineStage::query()->withoutGlobalScopes()->whereKey($deal->pipeline_stage_id)->value('name');
+    $this->ok = ['success' => true, 'error' => null];
+    $this->fails = fn (string $message): array => ['success' => false, 'error' => $message];
+});
+
+afterEach(function () {
+    Carbon::setTestNow();
+});
+
+it('creates a deal from a Pipedrive-shaped row', function () {
+    $ana = Contact::factory()->create(['organization_id' => $this->org->id, 'name' => 'Ana Ruiz', 'email' => 'ana@client.test']);
+    $client = Company::factory()->create(['organization_id' => $this->org->id, 'name' => 'Client SA']);
+    $ana->companies()->attach($client);
+
+    $result = ($this->import)([
+        'title' => 'Website redesign', 'value' => '12500.50', 'stage' => 'Proposal Sent', 'status' => '',
+        'owner' => 'sam@acme.test', 'contact email' => 'ANA@client.test', 'expected close date' => '31-01-2027',
+    ]);
+
+    $deal = ($this->dealTitled)('Website redesign');
+
+    expect($result)->toBe($this->ok)
+        ->and(($this->stageName)($deal))->toBe('Proposal Sent')
+        ->and($deal->status)->toBe(DealStatus::Open)
+        ->and($deal->value)->toBe('12500.50')
+        ->and($deal->owner_id)->toBe($this->sam->id)
+        ->and($deal->contact_id)->toBe($ana->id)
+        ->and($deal->company_id)->toBe($client->id)
+        ->and($deal->expected_close_date->toDateString())->toBe('2027-01-31')
+        ->and($deal->created_by)->toBe($this->owner->id)
+        ->and($deal->organization_id)->toBe($this->org->id);
+
+    $changes = DealStageChange::query()->withoutGlobalScopes()->where('deal_id', $deal->id)->get();
+
+    expect($changes)->toHaveCount(1)
+        ->and($changes->first()->from_pipeline_stage_id)->toBeNull()
+        ->and($changes->first()->to_pipeline_stage_id)->toBe($deal->pipeline_stage_id)
+        ->and($changes->first()->changed_at->toDateTimeString())->toBe('2026-12-18 10:00:00');
+});
+
+it('reads the numbers and dates of a European file', function () {
+    $result = ($this->import)(['title' => 'Euro deal', 'value' => '1250,50', 'expected close date' => '31/01/2027'], dialect: new CsvDialect(';'));
+
+    $deal = ($this->dealTitled)('Euro deal');
+
+    expect($result)->toBe($this->ok)
+        ->and($deal->value)->toBe('1250.50')
+        ->and($deal->expected_close_date->toDateString())->toBe('2027-01-31');
+});
+
+it('resolves the stage and the status of a new deal', function (string $stage, string $status, string $expectedStage, DealStatus $expectedStatus) {
+    $result = ($this->import)(['title' => 'S', 'stage' => $stage, 'status' => $status]);
+
+    $deal = ($this->dealTitled)('S');
+
+    expect($result)->toBe($this->ok)
+        ->and(($this->stageName)($deal))->toBe($expectedStage)
+        ->and($deal->status)->toBe($expectedStatus)
+        ->and($deal->won_at?->toDateTimeString())->toBe($expectedStatus === DealStatus::Won ? '2026-12-18 10:00:00' : null)
+        ->and($deal->lost_at?->toDateTimeString())->toBe($expectedStatus === DealStatus::Lost ? '2026-12-18 10:00:00' : null);
+})->with([
+    'blank and blank' => ['', '', 'Lead', DealStatus::Open],
+    'a won status wins over an open stage' => ['Negotiating', 'won', 'Won', DealStatus::Won],
+    'a lost status wins over an open stage' => ['Negotiating', 'LOST', 'Lost', DealStatus::Lost],
+    'the stage alone decides' => ['won', '', 'Won', DealStatus::Won],
+    'an open status and an open stage' => ['Negotiating', 'Open', 'Negotiating', DealStatus::Open],
+]);
+
+it('refuses a stage or a status that does not fit', function (string $stage, string $status, string $message) {
+    $result = ($this->import)(['title' => 'S', 'stage' => $stage, 'status' => $status]);
+
+    expect($result)->toBe(($this->fails)($message))
+        ->and(($this->dealTitled)('S'))->toBeNull();
+})->with([
+    'a closed stage with an open status' => ['Won', 'Open', "The stage 'Won' is not an open stage, but the status is Open."],
+    'an unknown stage' => ['Pilot', '', "No stage named 'Pilot' in the pipeline."],
+    'an unknown status' => ['', 'deleted', "Invalid value for field 'status': deleted"],
+    'a dash stage' => ['-', '', "The 'stage' column can't be cleared."],
+]);
+
+it('refuses a dash in the title, status and currency, and reads the stage of another organization as unknown', function (string $column) {
+    $result = ($this->import)(['title' => 'S', $column => '-']);
+
+    expect($result)->toBe(($this->fails)("The '{$column}' column can't be cleared."));
+})->with(['title', 'status', 'currency']);
+
+it('moves a won deal back to Lead when the status is Open, and drops its date', function () {
+    $deal = ($this->makeDeal)(['pipeline_stage_id' => pipelineStageNamed($this->org->id, 'Won')->id, 'status' => DealStatus::Won, 'won_at' => '2026-06-01 10:00:00']);
+
+    $result = ($this->import)(['id' => (string) $deal->id, 'status' => 'Open'], ImportMode::UpdateOnly);
+
+    $deal->refresh();
+
+    expect($result)->toBe($this->ok)
+        ->and(($this->stageName)($deal))->toBe('Lead')
+        ->and($deal->status)->toBe(DealStatus::Open)
+        ->and($deal->won_at)->toBeNull();
+});
+
+it('keeps the open stage of an open deal on an Open status and the stage of a deal without a status', function () {
+    $deal = ($this->makeDeal)(['pipeline_stage_id' => pipelineStageNamed($this->org->id, 'Negotiating')->id]);
+
+    expect(($this->import)(['id' => (string) $deal->id, 'status' => 'Open'], ImportMode::UpdateOnly))->toBe($this->ok)
+        ->and(($this->stageName)($deal->refresh()))->toBe('Negotiating')
+        ->and(($this->import)(['id' => (string) $deal->id, 'title' => 'Renamed'], ImportMode::UpdateOnly))->toBe($this->ok)
+        ->and(($this->stageName)($deal->refresh()))->toBe('Negotiating')
+        ->and($deal->title)->toBe('Renamed');
+});
+
+it('keeps the won date of a deal that stays won, and writes no history', function () {
+    $deal = ($this->makeDeal)(['pipeline_stage_id' => pipelineStageNamed($this->org->id, 'Won')->id, 'status' => DealStatus::Won, 'won_at' => '2026-06-01 10:00:00']);
+    $historyBefore = DealStageChange::query()->withoutGlobalScopes()->where('deal_id', $deal->id)->count();
+
+    $result = ($this->import)([
+        'id' => (string) $deal->id, 'stage' => 'Won', 'status' => 'Won', 'won at (Africa/Tunis)' => '01-01-2020 09:00',
+    ], ImportMode::UpdateOnly);
+
+    expect($result)->toBe($this->ok)
+        ->and($deal->refresh()->won_at->toDateTimeString())->toBe('2026-06-01 10:00:00')
+        ->and(DealStageChange::query()->withoutGlobalScopes()->where('deal_id', $deal->id)->count())->toBe($historyBefore);
+});
+
+it('reads the lost reason of a lost deal', function () {
+    $tooExpensive = LostReason::factory()->create(['organization_id' => $this->org->id, 'name' => 'Too expensive']);
+    LostReason::factory()->create(['organization_id' => $this->org->id, 'name' => 'Old reason'])->delete();
+
+    $result = ($this->import)(['title' => 'L', 'status' => 'Lost', 'lost reason' => 'too expensive', 'lost reason note' => 'Chose B']);
+
+    $deal = ($this->dealTitled)('L');
+
+    expect($result)->toBe($this->ok)
+        ->and($deal->lost_reason_id)->toBe($tooExpensive->id)
+        ->and($deal->lost_reason_note)->toBe('Chose B');
+});
+
+it('refuses a lost reason it can not give', function (string $status, string $reason, string $note, string $message) {
+    LostReason::factory()->create(['organization_id' => $this->org->id, 'name' => 'Too expensive']);
+    LostReason::factory()->create(['organization_id' => $this->org->id, 'name' => 'Old reason'])->delete();
+    $globex = User::factory()->onboardingCompleted()->withPersonalOrganization()->create()->personalOrganization();
+    LostReason::factory()->create(['organization_id' => $globex->id, 'name' => 'Budget cut']);
+
+    $result = ($this->import)(['title' => 'L', 'status' => $status, 'lost reason' => $reason, 'lost reason note' => str_replace('{long}', str_repeat('a', 1001), $note)]);
+
+    expect($result)->toBe(($this->fails)($message))
+        ->and(($this->dealTitled)('L'))->toBeNull();
+})->with([
+    'a deleted reason' => ['Lost', 'Old reason', '', "No lost reason named 'Old reason'. Add it on the Lost reasons page first."],
+    'a reason of another organization' => ['Lost', 'Budget cut', '', "No lost reason named 'Budget cut'. Add it on the Lost reasons page first."],
+    'a reason on an open deal' => ['Open', 'Too expensive', '', 'A lost reason can only be given to a lost deal.'],
+    'a note on a deal without a status' => ['', '', 'Why', 'A lost reason can only be given to a lost deal.'],
+    'a note of 1001 characters' => ['Lost', '', '{long}', "The lost reason note can't be longer than 1000 characters."],
+]);
+
+it('accepts a note of exactly 1000 characters and clears reason and note with a dash', function () {
+    $reason = LostReason::factory()->create(['organization_id' => $this->org->id, 'name' => 'Too expensive']);
+
+    expect(($this->import)(['title' => 'L', 'status' => 'Lost', 'lost reason note' => str_repeat('n', 1000)]))->toBe($this->ok);
+
+    $deal = ($this->dealTitled)('L');
+    $deal->update(['lost_reason_id' => $reason->id]);
+
+    expect(($this->import)(['id' => (string) $deal->id, 'status' => 'Lost', 'lost reason' => '-', 'lost reason note' => '-'], ImportMode::UpdateOnly))->toBe($this->ok)
+        ->and($deal->refresh()->lost_reason_id)->toBeNull()
+        ->and($deal->lost_reason_note)->toBeNull();
+});
+
+it('keeps the deleted reason of a lost deal on re-import, and refuses it for another deal', function () {
+    $old = LostReason::factory()->create(['organization_id' => $this->org->id, 'name' => 'Old reason']);
+    $deal = ($this->makeDeal)(['pipeline_stage_id' => pipelineStageNamed($this->org->id, 'Lost')->id, 'status' => DealStatus::Lost, 'lost_at' => '2026-06-01 10:00:00', 'lost_reason_id' => $old->id]);
+    $other = ($this->makeDeal)(['pipeline_stage_id' => pipelineStageNamed($this->org->id, 'Lost')->id, 'status' => DealStatus::Lost, 'lost_at' => '2026-06-01 10:00:00']);
+    $old->delete();
+
+    expect(($this->import)(['id' => (string) $deal->id, 'status' => 'Lost', 'lost reason' => 'Old reason'], ImportMode::UpdateOnly))->toBe($this->ok)
+        ->and($deal->refresh()->lost_reason_id)->toBe($old->id)
+        ->and(($this->import)(['id' => (string) $other->id, 'status' => 'Lost', 'lost reason' => 'Old reason'], ImportMode::UpdateOnly))
+        ->toBe(($this->fails)("No lost reason named 'Old reason'. Add it on the Lost reasons page first."))
+        ->and($other->refresh()->lost_reason_id)->toBeNull();
+});
+
+it('checks the title, value, currency and expected close date', function (string $title, string $value, string $currency, string $date, ?string $error) {
+    $result = ($this->import)(['title' => str_replace(['{256}'], [str_repeat('t', 256)], $title), 'value' => $value, 'currency' => $currency, 'expected close date' => $date]);
+
+    expect($result)->toBe($error === null ? $this->ok : ($this->fails)($error));
+
+    if ($error === null) {
+        expect(Deal::forOrganization($this->org->id)->count())->toBe(1);
+    } else {
+        expect(Deal::forOrganization($this->org->id)->count())->toBe(0);
+    }
+})->with([
+    'no title' => ['', '10', '', '', 'Title is required.'],
+    'a title of 256 characters' => ['{256}', '', '', '', "The title can't be longer than 255 characters."],
+    'a value over the limit' => ['T', '100000000', '', '', "Invalid value for field 'value': 100000000"],
+    'a negative value' => ['T', '-5', '', '', "Invalid value for field 'value': -5"],
+    'three decimals' => ['T', '10.555', '', '', "Invalid value for field 'value': 10.555"],
+    'the largest value and a lowercase currency' => ['T', '99999999.99', 'eur', '', null],
+    'another currency' => ['T', '10', 'USD', '', 'This value is in USD, but deals are in EUR. Convert the value, then write EUR or leave the currency blank.'],
+    'a currency that is no code' => ['T', '10', 'dollars', '', "Invalid value for field 'currency': dollars"],
+    'an impossible date' => ['T', '', '', '31-02-2027', "Invalid value for field 'expected close date': 31-02-2027"],
+]);
+
+it('stores the largest value and a title of 255 characters', function () {
+    expect(($this->import)(['title' => str_repeat('t', 255), 'value' => '99999999.99']))->toBe($this->ok)
+        ->and(Deal::forOrganization($this->org->id)->sole()->value)->toBe('99999999.99');
+});
+
+it('keeps what a blank cell leaves and clears what a dash names, on update', function () {
+    $ana = Contact::factory()->create(['organization_id' => $this->org->id, 'name' => 'Ana Ruiz', 'email' => 'ana@client.test']);
+    $client = Company::factory()->create(['organization_id' => $this->org->id, 'name' => 'Client SA']);
+    $deal = ($this->makeDeal)([
+        'value' => '500.00', 'expected_close_date' => '2027-03-01', 'notes' => 'Call back', 'contact_id' => $ana->id,
+        'company_id' => $client->id, 'owner_id' => $this->sam->id,
+    ]);
+
+    $result = ($this->import)([
+        'id' => (string) $deal->id, 'value' => '', 'expected close date' => '-', 'notes' => '-', 'contact email' => '-', 'company' => '-', 'owner' => '-',
+    ], ImportMode::UpdateOnly);
+
+    $deal->refresh();
+
+    expect($result)->toBe($this->ok)
+        ->and($deal->value)->toBe('500.00')
+        ->and($deal->expected_close_date)->toBeNull()
+        ->and($deal->notes)->toBeNull()
+        ->and($deal->contact_id)->toBeNull()
+        ->and($deal->company_id)->toBeNull()
+        ->and($deal->owner_id)->toBeNull();
+});
+
+it('clears the value with a dash and counts an update that changes nothing', function () {
+    $deal = ($this->makeDeal)(['value' => '500.00']);
+    $service = ($this->service)(ImportMode::UpdateOnly);
+
+    expect($service->processRow(['id' => (string) $deal->id, 'value' => '-']))->toBe($this->ok)
+        ->and($deal->refresh()->value)->toBeNull()
+        ->and($service->processRow(['id' => (string) $deal->id]))->toBe($this->ok)
+        ->and($service->updatedDealsCount())->toBe(2);
+});
+
+it('follows the mode and the id', function (ImportMode $mode, string $id, ?string $error, string $outcome) {
+    $mine = ($this->makeDeal)(['title' => 'Mine']);
+    $globex = User::factory()->onboardingCompleted()->withPersonalOrganization()->create()->personalOrganization();
+    $theirs = Deal::factory()->create(['organization_id' => $globex->id, 'title' => 'Theirs']);
+    $id = str_replace(['{mine}', '{theirs}'], [(string) $mine->id, (string) $theirs->id], $id);
+    $service = ($this->service)($mode);
+
+    $result = $service->processRow(['id' => $id, 'title' => 'New one']);
+
+    expect($result)->toBe($error === null ? $this->ok : ($this->fails)(str_replace(['{mine}', '{theirs}'], [(string) $mine->id, (string) $theirs->id], $error)))
+        ->and(Deal::forOrganization($this->org->id)->where('title', 'New one')->count())->toBe($outcome === 'none' ? 0 : 1)
+        ->and($mine->refresh()->title)->toBe($outcome === 'updated' ? 'New one' : 'Mine')
+        ->and($theirs->refresh()->title)->toBe('Theirs')
+        ->and($service->updatedDealsCount())->toBe($outcome === 'updated' ? 1 : 0);
+})->with([
+    'create only, an existing id' => [ImportMode::CreateOnly, '{mine}', 'A deal with id {mine} already exists.', 'none'],
+    'create only, an id of another organization' => [ImportMode::CreateOnly, '{theirs}', null, 'created'],
+    'create only, a word' => [ImportMode::CreateOnly, 'abc', null, 'created'],
+    'create only, blank' => [ImportMode::CreateOnly, '', null, 'created'],
+    'update only, blank' => [ImportMode::UpdateOnly, '', 'An id is required to update a deal.', 'none'],
+    'update only, an id of another organization' => [ImportMode::UpdateOnly, '{theirs}', 'No deal with id {theirs}.', 'none'],
+    'update only, a 19-digit id' => [ImportMode::UpdateOnly, '9999999999999999999', "Invalid value for field 'id': 9999999999999999999", 'none'],
+    'update only, a word' => [ImportMode::UpdateOnly, 'abc', "Invalid value for field 'id': abc", 'none'],
+    'create and update, blank' => [ImportMode::CreateAndUpdate, '', null, 'created'],
+    'create and update, my id' => [ImportMode::CreateAndUpdate, '{mine}', null, 'updated'],
+    'create and update, an unknown id' => [ImportMode::CreateAndUpdate, '987654', 'No deal with id 987654.', 'none'],
+]);
+
+it('resolves the contact of a deal', function (string $id, string $email, string $name, string|int|null $expected) {
+    $ana = Contact::factory()->create(['organization_id' => $this->org->id, 'name' => 'Ana Ruiz', 'email' => 'ana@client.test']);
+    Contact::factory()->count(2)->create(['organization_id' => $this->org->id, 'name' => 'Lee']);
+    $erased = Contact::factory()->erased()->create(['organization_id' => $this->org->id]);
+    $merged = Contact::factory()->mergedInto($ana)->create(['name' => 'Ann Ruiz']);
+    $tom = Contact::factory()->create(['organization_id' => $this->org->id, 'name' => 'Tom', 'email' => 'tom@client.test']);
+    $tom->delete();
+
+    $map = ['{ana}' => (string) $ana->id, '{erased}' => (string) $erased->id, '{merged}' => (string) $merged->id];
+    $result = ($this->import)(['title' => 'C', 'contact id' => strtr($id, $map), 'contact email' => $email, 'contact' => $name]);
+    $deal = ($this->dealTitled)('C');
+
+    if (is_string($expected) && str_starts_with($expected, '!')) {
+        expect($result)->toBe(($this->fails)(strtr(substr($expected, 1), [...$map, '{anaId}' => (string) $ana->id])))
+            ->and($deal)->toBeNull();
+
+        return;
+    }
+
+    expect($result)->toBe($this->ok)->and($deal->contact_id)->toBe($ana->id);
+})->with([
+    'the id decides over the other cells' => ['{ana}', 'wrong@x.test', 'Nobody', 1],
+    'the name, ignoring case' => ['', '', 'ana ruiz', 1],
+    'the email, ignoring case' => ['', 'ANA@client.test', '', 1],
+    'two contacts of that name' => ['', '', 'Lee', '!Several contacts are named Lee. Use the contact id or email to choose.'],
+    'an unknown name' => ['', '', 'Zoe', '!No contact named Zoe.'],
+    'an unknown email' => ['', 'zoe@client.test', '', "!No contact with email 'zoe@client.test'."],
+    'an erased contact' => ['{erased}', '', '', "!The contact with id {erased} was erased and can't be linked to a deal."],
+    'a merged contact' => ['{merged}', '', '', '!The contact with id {merged} was merged into Ana Ruiz (id {anaId}). Use that contact instead.'],
+    'a contact in the trash' => ['', 'tom@client.test', '', "!The contact with email 'tom@client.test' is in the trash. Restore it first."],
+    'an id that is no number' => ['1x', '', '', "!Invalid value for field 'contact id': 1x"],
+    'an id that is too long' => ['99999999999999999999', '', '', "!Invalid value for field 'contact id': 99999999999999999999"],
+    'an unknown id' => ['987654', '', '', '!No contact with id 987654.'],
+]);
+
+it('keeps the contact and company of a deal that are in the trash when the row names them', function () {
+    $tom = Contact::factory()->create(['organization_id' => $this->org->id, 'name' => 'Tom', 'email' => 'tom@client.test']);
+    $old = Company::factory()->create(['organization_id' => $this->org->id, 'name' => 'Old Ltd']);
+    $deal = ($this->makeDeal)(['contact_id' => $tom->id, 'company_id' => $old->id]);
+    $tom->delete();
+    $old->delete();
+
+    expect(($this->import)(['id' => (string) $deal->id, 'contact id' => (string) $tom->id, 'company id' => (string) $old->id], ImportMode::UpdateOnly))->toBe($this->ok)
+        ->and(($this->import)(['id' => (string) $deal->id, 'contact email' => 'TOM@client.test', 'company' => 'old ltd'], ImportMode::UpdateOnly))->toBe($this->ok)
+        ->and($deal->refresh()->contact_id)->toBe($tom->id)
+        ->and($deal->company_id)->toBe($old->id)
+        ->and(($this->import)(['id' => (string) $deal->id, 'contact' => 'Tom'], ImportMode::UpdateOnly))->toBe($this->ok)
+        ->and($deal->refresh()->contact_id)->toBe($tom->id);
+
+    $other = ($this->makeDeal)();
+
+    expect(($this->import)(['id' => (string) $other->id, 'contact id' => (string) $tom->id], ImportMode::UpdateOnly))
+        ->toBe(($this->fails)("The contact with id {$tom->id} is in the trash. Restore it first."))
+        ->and(($this->import)(['id' => (string) $other->id, 'company id' => (string) $old->id], ImportMode::UpdateOnly))
+        ->toBe(($this->fails)("The company with id {$old->id} is in the trash. Restore it first."));
+});
+
+it('gives a new deal the only company of its contact, and no company when there are several', function () {
+    $ana = Contact::factory()->create(['organization_id' => $this->org->id, 'email' => 'ana@client.test']);
+    $ben = Contact::factory()->create(['organization_id' => $this->org->id, 'email' => 'ben@client.test']);
+    $one = Company::factory()->create(['organization_id' => $this->org->id]);
+    $two = Company::factory()->create(['organization_id' => $this->org->id]);
+    $ana->companies()->attach($one);
+    $ben->companies()->attach([$one->id, $two->id]);
+
+    ($this->import)(['title' => 'A', 'contact email' => 'ana@client.test']);
+    ($this->import)(['title' => 'B', 'contact email' => 'ben@client.test']);
+    ($this->import)(['title' => 'C', 'contact email' => 'ana@client.test', 'company' => '-']);
+
+    expect(($this->dealTitled)('A')->company_id)->toBe($one->id)
+        ->and(($this->dealTitled)('B')->company_id)->toBeNull()
+        ->and(($this->dealTitled)('C')->company_id)->toBeNull();
+});
+
+it('resolves the company of a deal', function (string $id, string $name, string $site, string $expected) {
+    $client = Company::factory()->create(['organization_id' => $this->org->id, 'name' => 'Client SA']);
+    $acmeCom = Company::factory()->create(['organization_id' => $this->org->id, 'name' => 'Acme', 'website' => 'https://acme.com']);
+    $acmeFr = Company::factory()->create(['organization_id' => $this->org->id, 'name' => 'Acme', 'website' => 'https://acme.fr']);
+    $merged = Company::factory()->mergedInto($client)->create(['name' => 'Client']);
+    $trashed = Company::factory()->create(['organization_id' => $this->org->id, 'name' => 'Gone Ltd']);
+    $trashed->delete();
+
+    $map = ['{client}' => (string) $client->id, '{merged}' => (string) $merged->id, '{trashed}' => (string) $trashed->id];
+    $result = ($this->import)(['title' => 'K', 'company id' => strtr($id, $map), 'company' => $name, 'company website' => $site]);
+    $deal = ($this->dealTitled)('K');
+
+    if (str_starts_with($expected, '!')) {
+        expect($result)->toBe(($this->fails)(strtr(substr($expected, 1), $map)))
+            ->and($deal)->toBeNull();
+
+        return;
+    }
+
+    expect($result)->toBe($this->ok)
+        ->and($deal->company_id)->toBe(['client' => $client->id, 'acmeFr' => $acmeFr->id][$expected]);
+})->with([
+    'a name, ignoring case' => ['', 'client sa', '', 'client'],
+    'two companies of that name' => ['', 'Acme', '', '!Several companies are named Acme. Add the company website to choose.'],
+    'a name and its website' => ['', 'Acme', 'acme.fr', 'acmeFr'],
+    'an unknown name' => ['', 'Nope Ltd', '', '!No company named Nope Ltd.'],
+    'an unknown website' => ['', '', 'nope.example', '!No company with the website nope.example.'],
+    'a merged company' => ['{merged}', '', '', '!The company with id {merged} was merged into Client SA (id {client}). Use that company instead.'],
+    'a company in the trash' => ['{trashed}', '', '', '!The company with id {trashed} is in the trash. Restore it first.'],
+    'an id that is no number' => ['1x', '', '', "!Invalid value for field 'company id': 1x"],
+    'an unknown id' => ['987654', '', '', '!No company with id 987654.'],
+    'the id decides over the name' => ['{client}', 'Nope Ltd', '', 'client'],
+]);
+
+it('gives a created deal the importer as owner without an owner column, and refuses an unknown owner', function () {
+    expect(($this->import)(['title' => 'A']))->toBe($this->ok)
+        ->and(($this->dealTitled)('A')->owner_id)->toBe($this->owner->id)
+        ->and(($this->import)(['title' => 'B', 'owner' => 'sam@acme.test']))->toBe($this->ok)
+        ->and(($this->dealTitled)('B')->owner_id)->toBe($this->sam->id)
+        ->and(($this->import)(['title' => 'C', 'owner' => 'nobody@acme.test']))->toBe(($this->fails)("No member of this organization has the email 'nobody@acme.test'."))
+        ->and(($this->dealTitled)('C'))->toBeNull();
+});
+
+it('reads the headers of the file', function () {
+    $service = ($this->service)();
+    $headers = ['Title ', 'VALUE', 'Won At (Africa/Tunis)', 'lost at', 'Created at (UTC)', 'updated at', 'ID', '_row_number', '_error', 'Pipeline', 'Colour'];
+
+    expect($service->canonicalHeaders($headers))->toBe(['title', 'value', 'won at', 'lost at', 'created at', 'updated at', 'id', '_row_number', '_error', 'Pipeline', 'Colour'])
+        ->and($service->ignoredColumns($headers))->toBe(['"Pipeline"', '"Colour"'])
+        ->and($service->duplicatedColumn($headers))->toBeNull()
+        ->and($service->duplicatedColumn(['title', 'Title ']))->toBe('title')
+        ->and($service->duplicatedColumn(['title', 'created at', 'created at (UTC)', '_error', '_error']))->toBeNull();
+});
+
+it('writes through model events, so the segments of the contact are resynced', function () {
+    Segment::factory()->for($this->org)->published()->create();
+    Queue::fake([ResyncContactSegments::class]);
+    $ana = Contact::factory()->create(['organization_id' => $this->org->id, 'email' => 'ana@client.test']);
+
+    ($this->import)(['title' => 'Seg', 'contact email' => 'ana@client.test']);
+
+    Queue::assertPushed(ResyncContactSegments::class, fn (ResyncContactSegments $job): bool => $job->contactId === $ana->id);
+});
