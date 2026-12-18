@@ -30,6 +30,8 @@ class CalendarFeed extends Model
 
     public const FUTURE_DAYS = 365;
 
+    public const MAX_ISSUES_PER_HOUR = 10;
+
     protected $fillable = [
         'user_id',
         'organization_id',
@@ -107,5 +109,11 @@ class CalendarFeed extends Model
     public static function feedUrl(string $token): string
     {
         return route('calendar.feed', ['token' => $token]);
+    }
+
+    /** Delete the user's feed in the organization (the URL stops working at once) and return how many rows went. */
+    public static function deleteFor(int $userId, int $organizationId): int
+    {
+        return static::query()->where('user_id', $userId)->where('organization_id', $organizationId)->delete();
     }
 }

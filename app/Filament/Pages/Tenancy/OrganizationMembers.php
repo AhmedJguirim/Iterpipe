@@ -9,6 +9,7 @@ use App\Filament\Support\Concerns\ResolvesReadableTableRecordKeys;
 use App\Filament\Support\Concerns\SanitizesTableSearch;
 use App\Filament\Support\RecordKeyField;
 use App\Mail\OrganizationInvitationMail;
+use App\Models\CalendarFeed;
 use App\Models\Organization;
 use App\Models\OrganizationInvite;
 use App\Models\OrganizationUser;
@@ -206,6 +207,8 @@ class OrganizationMembers extends Page implements HasTable
 
                             $locked->deleteInvitesFor($record->user);
                             $locked->members()->detach($record->user_id);
+
+                            CalendarFeed::deleteFor($record->user_id, $locked->getKey());
 
                             return OrganizationRole::from($current);
                         });

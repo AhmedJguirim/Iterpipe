@@ -5,11 +5,15 @@ namespace App\Filament\Pages\Auth;
 use App\Actions\Account\ChangePassword;
 use App\Actions\Account\DeleteUserAccount;
 use App\Filament\Support\GuardedRichEditor;
+use App\Models\CalendarFeed;
+use App\Models\Organization;
 use App\Models\User;
 use App\Support\Auth\EmailChanges;
 use App\Support\Auth\UniqueUserEmail;
 use App\Support\Mail\EmailSignature;
 use App\Support\NotificationText;
+use App\Support\Security\ClaimedCount;
+use App\Support\Security\SecurityLog;
 use Closure;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Filament\Actions\Action;
@@ -24,21 +28,37 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use LogicException;
 use SensitiveParameter;
+use Throwable;
 
 /**
- * The panel profile page: name, email (SEC-56 pending change), task reminder mails, email signature (FEAT-192), password, the second factor and account deletion (SEC-27); an unverified user only gets the profile, notification, signature and pending-change sections (FEAT-151).
+ * The panel profile page: name, email (SEC-56 pending change), task reminder mails, email signature (FEAT-192), password, the second factor, one private calendar feed URL per organization (FEAT-246) and account deletion (SEC-27); an unverified user only gets the profile, notification, signature and pending-change sections (FEAT-151).
  */
 class EditProfile extends BaseEditProfile
 {
     protected ?string $requestedEmail = null;
+
+    /**
+     * The plain feed URL of the last create / regenerate, kept only for this page view (never stored, logged or notified).
+     */
+    #[Locked]
+    public ?string $calendarFeedUrl = null;
+
+    #[Locked]
+    public ?int $calendarFeedUrlOrganizationId = null;
+
+    /** @var Collection<int, CalendarFeed>|null */
+    protected ?Collection $calendarFeedsByOrganization = null;
 
     /**
      * Unverified users may open the profile to fix a mistyped address (FEAT-151); every other panel page still requires a verified email.
@@ -190,6 +210,7 @@ class EditProfile extends BaseEditProfile
             ...($isVerified ? [
                 $this->getPasswordComponent(),
                 ...Arr::wrap($this->getMultiFactorAuthenticationContentComponent()),
+                $this->getCalendarFeedComponent(),
                 $this->getDeleteAccountComponent(),
             ] : []),
         ]);
@@ -267,6 +288,200 @@ class EditProfile extends BaseEditProfile
                 app(ChangePassword::class)->handle($this->getUser(), $data['password']);
 
                 Notification::make()->success()->title('Password updated. You are signed out on your other devices.')->send();
+            });
+    }
+
+    /**
+     * The signed-in user's feeds keyed by organization id, read once per request and forgotten after every write.
+     *
+     * @return Collection<int, CalendarFeed>
+     */
+    protected function calendarFeeds(): Collection
+    {
+        return $this->calendarFeedsByOrganization ??= CalendarFeed::query()
+            ->where('user_id', $this->getUser()->getKey())
+            ->get()
+            ->keyBy('organization_id');
+    }
+
+    /**
+     * One block per organization the user belongs to: each has its own private feed URL (FEAT-246).
+     */
+    protected function getCalendarFeedComponent(): Component
+    {
+        $organizations = $this->getUser()->organizations()->orderBy('organizations.name')->get();
+
+        return Section::make('Calendar feed')
+            ->key('calendarFeedSection')
+            ->description('See your open tasks with a due date in Google Calendar, Apple Calendar or Outlook. Each organization has its own private URL. Only the task title and a link back to the task are shared.')
+            ->schema($organizations->map(fn (Organization $organization): Component => $this->getCalendarFeedOrganizationComponent($organization))->all());
+    }
+
+    protected function getCalendarFeedOrganizationComponent(Organization $organization): Component
+    {
+        return Section::make($organization->name)
+            ->key('calendarFeedOrganization'.$organization->id)
+            ->compact()
+            ->schema([
+                TextEntry::make('calendarFeedStatus'.$organization->id)
+                    ->hiddenLabel()
+                    ->state(function () use ($organization): string {
+                        $feed = $this->calendarFeeds()->get($organization->id);
+
+                        if ($feed === null) {
+                            return 'No feed URL yet.';
+                        }
+
+                        $lastRead = $feed->last_used_at === null
+                            ? 'never'
+                            : $feed->last_used_at->copy()->setTimezone(Organization::validTimezoneOrUtc($organization->timezone))->format('M j, Y g:i A');
+
+                        return 'A feed URL is active. Last read by a calendar app: '.$lastRead.'.';
+                    }),
+                TextEntry::make('calendarFeedUrl'.$organization->id)
+                    ->label('Your feed URL')
+                    ->state(fn (): ?string => $this->calendarFeedUrl)
+                    ->copyable()
+                    ->helperText('Copy it now and add it to your calendar app as a calendar from a URL. It is shown only once: we keep no copy of it. Anyone who has this URL can see your task titles.')
+                    ->visible(fn (): bool => $this->calendarFeedUrl !== null && $this->calendarFeedUrlOrganizationId === $organization->id),
+            ])
+            ->footerActions([
+                $this->getIssueCalendarFeedAction($organization),
+                $this->getDeleteCalendarFeedAction($organization),
+            ]);
+    }
+
+    /**
+     * Creates or replaces the signed-in user's own feed in an organization the server captured from their memberships
+     * (no action arguments): the issues are capped per user and hour, the membership is re-read and the feed written under
+     * the organization row lock that Leave and Remove take (so a removal can never slip in between), and the plain URL only
+     * goes into the locked page property.
+     */
+    protected function getIssueCalendarFeedAction(Organization $organization): Action
+    {
+        $hasFeed = fn (): bool => $this->calendarFeeds()->has($organization->id);
+
+        return Action::make('issueCalendarFeed')
+            ->label(fn (): string => $hasFeed() ? 'Regenerate URL' : 'Create feed URL')
+            ->requiresConfirmation($hasFeed)
+            ->modalHidden(fn (): bool => ! $hasFeed())
+            ->modalHeading('Regenerate the feed URL?')
+            ->modalDescription('The current URL stops working at once. Calendar apps that use it stop updating until you give them the new URL.')
+            ->modalSubmitActionLabel('Regenerate URL')
+            ->action(function () use ($organization): void {
+                $user = $this->getUser();
+
+                $notMember = function () use ($organization): void {
+                    Notification::make()
+                        ->danger()
+                        ->title('Feed URL not created')
+                        ->body(NotificationText::plain('You are no longer a member of '.$organization->name.'.'))
+                        ->send();
+                };
+
+                if (! $user->unsetRelation('organizations')->isMemberOf($organization->id)) {
+                    $notMember();
+
+                    return;
+                }
+
+                $claim = ClaimedCount::take('calendar-feed-issue:'.$user->getKey(), 3600);
+
+                if ($claim->count > CalendarFeed::MAX_ISSUES_PER_HOUR) {
+                    $claim->giveBack();
+                    $minutes = max(1, (int) ceil(RateLimiter::availableIn('calendar-feed-issue:'.$user->getKey()) / 60));
+
+                    Notification::make()
+                        ->danger()
+                        ->title('Feed URL not created')
+                        ->body(NotificationText::plain('You created too many feed URLs in the last hour. Try again in '.$minutes.' '.Str::plural('minute', $minutes).'.'))
+                        ->send();
+
+                    return;
+                }
+
+                try {
+                    $issued = DB::transaction(function () use ($user, $organization): ?array {
+                        $locked = Organization::query()->whereKey($organization->getKey())->lockForUpdate()->first();
+
+                        $isMember = $locked !== null && DB::table('organization_user')
+                            ->where('organization_id', $locked->getKey())
+                            ->where('user_id', $user->getKey())
+                            ->exists();
+
+                        if (! $isMember) {
+                            return null;
+                        }
+
+                        $existed = CalendarFeed::query()->where('user_id', $user->getKey())->where('organization_id', $locked->getKey())->exists();
+
+                        return ['existed' => $existed, 'token' => CalendarFeed::issueFor($user, $locked)];
+                    });
+                } catch (Throwable $exception) {
+                    $claim->giveBack();
+
+                    throw $exception;
+                }
+
+                if ($issued === null) {
+                    $claim->giveBack();
+                    $notMember();
+
+                    return;
+                }
+
+                ['existed' => $existed, 'token' => $token] = $issued;
+
+                $this->calendarFeedsByOrganization = null;
+                $this->calendarFeedUrl = CalendarFeed::feedUrl($token);
+                $this->calendarFeedUrlOrganizationId = $organization->id;
+
+                SecurityLog::info($existed ? 'calendar_feed.regenerated' : 'calendar_feed.created', $user, ['feed_organization_id' => $organization->id]);
+
+                Notification::make()
+                    ->success()
+                    ->title(NotificationText::plain($existed ? 'New feed URL created. The old URL no longer works.' : 'Feed URL created. Copy it now: it is shown only once.'))
+                    ->send();
+            });
+    }
+
+    /**
+     * Deletes only the signed-in user's own feed row in the organization; a second delete says it is already gone.
+     */
+    protected function getDeleteCalendarFeedAction(Organization $organization): Action
+    {
+        return Action::make('deleteCalendarFeed')
+            ->label('Delete feed URL')
+            ->color('danger')
+            ->requiresConfirmation()
+            ->modalHeading('Delete the feed URL?')
+            ->modalDescription(fn (): string => 'The URL stops working at once and your calendar app stops showing tasks from '.$organization->name.'.')
+            ->modalSubmitActionLabel('Delete feed URL')
+            ->visible(fn (): bool => $this->calendarFeeds()->has($organization->id))
+            ->action(function () use ($organization): void {
+                $user = $this->getUser();
+
+                $deleted = CalendarFeed::deleteFor($user->getKey(), $organization->getKey());
+
+                $this->calendarFeedsByOrganization = null;
+
+                if ($deleted === 0) {
+                    Notification::make()->info()->title('This feed URL was already deleted.')->send();
+
+                    return;
+                }
+
+                SecurityLog::info('calendar_feed.deleted', $user, ['feed_organization_id' => $organization->id]);
+
+                if ($this->calendarFeedUrlOrganizationId === $organization->id) {
+                    $this->calendarFeedUrl = null;
+                    $this->calendarFeedUrlOrganizationId = null;
+                }
+
+                Notification::make()
+                    ->success()
+                    ->title(NotificationText::plain('Feed URL deleted. Your calendar app gets no more tasks from '.$organization->name.'.'))
+                    ->send();
             });
     }
 

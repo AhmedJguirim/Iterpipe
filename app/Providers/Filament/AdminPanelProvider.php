@@ -9,6 +9,7 @@ use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\Auth\Register;
 use App\Filament\Pages\Tenancy\EditOrganization;
 use App\Filament\Pages\Tenancy\RegisterOrganization;
+use App\Models\CalendarFeed;
 use App\Models\Organization;
 use App\Models\User;
 use App\Support\NotificationText;
@@ -117,6 +118,8 @@ class AdminPanelProvider extends PanelProvider
                             }
 
                             $locked->members()->detach($user->id);
+
+                            CalendarFeed::deleteFor($user->id, $locked->getKey());
 
                             $locked->deleteInvitesFor($user);
 
