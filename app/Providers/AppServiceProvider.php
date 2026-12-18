@@ -170,6 +170,7 @@ class AppServiceProvider extends ServiceProvider
         $this->configureInvoicePdfRateLimiting();
         $this->configureCspReportRateLimiting();
         $this->configureTaskMailUnsubscribeRateLimiting();
+        $this->configureCalendarFeedRateLimiting();
         $this->configureQueueWaitAlert();
         $this->configureCacheObjectReport();
     }
@@ -285,6 +286,26 @@ class AppServiceProvider extends ServiceProvider
             return [
                 Limit::perMinute(20)->by('minute|'.$request->ip())->response($refuse),
                 Limit::perHour(200)->by('hour|'.$request->ip())->response($refuse),
+            ];
+        });
+    }
+
+    /**
+     * A calendar feed URL takes 60 requests an hour per token and 1,000 an hour per IP (FEAT-245). The per-token budget comes first
+     * because calendar services fetch many users' feeds from shared IPs; the per-IP budget bounds token guessing.
+     */
+    protected function configureCalendarFeedRateLimiting(): void
+    {
+        RateLimiter::for('calendar-feed', function (Request $request): array {
+            $refuse = function (Request $request, array $headers): Response {
+                $minutes = max(1, (int) ceil(((int) ($headers['Retry-After'] ?? 60)) / 60));
+
+                return response('Too many requests for this calendar feed. Try again in '.$minutes.' '.Str::plural('minute', $minutes).'.', 429, $headers + ['Content-Type' => 'text/plain; charset=utf-8']);
+            };
+
+            return [
+                Limit::perHour(60)->by('token|'.hash('sha256', (string) $request->route('token')))->response($refuse),
+                Limit::perHour(1000)->by('ip|'.$request->ip())->response($refuse),
             ];
         });
     }

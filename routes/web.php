@@ -10,6 +10,7 @@ use App\Http\Controllers\QuotePdfController;
 use App\Http\Controllers\RobotsTxtController;
 use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\TagsController;
+use App\Http\Controllers\TaskCalendarFeedController;
 use App\Http\Controllers\UnsubscribeTaskMailsController;
 use App\Http\Middleware\HandleInertiaRequests;
 use Filament\Facades\Filament;
@@ -48,6 +49,13 @@ Route::post('task-emails/unsubscribe/{id}/{hash}', [UnsubscribeTaskMailsControll
     ->withoutMiddleware([PreventRequestForgery::class])
     ->middleware(['signed', 'throttle:task-mail-unsubscribe'])
     ->name('task-mails.unsubscribe.store');
+
+// FEAT-245: a user's private calendar feed of open tasks. The token in the URL is the only credential; no session, no cookie, throttled per token and per IP.
+Route::get('calendar/{token}.ics', TaskCalendarFeedController::class)
+    ->where('token', '[A-Za-z0-9]{64}')
+    ->withoutMiddleware([PreventRequestForgery::class, StartSession::class, ShareErrorsFromSession::class, AuthenticateSession::class, AddQueuedCookiesToResponse::class])
+    ->middleware('throttle:calendar-feed')
+    ->name('calendar.feed');
 
 Route::get('robots.txt', RobotsTxtController::class)->name('robots');
 Route::get('sitemap.xml', SitemapController::class)->name('sitemap');
