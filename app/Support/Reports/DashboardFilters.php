@@ -7,16 +7,18 @@ use App\Support\LocalTime;
 use App\Support\Tenancy\CurrentOrganization;
 
 /**
- * The dashboard filters (period and owner) as safe values. The page filters travel in the URL, the session and the
+ * The dashboard filters (period, owner and slice) as safe values. The page filters travel in the URL, the session and the
  * Livewire payload, so they are forged input: every report widget reads them only through `fromPageFilters()`, which
  * turns anything invalid (a custom date that is not a real day or is outside 1900–2100 included) into the defaults (this month, everyone) and keeps an owner only when they are a current
- * member of the organization.
+ * member of the organization. The slice is read here too (a forged or foreign one becomes "no slice"); the home
+ * dashboard has no slice field and ignores it.
  */
 final readonly class DashboardFilters
 {
     private function __construct(
         public ReportPeriod $period,
         public ?int $ownerId,
+        public ?ReportSlice $slice,
     ) {}
 
     /**
@@ -26,7 +28,11 @@ final readonly class DashboardFilters
     {
         $filters = is_array($filters) ? $filters : [];
 
-        return new self(self::periodFrom($filters, $timezone), self::ownerFrom($filters['owner'] ?? null));
+        return new self(
+            self::periodFrom($filters, $timezone),
+            self::ownerFrom($filters['owner'] ?? null),
+            ReportSlice::fromFilterValue($filters['slice'] ?? null),
+        );
     }
 
     /**

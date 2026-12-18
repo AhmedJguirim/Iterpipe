@@ -2,8 +2,11 @@
 
 use App\Enums\OrganizationRole;
 use App\Enums\ReportPeriodPreset;
+use App\Enums\ReportSliceKind;
 use App\Filament\Pages\Dashboard;
 use App\Models\Organization;
+use App\Models\Segment;
+use App\Models\Tag;
 use App\Models\User;
 use App\Support\Reports\DashboardFilters;
 use App\Support\Reports\ReportPeriod;
@@ -178,3 +181,49 @@ test('every role uses the filters', function (OrganizationRole $role) {
 
     Livewire::test(Dashboard::class)->assertFormFieldVisible('period', 'filtersForm')->assertFormFieldVisible('owner', 'filtersForm');
 })->with([OrganizationRole::Owner, OrganizationRole::Admin, OrganizationRole::Member, OrganizationRole::Viewer]);
+
+test('the page filters carry the slice', function () {
+    $hot = Tag::factory()->create(['organization_id' => $this->org->id, 'name' => 'Hot']);
+
+    $with = DashboardFilters::fromPageFilters(['period' => 'this_month', 'slice' => 'tag:'.$hot->id]);
+    $without = DashboardFilters::fromPageFilters(['period' => 'this_month']);
+
+    expect($with->slice?->kind)->toBe(ReportSliceKind::Tag)
+        ->and($with->slice->id)->toBe($hot->id)
+        ->and($with->period->dates())->toBe($without->period->dates())
+        ->and($with->ownerId)->toBe($without->ownerId);
+});
+
+test('a forged slice in the page filters is dropped and the rest is kept', function (string $format, string $kind) {
+    $record = match ($kind) {
+        'other segment' => Segment::factory()->published()->create(['organization_id' => $this->carol->personalOrganization()->id]),
+        'draft segment' => Segment::factory()->create(['organization_id' => $this->org->id]),
+        default => Tag::factory()->create(['organization_id' => $this->org->id]),
+    };
+
+    $result = DashboardFilters::fromPageFilters(['period' => 'last_month', 'owner' => 'me', 'slice' => sprintf($format, $record->id)]);
+
+    expect($result->slice)->toBeNull()
+        ->and($result->period->preset)->toBe(ReportPeriodPreset::LastMonth)
+        ->and($result->period->dates())->toBe(['2026-09-01', '2026-09-30'])
+        ->and($result->ownerId)->toBe($this->alice->id);
+})->with([
+    'a segment of another organization' => ['segment:%s', 'other segment'],
+    'a draft segment' => ['segment:%s', 'draft segment'],
+    'trailing junk' => ['tag:%sx', 'tag'],
+]);
+
+test('an array slice in the page filters is dropped', function () {
+    $tag = Tag::factory()->create(['organization_id' => $this->org->id]);
+
+    $result = DashboardFilters::fromPageFilters(['period' => 'last_month', 'owner' => 'me', 'slice' => ['tag:'.$tag->id]]);
+
+    expect($result->slice)->toBeNull()
+        ->and($result->period->preset)->toBe(ReportPeriodPreset::LastMonth)
+        ->and($result->ownerId)->toBe($this->alice->id);
+});
+
+test('no slice key means no slice', function () {
+    expect(DashboardFilters::fromPageFilters(['period' => 'this_month'])->slice)->toBeNull()
+        ->and(DashboardFilters::fromPageFilters(null)->slice)->toBeNull();
+});

@@ -1,0 +1,96 @@
+<?php
+
+namespace App\Support\Reports;
+
+use App\Enums\ReportSliceKind;
+use App\Models\CompanyType;
+use App\Models\Contact;
+use App\Models\Segment;
+use App\Models\Tag;
+use Illuminate\Database\Eloquent\Builder;
+
+/**
+ * A "slice" of the reports: one published segment, one tag or one company type of the current organization, read from
+ * the report page filters as `"<kind>:<id>"` (e.g. `segment:12`). The filter value is forged input: only a string that
+ * matches the pattern and names a record of the current organization (published segment, live tag, live company type)
+ * gives a slice, anything else is "no slice". FEAT-248 wires it into the Reports page and its widgets.
+ */
+final readonly class ReportSlice
+{
+    private const PATTERN = '/^(segment|tag|company-type):([1-9][0-9]{0,18})\z/';
+
+    private function __construct(
+        public ReportSliceKind $kind,
+        public int $id,
+        public string $name,
+    ) {}
+
+    public static function fromFilterValue(mixed $value): ?self
+    {
+        if (! is_string($value) || preg_match(self::PATTERN, $value, $matches) !== 1) {
+            return null;
+        }
+
+        $kind = ReportSliceKind::from($matches[1]);
+        $id = (int) $matches[2];
+
+        $name = match ($kind) {
+            ReportSliceKind::Segment => Segment::query()->where('is_published', true)->whereKey($id)->value('name'),
+            ReportSliceKind::Tag => Tag::query()->whereKey($id)->value('name'),
+            ReportSliceKind::CompanyType => CompanyType::query()->whereKey($id)->value('name'),
+        };
+
+        return is_string($name) ? new self($kind, $id, $name) : null;
+    }
+
+    public function filterValue(): string
+    {
+        return $this->kind->value.':'.$this->id;
+    }
+
+    /**
+     * The slices the current organization can pick, in Filament's grouped-options shape; an empty group is left out.
+     *
+     * @return array<string, array<string, string>>
+     */
+    public static function options(): array
+    {
+        $groups = [
+            ReportSliceKind::Segment->getLabel() => [ReportSliceKind::Segment, Segment::query()->where('is_published', true)],
+            ReportSliceKind::Tag->getLabel() => [ReportSliceKind::Tag, Tag::query()],
+            ReportSliceKind::CompanyType->getLabel() => [ReportSliceKind::CompanyType, CompanyType::query()],
+        ];
+
+        $options = [];
+
+        foreach ($groups as $label => [$kind, $query]) {
+            $group = [];
+
+            foreach ($query->select('id', 'name')->orderBy('name')->orderBy('id')->get() as $record) {
+                $group[$kind->value.':'.$record->id] = (string) $record->name;
+            }
+
+            if ($group !== []) {
+                $options[(string) $label] = $group;
+            }
+        }
+
+        return $options;
+    }
+
+    /**
+     * Narrows a contacts query to the contacts in this slice: the stored membership of the segment, the tag, or a live
+     * company of the type (the rule of the segment engine's "company type is any of").
+     *
+     * @param  Builder<Contact>  $contacts
+     * @return Builder<Contact>
+     */
+    public function constrainContacts(Builder $contacts): Builder
+    {
+        return match ($this->kind) {
+            ReportSliceKind::Segment => $contacts->whereHas('segments', fn (Builder $segments): Builder => $segments->whereKey($this->id)),
+            ReportSliceKind::Tag => $contacts->whereHas('tags', fn (Builder $tags): Builder => $tags->whereKey($this->id)),
+            ReportSliceKind::CompanyType => $contacts->whereHas('companies', fn (Builder $companies): Builder => $companies->where('company_type_id', $this->id)),
+        };
+    }
+}
