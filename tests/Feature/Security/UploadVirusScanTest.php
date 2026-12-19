@@ -6,9 +6,11 @@ use App\Filament\Pages\Tenancy\RegisterOrganization;
 use App\Filament\Resources\CatalogItems\Pages\ManageCatalogItems;
 use App\Filament\Resources\Companies\Pages\ListCompanies;
 use App\Filament\Resources\Contacts\Pages\ListContacts;
+use App\Filament\Resources\Deals\Pages\ListDeals;
 use App\Jobs\ProcessCatalogItemImportJob;
 use App\Jobs\ProcessCompanyImportJob;
 use App\Jobs\ProcessContactImportJob;
+use App\Jobs\ProcessDealImportJob;
 use App\Models\Organization;
 use App\Models\User;
 use App\Support\Security\UploadIsVirusFree;
@@ -208,6 +210,7 @@ test('an admin importing an infected file gets the field error and nothing is qu
     'contacts' => [ListContacts::class, 'importContacts', ProcessContactImportJob::class, 'contact-imports', 'contact_import'],
     'companies' => [ListCompanies::class, 'importCompanies', ProcessCompanyImportJob::class, 'company-imports', 'company_import'],
     'catalog items' => [ManageCatalogItems::class, 'importCatalogItems', ProcessCatalogItemImportJob::class, 'catalog-imports', 'catalog_import'],
+    'deals' => [ListDeals::class, 'importDeals', ProcessDealImportJob::class, 'deal-imports', 'deal_import'],
 ]);
 
 test('a member who may not import still cannot, and nothing is scanned', function () {

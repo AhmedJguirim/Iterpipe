@@ -32,7 +32,7 @@ trait ReportsImportResults
     /**
      * Whether the user who started the import may still import in its organization, read again now: a member removed,
      * demoted or gone meanwhile gets no failed-rows file and no notification. The `import` ability of a contact stands
-     * for the company and catalog item imports too: the three policies give it to the same roles (`PolicyMatrixTest`).
+     * for the company, catalog item and deal imports too: the four policies give it to the same roles (`PolicyMatrixTest`).
      */
     protected function userMayStillImport(User $user): bool
     {

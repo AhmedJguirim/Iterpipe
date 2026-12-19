@@ -6,6 +6,7 @@ use App\Jobs\ExportContactsJob;
 use App\Jobs\ProcessCatalogItemImportJob;
 use App\Jobs\ProcessCompanyImportJob;
 use App\Jobs\ProcessContactImportJob;
+use App\Jobs\ProcessDealImportJob;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Organization;
@@ -144,6 +145,8 @@ test('an import with failed rows that ends after the user lost access keeps no f
     'companies member' => [ProcessCompanyImportJob::class, 'company-imports/acme.csv', "name,website\n,initech.com\n", 'member'],
     'catalog detached' => [ProcessCatalogItemImportJob::class, 'catalog-imports/acme.csv', "name,unit price\n,10\n", 'detached'],
     'catalog member' => [ProcessCatalogItemImportJob::class, 'catalog-imports/acme.csv', "name,unit price\n,10\n", 'member'],
+    'deals detached' => [ProcessDealImportJob::class, 'deal-imports/acme.csv', "title,value\n,10\n", 'detached'],
+    'deals member' => [ProcessDealImportJob::class, 'deal-imports/acme.csv', "title,value\n,10\n", 'member'],
 ]);
 
 test('an import without failed rows sends no notification to a removed member but still imports', function (string $job, string $upload, string $csv) {

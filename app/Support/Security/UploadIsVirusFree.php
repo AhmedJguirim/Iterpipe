@@ -20,7 +20,7 @@ final class UploadIsVirusFree implements ValidationRule
     public const UNAVAILABLE_MESSAGE = 'The virus scan is not available right now, so this file cannot be accepted. Try again in a few minutes.';
 
     /**
-     * @param  string  $upload  the label written to the security log: organization_logo, contact_import, company_import or catalog_import
+     * @param  string  $upload  the label written to the security log: organization_logo, contact_import, company_import, catalog_import or deal_import
      */
     public function __construct(private string $upload) {}
 
