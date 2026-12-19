@@ -127,6 +127,19 @@ it('refuses a file that is too large and one of an unsupported type, and queues 
     Queue::assertNotPushed(ProcessCatalogItemImportJob::class);
 });
 
+it('refuses an .xls file by its extension, queues nothing, deletes the file and logs no queued import', function () {
+    $log = fakeSecurityLog();
+    ($this->actAs)(OrganizationRole::Admin);
+
+    Livewire::test(ManageCatalogItems::class)
+        ->callAction('importCatalogItems', ['file' => UploadedFile::fake()->create('catalog.xls', 10, 'application/vnd.ms-excel')])
+        ->assertNotified('Unsupported file type');
+
+    Queue::assertNotPushed(ProcessCatalogItemImportJob::class);
+    expect(Storage::disk('local')->files('catalog-imports'))->toBe([])
+        ->and(collect(securityLogEntries($log))->where('event', 'data.import_queued'))->toBeEmpty();
+});
+
 it('accepts a csv and an xlsx and refuses a csv with binary data at upload', function () {
     ($this->actAs)(OrganizationRole::Admin);
 

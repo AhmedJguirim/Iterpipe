@@ -82,6 +82,19 @@ it('refuses a file that is too large, and one of an unsupported type', function 
     Queue::assertNotPushed(ProcessCompanyImportJob::class);
 });
 
+it('refuses an .xls file by its extension, queues nothing, deletes the file and logs no queued import', function () {
+    $log = fakeSecurityLog();
+    ($this->actAs)(OrganizationRole::Admin);
+
+    Livewire::test(ListCompanies::class)
+        ->callAction('importCompanies', ['file' => UploadedFile::fake()->create('companies.xls', 10, 'application/vnd.ms-excel')])
+        ->assertNotified('Unsupported file type');
+
+    Queue::assertNotPushed(ProcessCompanyImportJob::class);
+    expect(Storage::disk('local')->files('company-imports'))->toBe([])
+        ->and(collect(securityLogEntries($log))->where('event', 'data.import_queued'))->toBeEmpty();
+});
+
 it('explains the separator, the date formats and that existing companies are kept', function () {
     ($this->actAs)(OrganizationRole::Admin);
 

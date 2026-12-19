@@ -175,12 +175,15 @@ test('the upload endpoint allow-list covers every accepted type of the contacts 
 test('an .xls upload is refused', function () {
     Storage::fake('local');
     Queue::fake();
+    $log = fakeSecurityLog();
 
     Livewire::test(ListContacts::class)
         ->callAction('importContacts', ['file' => UploadedFile::fake()->create('contacts.xls', 10, 'application/vnd.ms-excel')])
         ->assertNotified('Unsupported file type');
 
     Queue::assertNotPushed(ProcessContactImportJob::class);
+    expect(Storage::disk('local')->files('contact-imports'))->toBe([])
+        ->and(collect(securityLogEntries($log))->where('event', 'data.import_queued'))->toBeEmpty();
 });
 
 // Search
