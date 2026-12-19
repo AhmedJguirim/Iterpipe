@@ -16,11 +16,16 @@ use Illuminate\Database\Eloquent\Builder;
 
 /**
  * The team leaderboard: per member of the current organization, what they logged and closed in a report period, with a
- * total row. Three grouped aggregate queries (activities, tasks, deals) feed every row; records without an owner or
- * user are not counted anywhere. The deal figures follow the same rules as the dashboard KPIs (DashboardKpis).
+ * total row. Three grouped aggregate queries (activities, tasks, deals) feed every row; records without an owner are
+ * counted in a "No owner" row when no owner filter is set. The deal figures follow the same rules as the dashboard
+ * KPIs (DashboardKpis).
  */
 final class TeamActivity
 {
+    public const string NO_OWNER_KEY = 'no-owner';
+
+    private const int NO_OWNER_ID = 0;
+
     /**
      * @return array<string, array{member: string, is_total: bool, activities: int, activities_breakdown: string, tasks_completed: int, tasks_overdue: int, deals_created: int, deals_won: int, won_value: float, deals_lost: int, win_rate: string}>
      */
@@ -42,7 +47,7 @@ final class TeamActivity
 
         $unknownIds = array_values(array_filter(
             array_keys($figures),
-            fn (int $id): bool => ! array_key_exists($id, $members) && self::hasFigure($figures[$id]),
+            fn (int $id): bool => $id !== self::NO_OWNER_ID && ! array_key_exists($id, $members) && self::hasFigure($figures[$id]),
         ));
 
         if ($unknownIds !== []) {
@@ -77,7 +82,15 @@ final class TeamActivity
             $result["user-{$id}"] = self::present($row['member'], false, $row);
         }
 
-        $result['total'] = self::present('Total', true, self::sum($rows));
+        $totalled = $rows;
+
+        if ($ownerId === null && isset($figures[self::NO_OWNER_ID]) && self::hasFigure($figures[self::NO_OWNER_ID])) {
+            $noOwner = ['member' => 'No owner'] + $figures[self::NO_OWNER_ID];
+            $result[self::NO_OWNER_KEY] = self::present($noOwner['member'], false, $noOwner);
+            $totalled[self::NO_OWNER_ID] = $noOwner;
+        }
+
+        $result['total'] = self::present('Total', true, self::sum($totalled));
 
         return $result;
     }
@@ -91,7 +104,6 @@ final class TeamActivity
         $figures = [];
 
         $activities = Activity::query()
-            ->whereNotNull('user_id')
             ->when($ownerId !== null, fn (Builder $query): Builder => $query->where('user_id', $ownerId))
             ->whereBetween('occurred_at', [$from, $to])
             ->selectRaw('user_id, type, COUNT(*) AS activities_count')
@@ -106,12 +118,11 @@ final class TeamActivity
                 continue;
             }
 
-            $figures[(int) $row->user_id] ??= self::emptyFigures();
-            $figures[(int) $row->user_id]['types'][$type->value] = (int) $row->activities_count;
+            $figures[self::ownerBucket($row->user_id)] ??= self::emptyFigures();
+            $figures[self::ownerBucket($row->user_id)]['types'][$type->value] = (int) $row->activities_count;
         }
 
         $tasks = Task::query()
-            ->whereNotNull('owner_id')
             ->when($ownerId !== null, fn (Builder $query): Builder => $query->where('owner_id', $ownerId))
             ->selectRaw(
                 'owner_id, '.
@@ -124,13 +135,12 @@ final class TeamActivity
             ->get();
 
         foreach ($tasks as $row) {
-            $figures[(int) $row->owner_id] ??= self::emptyFigures();
-            $figures[(int) $row->owner_id]['tasks_completed'] = (int) $row->completed_count;
-            $figures[(int) $row->owner_id]['tasks_overdue'] = (int) $row->overdue_count;
+            $figures[self::ownerBucket($row->owner_id)] ??= self::emptyFigures();
+            $figures[self::ownerBucket($row->owner_id)]['tasks_completed'] = (int) $row->completed_count;
+            $figures[self::ownerBucket($row->owner_id)]['tasks_overdue'] = (int) $row->overdue_count;
         }
 
         $deals = Deal::query()
-            ->whereNotNull('owner_id')
             ->when($ownerId !== null, fn (Builder $query): Builder => $query->where('owner_id', $ownerId))
             ->selectRaw(
                 'owner_id, '.
@@ -150,14 +160,19 @@ final class TeamActivity
             ->get();
 
         foreach ($deals as $row) {
-            $figures[(int) $row->owner_id] ??= self::emptyFigures();
-            $figures[(int) $row->owner_id]['deals_created'] = (int) $row->created_count;
-            $figures[(int) $row->owner_id]['deals_won'] = (int) $row->won_count;
-            $figures[(int) $row->owner_id]['won_value'] = (float) $row->won_value;
-            $figures[(int) $row->owner_id]['deals_lost'] = (int) $row->lost_count;
+            $figures[self::ownerBucket($row->owner_id)] ??= self::emptyFigures();
+            $figures[self::ownerBucket($row->owner_id)]['deals_created'] = (int) $row->created_count;
+            $figures[self::ownerBucket($row->owner_id)]['deals_won'] = (int) $row->won_count;
+            $figures[self::ownerBucket($row->owner_id)]['won_value'] = (float) $row->won_value;
+            $figures[self::ownerBucket($row->owner_id)]['deals_lost'] = (int) $row->lost_count;
         }
 
         return $figures;
+    }
+
+    private static function ownerBucket(mixed $id): int
+    {
+        return $id === null ? self::NO_OWNER_ID : (int) $id;
     }
 
     /**

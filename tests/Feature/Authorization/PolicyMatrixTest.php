@@ -206,6 +206,23 @@ describe('policies', function () {
         'owner' => [OrganizationRole::Owner, true],
     ]);
 
+    it('lets members, admins and the owner export the team activity, and nobody else', function (OrganizationRole $role, bool $allowed) {
+        $user = ($this->userWith)($role);
+
+        expect(Gate::forUser($user)->allows('exportTeamActivity', $this->acme))->toBe($allowed);
+    })->with([
+        'viewer' => [OrganizationRole::Viewer, false],
+        'member' => [OrganizationRole::Member, true],
+        'admin' => [OrganizationRole::Admin, true],
+        'owner' => [OrganizationRole::Owner, true],
+    ]);
+
+    it('refuses the team activity export to a user of another organization', function () {
+        $stranger = User::factory()->onboardingCompleted()->withPersonalOrganization()->create();
+
+        expect(Gate::forUser($stranger)->allows('exportTeamActivity', $this->acme))->toBeFalse();
+    });
+
     it('lets only the owner export everything, and nobody without a tenant', function (OrganizationRole $role, bool $allowed) {
         $user = ($this->userWith)($role);
 

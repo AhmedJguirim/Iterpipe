@@ -504,6 +504,13 @@ describe('widgets', function () {
             ->and(($this->data)(ContactsOverTimeWidget::class, ['owner' => '1 OR 1=1']))->toBe($expected);
     });
 
+    test('the owner performance chart has no "No owner" bar', function () {
+        $chart = ($this->data)(OwnerPerformanceWidget::class);
+
+        expect($chart['labels'])->toBe(['Bob Brown', 'Alice Anders', 'Fred Former (no longer a member)'])
+            ->and($chart['datasets'][0]['data'])->toBe([2000.0, 1500.0, 300.0]);
+    });
+
     test('the average time to close is in days and the stats render without deals', function () {
         $filters = ['period' => ReportPeriodPreset::Custom->value, 'from' => '2020-01-01', 'to' => '2020-01-31'];
 

@@ -815,6 +815,7 @@ test('it consulting seeder gives the team activity leaderboard figures for this 
         ['Test User', 8, 'Call 3 · Email 2 · Meeting 2 · Message 1', 3],
         ['Demo Admin', 3, 'Call 1 · Meeting 1 · WhatsApp 1', 2],
         ['Demo Member', 2, 'Call 1 · Email 1', 2],
+        ['No owner', 0, '', 0],
         ['Total', 13, 'Call 5 · Email 3 · Meeting 3 · WhatsApp 1 · Message 1', 7],
     ])
         ->and($rowsOf(ReportPeriodPreset::LastMonth))->toBe([

@@ -32,8 +32,8 @@ class OwnerPerformanceWidget extends DashboardChartWidget
         $labels = [];
         $values = [];
 
-        foreach (TeamActivity::forPeriod($filters->period, $filters->ownerId) as $row) {
-            if ($row['is_total'] || $row['won_value'] <= 0) {
+        foreach (TeamActivity::forPeriod($filters->period, $filters->ownerId) as $key => $row) {
+            if ($key === TeamActivity::NO_OWNER_KEY || $row['is_total'] || $row['won_value'] <= 0) {
                 continue;
             }
 

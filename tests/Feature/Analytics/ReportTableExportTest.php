@@ -66,8 +66,100 @@ test('team activity is exported as xlsx for this month', function () {
         ['Bob Brown', 1, 'WhatsApp 1', 1, 0, 1, 1, 2000, '100% (1 of 1)'],
         ['Alice Anders', 4, 'Call 2 · Email 1 · Meeting 1', 1, 1, 3, 2, 1500, '67% (2 of 3)'],
         ['Fred Former (no longer a member)', 0, '', 0, 0, 0, 1, 300, '100% (1 of 1)'],
-        ['Total', 5, 'Call 2 · Email 1 · Meeting 1 · WhatsApp 1', 2, 1, 4, 4, 3800, '80% (4 of 5)'],
+        ['No owner', 1, 'Call 1', 0, 1, 1, 1, 5000, '100% (1 of 1)'],
+        ['Total', 6, 'Call 3 · Email 1 · Meeting 1 · WhatsApp 1', 2, 2, 5, 5, 8800, '83% (5 of 6)'],
     ]);
+});
+
+test('a member exports only their own row', function () {
+    $this->travelTo(TeamActivityFixture::now());
+    $team = TeamActivityFixture::build();
+    $this->actingAs($team->bob);
+
+    $component = ($this->exportTeam)();
+
+    $component->assertFileDownloaded('team-activity-2026-10-01-to-2026-10-31.xlsx', contentType: REPORT_EXPORT_XLSX);
+
+    expect(($this->exportRows)($component, 'xlsx'))->toEqual([
+        ['Member', 'Activities', 'Activities by type', 'Tasks done', 'Overdue tasks', 'New deals', 'Deals won', 'Won value (USD)', 'Win rate'],
+        ['Bob Brown', 1, 'WhatsApp 1', 1, 0, 1, 1, 2000, '100% (1 of 1)'],
+    ]);
+});
+
+test('a member export follows the period', function () {
+    $this->travelTo(TeamActivityFixture::now());
+    $team = TeamActivityFixture::build();
+    $this->actingAs($team->bob);
+
+    $component = ($this->exportTeam)([], ['period' => 'last_month']);
+
+    $component->assertFileDownloaded('team-activity-2026-09-01-to-2026-09-30.xlsx');
+
+    expect(($this->exportRows)($component, 'xlsx')[1])->toEqual(['Bob Brown', 0, '', 0, 0, 0, 0, 0, '—'])
+        ->and(($this->exportRows)($component, 'xlsx'))->toHaveCount(2);
+});
+
+test('a member forging the owner filter still gets only their own row', function (string $forged) {
+    $this->travelTo(TeamActivityFixture::now());
+    $team = TeamActivityFixture::build();
+    $this->actingAs($team->bob);
+
+    $component = ($this->exportTeam)([], ['owner' => $forged === 'alice' ? (string) $team->alice->id : $forged]);
+
+    $rows = ($this->exportRows)($component, 'xlsx');
+
+    expect($rows)->toHaveCount(2)
+        ->and($rows[1][0])->toBe('Bob Brown')
+        ->and(json_encode($rows))->not->toContain('Alice Anders')->not->toContain('No owner')->not->toContain('Total');
+})->with(['alice', 'junk' => '1 OR 1=1', 'zero' => '0']);
+
+test('the export modal tells a member what they get', function () {
+    $this->travelTo(TeamActivityFixture::now());
+    $team = TeamActivityFixture::build();
+
+    $this->actingAs($team->bob);
+
+    Livewire::test(TeamActivityWidget::class, ['pageFilters' => null])
+        ->mountAction(TestAction::make('exportTable')->table())
+        ->assertMountedActionModalSee('Exports your own row for the selected period. The owner filter does not apply.')
+        ->assertMountedActionModalDontSee('Exports the rows the table shows now');
+
+    $this->actingAs($team->alice);
+
+    Livewire::test(TeamActivityWidget::class, ['pageFilters' => null])
+        ->mountAction(TestAction::make('exportTable')->table())
+        ->assertMountedActionModalSee('Exports the rows the table shows now, with the period and owner filters applied.')
+        ->assertMountedActionModalDontSee('Exports your own row');
+});
+
+test('a removed member cannot export the team activity', function () {
+    $this->travelTo(TeamActivityFixture::now());
+    $team = TeamActivityFixture::build();
+    $this->actingAs($team->fred);
+
+    $component = Livewire::test(TeamActivityWidget::class, ['pageFilters' => null]);
+
+    $component->assertActionHidden(TestAction::make('exportTable')->table())
+        ->call('mountAction', 'exportTable', [], ['table' => true])
+        ->assertActionNotMounted()
+        ->call('callMountedAction');
+
+    expect(data_get($component->effects, 'download'))->toBeNull();
+});
+
+test('a user of another organization cannot export the team activity', function () {
+    $this->travelTo(TeamActivityFixture::now());
+    $team = TeamActivityFixture::build();
+    $this->actingAs($team->carol);
+
+    $component = Livewire::test(TeamActivityWidget::class, ['pageFilters' => null]);
+
+    $component->assertActionHidden(TestAction::make('exportTable')->table())
+        ->call('mountAction', 'exportTable', [], ['table' => true])
+        ->assertActionNotMounted()
+        ->call('callMountedAction');
+
+    expect(data_get($component->effects, 'download'))->toBeNull();
 });
 
 test('team activity follows the owner filter and is exported as a csv with a byte order mark', function () {
@@ -247,7 +339,7 @@ test('a receivables client name typed as a formula stays text', function () {
         ->and($sheet)->not->toContain('<f>');
 });
 
-test('only admins and the owner can export a table', function (string $widget, OrganizationRole $role, bool $visible) {
+test('who can export a table', function (string $widget, OrganizationRole $role, bool $visible) {
     $this->travelTo(TeamActivityFixture::now());
     $org = $widget === TeamActivityWidget::class ? TeamActivityFixture::build()->org : RevenueByClientFixture::build()->org;
 
@@ -273,7 +365,7 @@ test('only admins and the owner can export a table', function (string $widget, O
 })->with([
     'owner team' => [TeamActivityWidget::class, OrganizationRole::Owner, true],
     'admin team' => [TeamActivityWidget::class, OrganizationRole::Admin, true],
-    'member team' => [TeamActivityWidget::class, OrganizationRole::Member, false],
+    'member team' => [TeamActivityWidget::class, OrganizationRole::Member, true],
     'viewer team' => [TeamActivityWidget::class, OrganizationRole::Viewer, false],
     'admin revenue' => [RevenueByClientWidget::class, OrganizationRole::Admin, true],
     'member revenue' => [RevenueByClientWidget::class, OrganizationRole::Member, false],

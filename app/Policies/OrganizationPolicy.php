@@ -48,6 +48,14 @@ class OrganizationPolicy
     }
 
     /**
+     * Export the Team activity table: admins and the owner get the global report, a member only their own row (PO, 2026-12-19).
+     */
+    public function exportTeamActivity(User $user, Organization $organization): bool
+    {
+        return in_array($organization->getMemberRole($user), [OrganizationRole::Owner, OrganizationRole::Admin, OrganizationRole::Member], true);
+    }
+
+    /**
      * Exporting everything in the organization as one archive: the owner only (FEAT-221).
      */
     public function export(User $user): bool

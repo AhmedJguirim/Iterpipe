@@ -13,6 +13,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Filament\Widgets\Concerns\InteractsWithPageFilters;
 use Filament\Widgets\TableWidget;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Number;
 
 /**
@@ -36,7 +37,7 @@ class TeamActivityWidget extends TableWidget
 
         return $table
             ->heading('Team activity')
-            ->description('Per member, '.$filters->period->phrase().'. Activities count whether they are logged on a contact, a deal or a company. Overdue tasks are counted as of now; unassigned records are not counted.')
+            ->description('Per member, '.$filters->period->phrase().'. Activities count whether they are logged on a contact, a deal or a company. Overdue tasks are counted as of now; records with no owner are counted in the "No owner" row.')
             ->records(fn (): array => TeamActivity::forPeriod($filters->period, $filters->ownerId))
             ->paginated(false)
             ->headerActions([
@@ -44,8 +45,12 @@ class TeamActivityWidget extends TableWidget
                     'team-activity',
                     'team activity',
                     $filters,
-                    fn (): array => $this->exportSheet(TeamActivity::forPeriod($filters->period, $filters->ownerId), $currency),
-                ),
+                    fn (): array => $this->exportSheet($this->exportRowsFor($filters), $currency),
+                )
+                    ->authorize(fn (): bool => Gate::allows('exportTeamActivity', CurrentOrganization::find()))
+                    ->modalDescription(fn (): string => Gate::allows('exportReports', CurrentOrganization::find())
+                        ? 'Exports the rows the table shows now, with the period and owner filters applied.'
+                        : 'Exports your own row for the selected period. The owner filter does not apply.'),
             ])
             ->columns([
                 TextColumn::make('member')
@@ -75,6 +80,23 @@ class TeamActivityWidget extends TableWidget
                     ->label('Win rate')
                     ->alignEnd(),
             ]);
+    }
+
+    /**
+     * The rows of the export, decided when the button is clicked: admins and the owner get what the table shows, a
+     * member only their own row for the period (the owner id is the signed-in user's, never the page filter's).
+     *
+     * @return array<string, array{member: string, is_total: bool, activities: int, activities_breakdown: string, tasks_completed: int, tasks_overdue: int, deals_created: int, deals_won: int, won_value: float, deals_lost: int, win_rate: string}>
+     */
+    private function exportRowsFor(DashboardFilters $filters): array
+    {
+        if (Gate::allows('exportReports', CurrentOrganization::find())) {
+            return TeamActivity::forPeriod($filters->period, $filters->ownerId);
+        }
+
+        $userId = (int) auth()->id();
+
+        return array_intersect_key(TeamActivity::forPeriod($filters->period, $userId), ["user-{$userId}" => true]);
     }
 
     /**
