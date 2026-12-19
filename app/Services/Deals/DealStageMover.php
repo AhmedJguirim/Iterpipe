@@ -61,6 +61,20 @@ final class DealStageMover
     }
 
     /**
+     * Dates the first history row of a deal that was just created (the one with no "from" stage). Used by the deal
+     * import, which creates a won or lost deal with the date its file gives.
+     */
+    public static function backdateCreation(Deal $deal, CarbonInterface $changedAt): void
+    {
+        DealStageChange::query()
+            ->forOrganization($deal->organization_id)
+            ->where('deal_id', $deal->getKey())
+            ->whereNull('from_pipeline_stage_id')
+            ->sole()
+            ->update(['changed_at' => $changedAt]);
+    }
+
+    /**
      * Writes the history row of a deal that was created (no from stage) or moved to another stage. The only code that
      * creates `DealStageChange` rows; the deal observer calls it, so every save that changes the stage is recorded.
      */

@@ -7,8 +7,11 @@ use App\Models\CustomField;
 use App\Support\CsvDialect;
 use App\Support\MoneyLimit;
 use BackedEnum;
+use Carbon\CarbonImmutable;
 use DateTime;
+use DateTimeImmutable;
 use DateTimeInterface;
+use DateTimeZone;
 use Filament\Support\Contracts\HasLabel;
 
 /**
@@ -129,6 +132,35 @@ class ImportCellParser
         }
 
         return false;
+    }
+
+    /**
+     * The instant a date with an optional time names in the timezone, in UTC, or null when the cell is not a date. Tries
+     * "d-m-Y H:i" (what the export writes), "d-m-Y H:i:s", "Y-m-d H:i", "Y-m-d H:i:s", "d-m-Y" and "Y-m-d", and in a
+     * European Excel file also "d/m/Y H:i", "d/m/Y", "d.m.Y H:i" and "d.m.Y". A date without a time is midnight in the
+     * timezone. Each format must round-trip exactly, which rejects "31-02-2024", "1-6-2026" and a time that a clock
+     * change skips.
+     *
+     * @param  string  $timezone  A valid timezone identifier.
+     */
+    public function parseDateTime(string $raw, string $timezone): ?CarbonImmutable
+    {
+        $raw = trim($raw);
+
+        $formats = [
+            'd-m-Y H:i', 'd-m-Y H:i:s', 'Y-m-d H:i', 'Y-m-d H:i:s', 'd-m-Y', 'Y-m-d',
+            ...($this->dialect?->isEuropean() ? ['d/m/Y H:i', 'd/m/Y', 'd.m.Y H:i', 'd.m.Y'] : []),
+        ];
+
+        foreach ($formats as $format) {
+            $date = DateTimeImmutable::createFromFormat('!'.$format, $raw, new DateTimeZone($timezone));
+
+            if ($date !== false && $date->format($format) === $raw) {
+                return CarbonImmutable::instance($date)->utc();
+            }
+        }
+
+        return null;
     }
 
     /**

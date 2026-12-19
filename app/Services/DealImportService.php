@@ -19,6 +19,7 @@ use App\Services\Owners\ImportOwnerResolver;
 use App\Support\CsvDialect;
 use App\Support\MergedRecordText;
 use App\Support\Tenancy\TenantContext;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -28,10 +29,10 @@ use Illuminate\Support\Str;
  * id names an existing deal fails; the update modes find the deal by id (deals are never matched by title).
  *
  * Deals are written through Eloquent, so the stage history and the segments follow as from the form. The stage decides
- * the status and its dates (`DealStageMover::attributesFor()`); the `won at` and `lost at` columns of an exported file
- * are known and never read. The import never creates a stage, a contact, a company or a lost reason, and the `currency`
- * column is checked, never stored. A contact or company that is not found is left out and the row is imported with a
- * warning.
+ * the status and its dates (`DealStageMover::attributesFor()`); a created won or lost deal takes its date from the
+ * `won at` or `lost at` column, an updated deal never reads them. The import never creates a stage, a contact, a
+ * company or a lost reason, and the `currency` column is checked, never stored. A contact or company that is not found
+ * is left out and the row is imported with a warning.
  */
 class DealImportService
 {
@@ -61,10 +62,17 @@ class DealImportService
     /** The columns the failed rows file adds in front of the original ones, so a corrected file can be imported again. */
     public const FAILED_ROWS_META_COLUMNS = ContactImportService::FAILED_ROWS_META_COLUMNS;
 
-    /** The timestamp columns of an exported file: known, and never read. The export names the timezone in the header. */
+    /**
+     * The timestamp columns of an exported file, in the headers the export writes (it names the timezone in the header).
+     * `won at` and `lost at` are read for a created deal; `created at` and `updated at` are known and never read.
+     */
     private const EXPORT_ONLY_HEADER = '/^(won|lost|created|updated) at( \(.*\))?\z/u';
 
-    private const EXPORT_ONLY_COLUMNS = ['won at', 'lost at', 'created at', 'updated at'];
+    private const EXPORT_ONLY_COLUMNS = ['created at', 'updated at'];
+
+    private const CLOSED_DATE_HEADER = '/^(won|lost) at \((.*)\)\z/iu';
+
+    private const EARLIEST_CLOSED_DATE = '1970-01-01 00:00:00';
 
     private const NOT_CLEARABLE_COLUMNS = ['title', 'stage', 'status', 'currency'];
 
@@ -86,7 +94,15 @@ class DealImportService
 
     private readonly CompanyMatcher $companies;
 
+    private readonly string $organizationTimezone;
+
     private int $updatedDealsCount = 0;
+
+    /** @var array<string, string> The timezone each of `won at` and `lost at` was headed with: an identifier, or the raw text when it is unknown. */
+    private array $columnTimezones = [];
+
+    /** The won or lost date the row being imported took from its file, null when it takes none. */
+    private ?CarbonImmutable $rowClosedAt = null;
 
     /** @var array<int, string> What the row being imported left out, one sentence per skipped link. */
     private array $rowWarnings = [];
@@ -104,7 +120,9 @@ class DealImportService
         private readonly ImportMode $mode = ImportMode::CreateOnly,
     ) {
         $this->parser = new ImportCellParser($dialect);
-        $this->currency = Organization::findOrFail($organizationId)->currencyCode();
+        $organization = Organization::findOrFail($organizationId);
+        $this->currency = $organization->currencyCode();
+        $this->organizationTimezone = Organization::validTimezoneOrUtc($organization->timezone);
         $this->owners = new ImportOwnerResolver($organizationId, $importerId);
         $this->companies = CompanyMatcher::forOrganization($organizationId);
     }
@@ -120,19 +138,27 @@ class DealImportService
     /**
      * The canonical column of each header, in the same order: a column of `COLUMNS` (lowercase), `won at`, `lost at`,
      * `created at` or `updated at` for the export's timestamp headers, found ignoring case and surrounding spaces. Other
-     * headers stay as they are.
+     * headers stay as they are. The timezone named by a `won at` or `lost at` header is remembered for the rows.
      *
      * @param  array<int, string>  $headers
      * @return array<int, string>
      */
     public function canonicalHeaders(array $headers): array
     {
+        $this->columnTimezones = [];
+
+        foreach ($headers as $header) {
+            if (preg_match(self::CLOSED_DATE_HEADER, trim($header), $matches) === 1) {
+                $this->columnTimezones[mb_strtolower($matches[1]).' at'] = $this->timezoneIdentifier($matches[2]) ?? $matches[2];
+            }
+        }
+
         return array_map(fn (string $header): string => $this->canonicalColumn($header) ?? $header, $headers);
     }
 
     /**
      * The first column that two headers of the file map to ("title" and "Title "), or null. The columns of the failed
-     * rows file and the timestamps of an export are never a duplicate (nothing reads them).
+     * rows file and the `created at` and `updated at` of an export are never a duplicate (nothing reads them).
      *
      * @param  array<int, string>  $headers
      */
@@ -187,6 +213,7 @@ class DealImportService
     private function importRow(array $row): ?string
     {
         $this->rowWarnings = [];
+        $this->rowClosedAt = null;
 
         foreach (self::NOT_CLEARABLE_COLUMNS as $column) {
             if ($this->cell($row, $column) === '-') {
@@ -213,11 +240,17 @@ class DealImportService
         }
 
         if ($deal === null) {
-            DB::transaction(fn (): Deal => Deal::create([
-                ...$values,
-                'organization_id' => $this->organizationId,
-                'created_by' => $this->importerId,
-            ]));
+            DB::transaction(function () use ($values): void {
+                $created = Deal::create([
+                    ...$values,
+                    'organization_id' => $this->organizationId,
+                    'created_by' => $this->importerId,
+                ]);
+
+                if ($this->rowClosedAt !== null) {
+                    DealStageMover::backdateCreation($created, $this->rowClosedAt);
+                }
+            });
 
             return null;
         }
@@ -294,6 +327,12 @@ class DealImportService
 
         $status = $stage['status'] ?? $deal?->status;
 
+        $closedDate = $deal === null ? $this->closedDateValues($row, $status) : [];
+
+        if (is_string($closedDate)) {
+            return $closedDate;
+        }
+
         $lostReason = $this->lostReasonValues($row, $deal, $status);
 
         if (is_string($lostReason)) {
@@ -321,6 +360,7 @@ class DealImportService
         return [
             ...$values,
             ...$stage,
+            ...$closedDate,
             ...$lostReason,
             ...($deal === null ? ['owner_id' => $owner['owner_id']] : $owner['attributes']),
             ...$contact,
@@ -440,6 +480,71 @@ class DealImportService
         }
 
         return DealStageMover::attributesFor($stage, $deal);
+    }
+
+    /**
+     * The won or lost date a created deal takes from its file, as `won_at` or `lost_at` in UTC (empty when the cell is
+     * blank or "-", which leaves today), or the error of the row. Remembers it in `$rowClosedAt` for the history row.
+     * An updated deal never gets here.
+     *
+     * @param  array<string, string>  $row
+     * @return array<string, CarbonImmutable>|string
+     */
+    private function closedDateValues(array $row, ?DealStatus $status): array|string
+    {
+        $values = [];
+
+        foreach (['won' => DealStatus::Won, 'lost' => DealStatus::Lost] as $word => $required) {
+            $column = "{$word} at";
+            $cell = $this->cell($row, $column);
+
+            if ($cell === '' || $cell === '-') {
+                continue;
+            }
+
+            if ($status !== $required) {
+                return "A {$word} date can only be given to a {$word} deal.";
+            }
+
+            $timezone = $this->columnTimezones[$column] ?? $this->organizationTimezone;
+
+            if ($this->timezoneIdentifier($timezone) === null) {
+                return "The timezone '".Str::limit($timezone, 50)."' in the '{$column}' header is not known.";
+            }
+
+            $date = $this->parser->parseDateTime($cell, $timezone);
+
+            if ($date === null) {
+                return "Invalid value for field '{$column}': ".Str::limit($cell, 50);
+            }
+
+            if ($date->greaterThan(now())) {
+                return "The {$word} date can't be in the future.";
+            }
+
+            if ($date->lessThan(CarbonImmutable::parse(self::EARLIEST_CLOSED_DATE, 'UTC'))) {
+                return "The {$word} date can't be before 01-01-1970.";
+            }
+
+            $values["{$word}_at"] = $date;
+            $this->rowClosedAt = $date;
+        }
+
+        return $values;
+    }
+
+    /**
+     * The identifier of a timezone named in any letter case, or null when there is no such timezone.
+     */
+    private function timezoneIdentifier(string $name): ?string
+    {
+        foreach (Organization::timezoneIdentifiers() as $identifier) {
+            if (strcasecmp($identifier, $name) === 0) {
+                return $identifier;
+            }
+        }
+
+        return null;
     }
 
     /**

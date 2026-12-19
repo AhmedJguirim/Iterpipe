@@ -152,7 +152,7 @@ it('keeps the won date of a deal that stays won, and writes no history', functio
     $historyBefore = DealStageChange::query()->withoutGlobalScopes()->where('deal_id', $deal->id)->count();
 
     $result = ($this->import)([
-        'id' => (string) $deal->id, 'stage' => 'Won', 'status' => 'Won', 'won at (Africa/Tunis)' => '01-01-2020 09:00',
+        'id' => (string) $deal->id, 'stage' => 'Won', 'status' => 'Won', 'won at' => '01-01-2020 09:00',
     ], ImportMode::UpdateOnly);
 
     expect($result)->toBe($this->ok)
@@ -515,6 +515,14 @@ it('reads the headers of the file', function () {
         ->and($service->duplicatedColumn(['title', 'created at', 'created at (UTC)', '_error', '_error']))->toBeNull();
 });
 
+it('counts the won at and lost at headers as duplicates', function () {
+    $service = ($this->service)();
+
+    expect($service->duplicatedColumn(['title', 'won at', 'Won at (UTC)']))->toBe('won at')
+        ->and($service->duplicatedColumn(['title', 'lost at (UTC)', 'LOST AT']))->toBe('lost at')
+        ->and($service->duplicatedColumn(['title', 'won at', 'lost at (UTC)']))->toBeNull();
+});
+
 it('writes through model events, so the segments of the contact are resynced', function () {
     Segment::factory()->for($this->org)->published()->create();
     Queue::fake([ResyncContactSegments::class]);
@@ -523,4 +531,160 @@ it('writes through model events, so the segments of the contact are resynced', f
     ($this->import)(['title' => 'Seg', 'contact email' => 'ana@client.test']);
 
     Queue::assertPushed(ResyncContactSegments::class, fn (ResyncContactSegments $job): bool => $job->contactId === $ana->id);
+});
+
+describe('won and lost dates of created deals', function () {
+    beforeEach(function () {
+        $this->org->update(['timezone' => 'Africa/Tunis']);
+        $this->closedService = function (array $headers = [], ImportMode $mode = ImportMode::CreateOnly, ?CsvDialect $dialect = null): DealImportService {
+            $service = ($this->service)($mode, $dialect);
+
+            if ($headers !== []) {
+                $service->canonicalHeaders($headers);
+            }
+
+            return $service;
+        };
+        $this->history = fn (Deal $deal) => DealStageChange::query()->withoutGlobalScopes()->where('deal_id', $deal->id)->get();
+    });
+
+    it('gives a created closed deal the date of its column and dates its history row the same', function (array $headers, string $status, string $column, string $cell, string $attribute, string $stage, string $utc) {
+        $result = ($this->closedService)($headers)->processRow(['title' => 'Old', 'status' => $status, $column => $cell]);
+
+        $deal = ($this->dealTitled)('Old');
+        $other = $attribute === 'won_at' ? 'lost_at' : 'won_at';
+        $history = ($this->history)($deal);
+
+        expect($result)->toBe($this->ok)
+            ->and($deal->{$attribute}->toDateTimeString())->toBe($utc)
+            ->and($deal->{$other})->toBeNull()
+            ->and($history)->toHaveCount(1)
+            ->and($history->first()->from_pipeline_stage_id)->toBeNull()
+            ->and($history->first()->to_pipeline_stage_id)->toBe(pipelineStageNamed($this->org->id, $stage)->id)
+            ->and($history->first()->changed_at->toDateTimeString())->toBe($utc)
+            ->and($history->first()->changed_by)->toBeNull();
+    })->with([
+        'header timezone' => [['title', 'status', 'won at (Africa/Tunis)'], 'Won', 'won at', '01-06-2026 10:00', 'won_at', 'Won', '2026-06-01 09:00:00'],
+        'organization timezone' => [['title', 'status', 'won at'], 'Won', 'won at', '01-06-2026 10:00', 'won_at', 'Won', '2026-06-01 09:00:00'],
+        'UTC header' => [['title', 'status', 'won at (UTC)'], 'Won', 'won at', '01-06-2026 10:00', 'won_at', 'Won', '2026-06-01 10:00:00'],
+        'lower-case timezone, ambiguous hour' => [['title', 'status', 'Won At (europe/paris)'], 'Won', 'won at', '25-10-2026 02:30', 'won_at', 'Won', '2026-10-25 01:30:00'],
+        'date only' => [['title', 'status', 'won at'], 'Won', 'won at', '15-03-2025', 'won_at', 'Won', '2025-03-14 23:00:00'],
+        'iso with seconds' => [['title', 'status', 'won at'], 'Won', 'won at', '2025-03-15 08:05:30', 'won_at', 'Won', '2025-03-15 07:05:30'],
+        'lost' => [['title', 'status', 'lost at'], 'Lost', 'lost at', '02-01-2024 18:45', 'lost_at', 'Lost', '2024-01-02 17:45:00'],
+    ]);
+
+    it('reads the won date of a row whose blank status takes the Won stage', function () {
+        $result = ($this->import)(['title' => 'S', 'stage' => 'Won', 'won at' => '01-06-2026 10:00']);
+
+        $deal = ($this->dealTitled)('S');
+
+        expect($result)->toBe($this->ok)
+            ->and($deal->won_at->toDateTimeString())->toBe('2026-06-01 09:00:00')
+            ->and(($this->history)($deal)->sole()->changed_at->toDateTimeString())->toBe('2026-06-01 09:00:00');
+    });
+
+    it('accepts d/m/Y and d.m.Y only in a european file', function () {
+        $european = new CsvDialect(';');
+
+        $won = ($this->closedService)([], ImportMode::CreateOnly, $european)->processRow(['title' => 'EW', 'status' => 'Won', 'won at' => '01/06/2026 10:00']);
+        $lost = ($this->closedService)([], ImportMode::CreateOnly, $european)->processRow(['title' => 'EL', 'status' => 'Lost', 'lost at' => '01.06.2026']);
+
+        expect($european->isEuropean())->toBeTrue()
+            ->and($won)->toBe($this->ok)
+            ->and($lost)->toBe($this->ok)
+            ->and(($this->dealTitled)('EW')->won_at->toDateTimeString())->toBe('2026-06-01 09:00:00')
+            ->and(($this->dealTitled)('EL')->lost_at->toDateTimeString())->toBe('2026-05-31 23:00:00')
+            ->and(($this->import)(['title' => 'DW', 'status' => 'Won', 'won at' => '01/06/2026 10:00']))->toBe(($this->fails)("Invalid value for field 'won at': 01/06/2026 10:00"));
+    });
+
+    it('keeps now for a blank or lone dash cell', function (string $cell) {
+        $result = ($this->import)(['title' => 'B', 'status' => 'Won', 'won at' => $cell]);
+
+        $deal = ($this->dealTitled)('B');
+
+        expect($result)->toBe($this->ok)
+            ->and($deal->won_at->toDateTimeString())->toBe('2026-12-18 10:00:00')
+            ->and(($this->history)($deal)->sole()->changed_at->toDateTimeString())->toBe($deal->created_at->toDateTimeString());
+    })->with(['blank' => [''], 'dash' => ['-']]);
+
+    it('fails only the row of a refused date', function (string $status, string $column, string $cell, array $headers, string $message) {
+        $service = ($this->closedService)($headers);
+
+        expect($service->processRow(['title' => 'R', 'status' => $status, $column => $cell]))->toBe(($this->fails)($message))
+            ->and(($this->dealTitled)('R'))->toBeNull()
+            ->and(DealStageChange::query()->withoutGlobalScopes()->count())->toBe(0);
+    })->with([
+        'won date on an open deal' => ['Open', 'won at', '01-06-2026 10:00', [], 'A won date can only be given to a won deal.'],
+        'lost date on a deal without a status' => ['', 'lost at', '01-06-2026 10:00', [], 'A lost date can only be given to a lost deal.'],
+        'lost date on a won deal' => ['Won', 'lost at', '01-06-2026 10:00', [], 'A lost date can only be given to a lost deal.'],
+        'future' => ['Won', 'won at', '18-12-2026 12:00', [], "The won date can't be in the future."],
+        'before 1970' => ['Lost', 'lost at', '31-12-1969 23:59', ['title', 'status', 'lost at (UTC)'], "The lost date can't be before 01-01-1970."],
+        'impossible day' => ['Won', 'won at', '31-02-2024', [], "Invalid value for field 'won at': 31-02-2024"],
+        'day without a zero' => ['Won', 'won at', '1-6-2026 10:00', [], "Invalid value for field 'won at': 1-6-2026 10:00"],
+        'overflow' => ['Won', 'won at', '99-99-9999 99:99', [], "Invalid value for field 'won at': 99-99-9999 99:99"],
+        'skipped hour' => ['Won', 'won at', '29-03-2026 02:30', ['title', 'status', 'won at (Europe/Paris)'], "Invalid value for field 'won at': 29-03-2026 02:30"],
+        'unknown timezone' => ['Won', 'won at', '01-06-2026 10:00', ['title', 'status', 'won at (Mars/Base)'], "The timezone 'Mars/Base' in the 'won at' header is not known."],
+        'unknown timezone on lost at' => ['Lost', 'lost at', '01-06-2026 10:00', ['title', 'status', 'lost at (Mars/Base)'], "The timezone 'Mars/Base' in the 'lost at' header is not known."],
+    ]);
+
+    it('accepts a date that is exactly now and the first instant of 1970', function () {
+        $service = ($this->closedService)(['title', 'status', 'won at (UTC)', 'lost at (UTC)']);
+
+        expect($service->processRow(['title' => 'Now', 'status' => 'Won', 'won at' => '18-12-2026 10:00']))->toBe($this->ok)
+            ->and($service->processRow(['title' => 'Epoch', 'status' => 'Lost', 'lost at' => '01-01-1970 00:00']))->toBe($this->ok)
+            ->and(($this->dealTitled)('Epoch')->lost_at->toDateTimeString())->toBe('1970-01-01 00:00:00');
+    });
+
+    it('does not fail a row that does not read the cell because of an unknown header timezone', function () {
+        $service = ($this->closedService)(['title', 'status', 'won at (Mars/Base)']);
+
+        expect($service->processRow(['title' => 'O', 'status' => 'Open', 'won at' => '']))->toBe($this->ok);
+    });
+
+    it('never reads the dates on an update row', function () {
+        $won = ($this->makeDeal)(['pipeline_stage_id' => pipelineStageNamed($this->org->id, 'Won')->id, 'status' => DealStatus::Won, 'won_at' => '2026-06-01 10:00:00']);
+        $open = ($this->makeDeal)(['pipeline_stage_id' => pipelineStageNamed($this->org->id, 'Discovery')->id]);
+        $wonHistory = ($this->history)($won)->count();
+        $openHistory = ($this->history)($open)->count();
+
+        $service = ($this->closedService)([], ImportMode::UpdateOnly);
+
+        expect($service->processRow(['id' => (string) $won->id, 'status' => 'Won', 'won at' => '01-01-2020 09:00']))->toBe($this->ok)
+            ->and($service->processRow(['id' => (string) $open->id, 'status' => 'Won', 'won at' => '01-01-2020 09:00']))->toBe($this->ok)
+            ->and($service->processRow(['id' => (string) $won->id, 'won at' => 'garbage', 'lost at' => '31-02-2024']))->toBe($this->ok)
+            ->and($won->refresh()->won_at->toDateTimeString())->toBe('2026-06-01 10:00:00')
+            ->and($won->lost_at)->toBeNull()
+            ->and(($this->history)($won))->toHaveCount($wonHistory)
+            ->and($open->refresh()->won_at->toDateTimeString())->toBe('2026-12-18 10:00:00')
+            ->and(($this->history)($open))->toHaveCount($openHistory + 1)
+            ->and(($this->history)($open)->sortByDesc('id')->first()->changed_at->toDateTimeString())->toBe('2026-12-18 10:00:00');
+    });
+
+    it('reads the dates only on the row that creates in create and update mode', function () {
+        $won = ($this->makeDeal)(['pipeline_stage_id' => pipelineStageNamed($this->org->id, 'Won')->id, 'status' => DealStatus::Won, 'won_at' => '2026-06-01 10:00:00']);
+        $service = ($this->closedService)([], ImportMode::CreateAndUpdate);
+
+        expect($service->processRow(['id' => (string) $won->id, 'status' => 'Won', 'won at' => '01-01-2020 09:00']))->toBe($this->ok)
+            ->and($service->processRow(['title' => 'New', 'status' => 'Won', 'won at' => '01-01-2020 09:00']))->toBe($this->ok)
+            ->and($won->refresh()->won_at->toDateTimeString())->toBe('2026-06-01 10:00:00')
+            ->and(($this->dealTitled)('New')->won_at->toDateTimeString())->toBe('2020-01-01 08:00:00');
+    });
+
+    it('does not carry the date of a row over to the next row of the same service', function () {
+        $service = ($this->closedService)();
+
+        $service->processRow(['title' => 'Dated', 'status' => 'Won', 'won at' => '01-06-2026 10:00']);
+        $service->processRow(['title' => 'Plain', 'status' => 'Won']);
+
+        expect(($this->history)(($this->dealTitled)('Plain'))->sole()->changed_at->toDateTimeString())->toBe(($this->dealTitled)('Plain')->created_at->toDateTimeString())
+            ->and(($this->dealTitled)('Plain')->won_at->toDateTimeString())->toBe('2026-12-18 10:00:00');
+    });
+
+    it('writes nothing when the row fails after its date was read', function () {
+        $result = ($this->import)(['title' => 'Bad owner', 'status' => 'Won', 'won at' => '01-06-2026 10:00', 'owner' => 'nobody@acme.test']);
+
+        expect($result['success'])->toBeFalse()
+            ->and(($this->dealTitled)('Bad owner'))->toBeNull()
+            ->and(DealStageChange::query()->withoutGlobalScopes()->count())->toBe(0);
+    });
 });

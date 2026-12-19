@@ -219,6 +219,29 @@ it('tells which columns were ignored, refuses duplicated columns and fails a row
         ->and(($this->dealTitled)('B'))->not->toBeNull();
 });
 
+it('creates closed deals with their dates from an exported-shape csv and fails a future date', function () {
+    $notification = ($this->importDeals)("title,status,won at (Africa/Tunis),lost at\nAlpha,Won,01-06-2026 10:00,\nBeta,Lost,,01-06-2026 10:00\nGamma,Won,01-06-2030 10:00,\n");
+
+    $alpha = ($this->dealTitled)('Alpha');
+    $beta = ($this->dealTitled)('Beta');
+
+    expect($alpha->won_at->toDateTimeString())->toBe('2026-06-01 09:00:00')
+        ->and($beta->lost_at->toDateTimeString())->toBe('2026-06-01 08:00:00')
+        ->and(DealStageChange::query()->withoutGlobalScopes()->where('deal_id', $alpha->id)->sole()->changed_at->toDateTimeString())->toBe('2026-06-01 09:00:00')
+        ->and(($this->dealTitled)('Gamma'))->toBeNull()
+        ->and($notification->data['body'])->toContain('Imported: 2 | Failed: 1')
+        ->and($notification->data['body'])->toContain("Row 3: The won date can't be in the future.");
+});
+
+it('refuses a file with two won at columns', function () {
+    $notification = ($this->importDeals)("title,won at,won at (UTC)\nA,,\n");
+
+    expect($notification->data['title'])->toBe('Import failed')
+        ->and($notification->data['body'])->toBe(UnreadableImportFileException::duplicateColumn('won at')->userMessage)
+        ->and($notification->data['body'])->toContain('Two columns are named "won at"')
+        ->and(Deal::forOrganization($this->org->id)->count())->toBe(0);
+});
+
 it('reads a european windows-1252 csv', function () {
     ($this->importDeals)("title;value;expected close date\nCafé;1250,50;31/01/2027\n", ImportMode::CreateOnly, windows1252: true);
 

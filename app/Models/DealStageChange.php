@@ -10,7 +10,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * One move of a deal into a pipeline stage (the first row of a deal has no "from" stage). Written only by
- * `DealStageMover::recordStageChange()`; a deleted stage or user leaves the column empty, the history stays.
+ * `DealStageMover::recordStageChange()`; `DealStageMover::backdateCreation()` dates the first row of an imported won or
+ * lost deal. A deleted stage or user leaves the column empty, the history stays.
  */
 class DealStageChange extends Model
 {

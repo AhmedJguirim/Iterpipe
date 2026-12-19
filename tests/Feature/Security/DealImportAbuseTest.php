@@ -108,11 +108,10 @@ it('reads another organization as not found, and changes nothing of it', functio
         ->and(DealStageChange::query()->withoutGlobalScopes()->where('deal_id', $this->globexDeal->id)->count())->toBe($historyBefore);
 });
 
-it('never trusts the organization, the creator or the dates of the file', function () {
+it('never trusts the organization or the creator of the file', function () {
     $result = ($this->import)([
         'title' => 'Forged', 'organization id' => (string) $this->globex->id, 'organization_id' => (string) $this->globex->id,
-        'created by' => (string) $this->sam->id, 'created_by' => (string) $this->sam->id, 'won at' => '01-01-2020 09:00', 'won_at' => '2020-01-01 09:00:00',
-        'lost at' => '01-01-2020 09:00', 'position' => '1', 'status' => 'Won',
+        'created by' => (string) $this->sam->id, 'created_by' => (string) $this->sam->id, 'won_at' => '2020-01-01 09:00:00', 'position' => '1', 'status' => 'Won',
     ]);
 
     $deal = Deal::forOrganization($this->org->id)->where('title', 'Forged')->sole();
@@ -239,4 +238,32 @@ it('strips null bytes from every cell before it reads or stores it', function ()
         ->and($deal->title)->toBe('Foo')
         ->and($deal->notes)->toBe('Notes')
         ->and($deal->pipeline_stage_id)->toBe(pipelineStageNamed($this->org->id, 'Discovery')->id);
+});
+
+it('never lets an update row back-date or rewrite the dates of an existing deal', function () {
+    $mine = Deal::factory()->create([
+        'organization_id' => $this->org->id, 'created_by' => $this->owner->id, 'title' => 'Mine',
+        'pipeline_stage_id' => pipelineStageNamed($this->org->id, 'Won')->id, 'status' => DealStatus::Won, 'won_at' => '2026-06-01 10:00:00', 'lost_at' => null,
+    ]);
+    $historyBefore = DealStageChange::query()->withoutGlobalScopes()->where('deal_id', $mine->id)->count();
+
+    $result = ($this->import)([
+        'id' => (string) $mine->id, 'status' => 'Won', 'won at' => '01-01-1971 00:00', 'lost at' => '01-01-1971 00:00',
+    ], ImportMode::CreateAndUpdate);
+
+    expect($result)->toBe(['success' => true, 'error' => null, 'warning' => null])
+        ->and($mine->refresh()->won_at->toDateTimeString())->toBe('2026-06-01 10:00:00')
+        ->and($mine->lost_at)->toBeNull()
+        ->and(DealStageChange::query()->withoutGlobalScopes()->where('deal_id', $mine->id)->count())->toBe($historyBefore);
+});
+
+it('fails the row, never throws, on a 300-character or SQL-shaped date cell, and imports the next row', function () {
+    $long = str_repeat('1', 300);
+    $sql = "2026-01-01'; DROP TABLE deals;--";
+
+    expect(($this->import)(['title' => 'X', 'status' => 'Won', 'won at' => $long]))->toBe(($this->fails)("Invalid value for field 'won at': ".Str::limit($long, 50)))
+        ->and(($this->import)(['title' => 'Y', 'status' => 'Won', 'won at' => $sql]))->toBe(($this->fails)("Invalid value for field 'won at': ".Str::limit($sql, 50)))
+        ->and(Deal::forOrganization($this->org->id)->whereIn('title', ['X', 'Y'])->count())->toBe(0)
+        ->and(($this->import)(['title' => 'Z', 'status' => 'Won', 'won at' => '01-06-2026 10:00']))->toBe(['success' => true, 'error' => null, 'warning' => null])
+        ->and(Deal::forOrganization($this->org->id)->where('title', 'Z')->sole()->won_at->toDateTimeString())->toBe('2026-06-01 10:00:00');
 });
