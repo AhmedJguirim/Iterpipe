@@ -267,3 +267,25 @@ it('fails the row, never throws, on a 300-character or SQL-shaped date cell, and
         ->and(($this->import)(['title' => 'Z', 'status' => 'Won', 'won at' => '01-06-2026 10:00']))->toBe(['success' => true, 'error' => null, 'warning' => null])
         ->and(Deal::forOrganization($this->org->id)->where('title', 'Z')->sole()->won_at->toDateTimeString())->toBe('2026-06-01 10:00:00');
 });
+
+it('never lets an update row back-date the creation of an existing deal', function () {
+    $mine = Deal::factory()->create(['organization_id' => $this->org->id, 'created_by' => $this->owner->id, 'title' => 'Mine', 'created_at' => '2026-05-01 10:00:00']);
+    $historyBefore = DealStageChange::query()->withoutGlobalScopes()->where('deal_id', $mine->id)->count();
+
+    $result = ($this->import)(['id' => (string) $mine->id, 'title' => 'Same', 'created at' => '01-01-1971 00:00'], ImportMode::CreateAndUpdate);
+
+    expect($result)->toBe(['success' => true, 'error' => null, 'warning' => null])
+        ->and($mine->refresh()->created_at->toDateTimeString())->toBe('2026-05-01 10:00:00')
+        ->and(DealStageChange::query()->withoutGlobalScopes()->where('deal_id', $mine->id)->count())->toBe($historyBefore);
+});
+
+it('fails the row, never throws, on a 300-character or SQL-shaped creation date cell, and imports the next row', function () {
+    $long = str_repeat('1', 300);
+    $sql = "2026-01-01'; DROP TABLE deals;--";
+
+    expect(($this->import)(['title' => 'X', 'created at' => $long]))->toBe(($this->fails)("Invalid value for field 'created at': ".Str::limit($long, 50)))
+        ->and(($this->import)(['title' => 'Y', 'created at' => $sql]))->toBe(($this->fails)("Invalid value for field 'created at': ".Str::limit($sql, 50)))
+        ->and(Deal::forOrganization($this->org->id)->whereIn('title', ['X', 'Y'])->count())->toBe(0)
+        ->and(($this->import)(['title' => 'Z', 'created at' => '01-06-2026 10:00']))->toBe(['success' => true, 'error' => null, 'warning' => null])
+        ->and(Deal::forOrganization($this->org->id)->where('title', 'Z')->sole()->created_at->toDateTimeString())->toBe('2026-06-01 10:00:00');
+});

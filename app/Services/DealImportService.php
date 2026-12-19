@@ -30,7 +30,8 @@ use Illuminate\Support\Str;
  *
  * Deals are written through Eloquent, so the stage history and the segments follow as from the form. The stage decides
  * the status and its dates (`DealStageMover::attributesFor()`); a created won or lost deal takes its date from the
- * `won at` or `lost at` column, an updated deal never reads them. The import never creates a stage, a contact, a
+ * `won at` or `lost at` column, an updated deal never reads them. A created deal also takes its creation date from the
+ * `created at` column; an updated deal keeps its own. The import never creates a stage, a contact, a
  * company or a lost reason, and the `currency` column is checked, never stored. A contact or company that is not found
  * is left out and the row is imported with a warning.
  */
@@ -64,15 +65,15 @@ class DealImportService
 
     /**
      * The timestamp columns of an exported file, in the headers the export writes (it names the timezone in the header).
-     * `won at` and `lost at` are read for a created deal; `created at` and `updated at` are known and never read.
+     * `won at`, `lost at` and `created at` are read for a created deal; `updated at` is known and never read.
      */
     private const EXPORT_ONLY_HEADER = '/^(won|lost|created|updated) at( \(.*\))?\z/u';
 
-    private const EXPORT_ONLY_COLUMNS = ['created at', 'updated at'];
+    private const EXPORT_ONLY_COLUMNS = ['updated at'];
 
-    private const CLOSED_DATE_HEADER = '/^(won|lost) at \((.*)\)\z/iu';
+    private const FILE_DATE_HEADER = '/^(won|lost|created) at \((.*)\)\z/iu';
 
-    private const EARLIEST_CLOSED_DATE = '1970-01-01 00:00:00';
+    private const EARLIEST_FILE_DATE = '1970-01-01 00:00:00';
 
     private const NOT_CLEARABLE_COLUMNS = ['title', 'stage', 'status', 'currency'];
 
@@ -98,11 +99,14 @@ class DealImportService
 
     private int $updatedDealsCount = 0;
 
-    /** @var array<string, string> The timezone each of `won at` and `lost at` was headed with: an identifier, or the raw text when it is unknown. */
+    /** @var array<string, string> The timezone each of `won at`, `lost at` and `created at` was headed with: an identifier, or the raw text when it is unknown. */
     private array $columnTimezones = [];
 
     /** The won or lost date the row being imported took from its file, null when it takes none. */
     private ?CarbonImmutable $rowClosedAt = null;
+
+    /** The creation date the row being imported took from its file, null when it takes none. */
+    private ?CarbonImmutable $rowCreatedAt = null;
 
     /** @var array<int, string> What the row being imported left out, one sentence per skipped link. */
     private array $rowWarnings = [];
@@ -148,7 +152,7 @@ class DealImportService
         $this->columnTimezones = [];
 
         foreach ($headers as $header) {
-            if (preg_match(self::CLOSED_DATE_HEADER, trim($header), $matches) === 1) {
+            if (preg_match(self::FILE_DATE_HEADER, trim($header), $matches) === 1) {
                 $this->columnTimezones[mb_strtolower($matches[1]).' at'] = $this->timezoneIdentifier($matches[2]) ?? $matches[2];
             }
         }
@@ -158,7 +162,7 @@ class DealImportService
 
     /**
      * The first column that two headers of the file map to ("title" and "Title "), or null. The columns of the failed
-     * rows file and the `created at` and `updated at` of an export are never a duplicate (nothing reads them).
+     * rows file and the `updated at` of an export are never a duplicate (nothing reads it).
      *
      * @param  array<int, string>  $headers
      */
@@ -214,6 +218,7 @@ class DealImportService
     {
         $this->rowWarnings = [];
         $this->rowClosedAt = null;
+        $this->rowCreatedAt = null;
 
         foreach (self::NOT_CLEARABLE_COLUMNS as $column) {
             if ($this->cell($row, $column) === '-') {
@@ -241,14 +246,22 @@ class DealImportService
 
         if ($deal === null) {
             DB::transaction(function () use ($values): void {
-                $created = Deal::create([
+                $created = new Deal([
                     ...$values,
                     'organization_id' => $this->organizationId,
                     'created_by' => $this->importerId,
                 ]);
 
-                if ($this->rowClosedAt !== null) {
-                    DealStageMover::backdateCreation($created, $this->rowClosedAt);
+                if ($this->rowCreatedAt !== null) {
+                    $created->created_at = $this->rowCreatedAt;
+                }
+
+                $created->save();
+
+                $historyDate = $this->rowClosedAt ?? ($this->rowCreatedAt !== null && $created->status !== DealStatus::Open ? ($created->won_at ?? $created->lost_at) : null);
+
+                if ($historyDate !== null) {
+                    DealStageMover::backdateCreation($created, $historyDate);
                 }
             });
 
@@ -326,6 +339,14 @@ class DealImportService
         }
 
         $status = $stage['status'] ?? $deal?->status;
+
+        if ($deal === null) {
+            $createdAt = $this->createdAtValue($row);
+
+            if ($createdAt !== null) {
+                return $createdAt;
+            }
+        }
 
         $closedDate = $deal === null ? $this->closedDateValues($row, $status) : [];
 
@@ -483,6 +504,45 @@ class DealImportService
     }
 
     /**
+     * The creation date a created deal takes from its `created at` column (a blank cell or "-" leaves today): the
+     * error of the row, or null. Remembers the date in `$rowCreatedAt`. An updated deal never gets here.
+     *
+     * @param  array<string, string>  $row
+     */
+    private function createdAtValue(array $row): ?string
+    {
+        $cell = $this->cell($row, 'created at');
+
+        if ($cell === '' || $cell === '-') {
+            return null;
+        }
+
+        $timezone = $this->columnTimezones['created at'] ?? $this->organizationTimezone;
+
+        if ($this->timezoneIdentifier($timezone) === null) {
+            return "The timezone '".Str::limit($timezone, 50)."' in the 'created at' header is not known.";
+        }
+
+        $date = $this->parser->parseDateTime($cell, $timezone);
+
+        if ($date === null) {
+            return "Invalid value for field 'created at': ".Str::limit($cell, 50);
+        }
+
+        if ($date->greaterThan(now())) {
+            return "The creation date can't be in the future.";
+        }
+
+        if ($date->lessThan(CarbonImmutable::parse(self::EARLIEST_FILE_DATE, 'UTC'))) {
+            return "The creation date can't be before 01-01-1970.";
+        }
+
+        $this->rowCreatedAt = $date;
+
+        return null;
+    }
+
+    /**
      * The won or lost date a created deal takes from its file, as `won_at` or `lost_at` in UTC (empty when the cell is
      * blank or "-", which leaves today), or the error of the row. Remembers it in `$rowClosedAt` for the history row.
      * An updated deal never gets here.
@@ -522,8 +582,12 @@ class DealImportService
                 return "The {$word} date can't be in the future.";
             }
 
-            if ($date->lessThan(CarbonImmutable::parse(self::EARLIEST_CLOSED_DATE, 'UTC'))) {
+            if ($date->lessThan(CarbonImmutable::parse(self::EARLIEST_FILE_DATE, 'UTC'))) {
                 return "The {$word} date can't be before 01-01-1970.";
+            }
+
+            if ($this->rowCreatedAt !== null && $date->lessThan($this->rowCreatedAt)) {
+                return "The {$word} date can't be before the creation date.";
             }
 
             $values["{$word}_at"] = $date;

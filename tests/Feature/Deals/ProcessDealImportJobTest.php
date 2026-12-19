@@ -233,6 +233,32 @@ it('creates closed deals with their dates from an exported-shape csv and fails a
         ->and($notification->data['body'])->toContain("Row 3: The won date can't be in the future.");
 });
 
+it('creates deals with their creation dates from an exported-shape csv and fails a won date before it', function () {
+    $notification = ($this->importDeals)("title,status,created at (Africa/Tunis),won at (Africa/Tunis),updated at (Africa/Tunis)\nAlpha,Won,15-01-2026 09:00,01-06-2026 10:00,01-06-2026 10:00\nBeta,Open,15-01-2026 09:00,,\nGamma,Won,01-07-2026 10:00,01-06-2026 10:00,\n");
+
+    $alpha = ($this->dealTitled)('Alpha');
+    $beta = ($this->dealTitled)('Beta');
+
+    expect($alpha->created_at->toDateTimeString())->toBe('2026-01-15 08:00:00')
+        ->and($alpha->won_at->toDateTimeString())->toBe('2026-06-01 09:00:00')
+        ->and($alpha->updated_at->toDateTimeString())->toBe('2026-12-18 10:00:00')
+        ->and($beta->created_at->toDateTimeString())->toBe('2026-01-15 08:00:00')
+        ->and($beta->updated_at->toDateTimeString())->toBe('2026-12-18 10:00:00')
+        ->and(DealStageChange::query()->withoutGlobalScopes()->where('deal_id', $beta->id)->sole()->changed_at->toDateTimeString())->toBe('2026-01-15 08:00:00')
+        ->and(($this->dealTitled)('Gamma'))->toBeNull()
+        ->and($notification->data['body'])->toContain('Imported: 2 | Failed: 1')
+        ->and($notification->data['body'])->toContain("Row 3: The won date can't be before the creation date.");
+});
+
+it('refuses a file with two created at columns', function () {
+    $notification = ($this->importDeals)("title,created at,created at (UTC)\nA,,\n");
+
+    expect($notification->data['title'])->toBe('Import failed')
+        ->and($notification->data['body'])->toBe(UnreadableImportFileException::duplicateColumn('created at')->userMessage)
+        ->and($notification->data['body'])->toContain('Two columns are named "created at"')
+        ->and(Deal::forOrganization($this->org->id)->count())->toBe(0);
+});
+
 it('refuses a file with two won at columns', function () {
     $notification = ($this->importDeals)("title,won at,won at (UTC)\nA,,\n");
 
