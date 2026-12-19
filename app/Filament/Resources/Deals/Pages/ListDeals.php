@@ -95,7 +95,7 @@ class ListDeals extends ListRecords
                         ->required(),
                     FileUpload::make('file')
                         ->label('File')
-                        ->helperText('CSV or Excel (.xlsx). Comma- or semicolon-separated CSV files are accepted. The first row must contain the column headers — use the Excel template, or an exported deals file for the update modes. Stages, owners, contacts, companies and lost reasons must already exist: they are found, never created. Values are in '.CurrentOrganization::get()->currencyCode().'. Write dates as dd-mm-yyyy (or yyyy-mm-dd). A deal that becomes won or lost gets today as its won or lost date. Up to '.$maximumSize.' and '.number_format(ContactImportFileReader::MAX_DATA_ROWS).' rows.')
+                        ->helperText('CSV or Excel (.xlsx). Comma- or semicolon-separated CSV files are accepted. The first row must contain the column headers — use the Excel template, or an exported deals file for the update modes. Stages, owners and lost reasons must already exist: they are found, never created. A contact or company that isn\'t found is left out: the deal is imported without it, and the notification lists the row. Values are in '.CurrentOrganization::get()->currencyCode().'. Write dates as dd-mm-yyyy (or yyyy-mm-dd). A deal that becomes won or lost gets today as its won or lost date. Up to '.$maximumSize.' and '.number_format(ContactImportFileReader::MAX_DATA_ROWS).' rows.')
                         ->rule(new ImportFileIsNotBinary)
                         ->rule(new UploadIsVirusFree('deal_import'))
                         ->acceptedFileTypes([

@@ -39,8 +39,8 @@ beforeEach(function () {
     $this->import = fn (array $row, ImportMode $mode = ImportMode::CreateOnly, ?CsvDialect $dialect = null): array => ($this->service)($mode, $dialect)->processRow($row);
     $this->dealTitled = fn (string $title): ?Deal => Deal::forOrganization($this->org->id)->where('title', $title)->first();
     $this->stageName = fn (Deal $deal): string => PipelineStage::query()->withoutGlobalScopes()->whereKey($deal->pipeline_stage_id)->value('name');
-    $this->ok = ['success' => true, 'error' => null];
-    $this->fails = fn (string $message): array => ['success' => false, 'error' => $message];
+    $this->ok = ['success' => true, 'error' => null, 'warning' => null];
+    $this->fails = fn (string $message): array => ['success' => false, 'error' => $message, 'warning' => null];
 });
 
 afterEach(function () {
@@ -330,17 +330,102 @@ it('resolves the contact of a deal', function (string $id, string $email, string
     'the name, ignoring case' => ['', '', 'ana ruiz', 1],
     'the email, ignoring case' => ['', 'ANA@client.test', '', 1],
     'two contacts of that name' => ['', '', 'Lee', '!Several contacts are named Lee. Use the contact id or email to choose.'],
-    'an unknown name' => ['', '', 'Zoe', '!No contact named Zoe.'],
-    'an unknown email' => ['', 'zoe@client.test', '', "!No contact with email 'zoe@client.test'."],
     'an erased contact' => ['{erased}', '', '', "!The contact with id {erased} was erased and can't be linked to a deal."],
     'a merged contact' => ['{merged}', '', '', '!The contact with id {merged} was merged into Ana Ruiz (id {anaId}). Use that contact instead.'],
     'a contact in the trash' => ['', 'tom@client.test', '', "!The contact with email 'tom@client.test' is in the trash. Restore it first."],
     'an id that is no number' => ['1x', '', '', "!Invalid value for field 'contact id': 1x"],
     'an id that is too long' => ['99999999999999999999', '', '', "!Invalid value for field 'contact id': 99999999999999999999"],
-    'an unknown id' => ['987654', '', '', '!No contact with id 987654.'],
 ]);
 
-it('keeps the contact and company of a deal that are in the trash when the row names them', function () {
+it('leaves out a contact or company that is not found and warns', function (string $column, string $cell, string $warning) {
+    Contact::factory()->create(['organization_id' => $this->org->id, 'name' => 'Ana Ruiz', 'email' => 'ana@client.test']);
+    Company::factory()->create(['organization_id' => $this->org->id, 'name' => 'Client SA']);
+
+    $result = ($this->import)(['title' => 'C', $column => $cell]);
+    $deal = ($this->dealTitled)('C');
+
+    expect($result)->toBe(['success' => true, 'error' => null, 'warning' => $warning])
+        ->and($deal)->not->toBeNull()
+        ->and($deal->contact_id)->toBeNull()
+        ->and($deal->company_id)->toBeNull();
+})->with([
+    'contact' => ['contact', 'Zoe', 'No contact named Zoe. The deal was imported without this contact.'],
+    'contact email' => ['contact email', 'ZOE@client.test', "No contact with email 'zoe@client.test'. The deal was imported without this contact."],
+    'contact id' => ['contact id', '987654', 'No contact with id 987654. The deal was imported without this contact.'],
+    'company' => ['company', 'Nope Ltd', 'No company named Nope Ltd. The deal was imported without this company.'],
+    'company website' => ['company website', 'nope.example', 'No company with the website nope.example. The deal was imported without this company.'],
+    'company id' => ['company id', '987654', 'No company with id 987654. The deal was imported without this company.'],
+]);
+
+it('names the company by its id, else its name, else its website, in the warning', function (array $cells, string $warning) {
+    $result = ($this->import)(['title' => 'P', ...$cells]);
+
+    expect($result)->toBe(['success' => true, 'error' => null, 'warning' => $warning])
+        ->and(($this->dealTitled)('P')->company_id)->toBeNull();
+})->with([
+    'id, name and website' => [['company id' => '987654', 'company' => 'Nope Ltd', 'company website' => 'nope.example'], 'No company with id 987654. The deal was imported without this company.'],
+    'name and website' => [['company' => 'Nope Ltd', 'company website' => 'nope.example'], 'No company named Nope Ltd. The deal was imported without this company.'],
+]);
+
+it('gives one warning for an unknown contact and an unknown company, contact part first', function () {
+    $result = ($this->import)(['title' => 'D', 'contact' => 'Zoe', 'company' => 'Nope Ltd']);
+
+    expect($result)->toBe(['success' => true, 'error' => null, 'warning' => 'No contact named Zoe. The deal was imported without this contact. No company named Nope Ltd. The deal was imported without this company.'])
+        ->and(($this->dealTitled)('D'))->not->toBeNull();
+});
+
+it('gives no default company to a deal whose company is not found', function () {
+    $ana = Contact::factory()->create(['organization_id' => $this->org->id, 'name' => 'Ana Ruiz', 'email' => 'ana@client.test']);
+    $ana->companies()->attach(Company::factory()->create(['organization_id' => $this->org->id, 'name' => 'Client SA']));
+
+    $result = ($this->import)(['title' => 'E', 'contact email' => 'ana@client.test', 'company' => 'Nope Ltd']);
+    $deal = ($this->dealTitled)('E');
+
+    expect($result['success'])->toBeTrue()
+        ->and($result['warning'])->toBe('No company named Nope Ltd. The deal was imported without this company.')
+        ->and($deal->contact_id)->toBe($ana->id)
+        ->and($deal->company_id)->toBeNull();
+});
+
+it('keeps the current contact and company of a deal when the links of the row are not found', function () {
+    $ana = Contact::factory()->create(['organization_id' => $this->org->id, 'name' => 'Ana Ruiz', 'email' => 'ana@client.test']);
+    $client = Company::factory()->create(['organization_id' => $this->org->id, 'name' => 'Client SA']);
+    $deal = ($this->makeDeal)(['title' => 'K', 'contact_id' => $ana->id, 'company_id' => $client->id]);
+
+    $result = ($this->import)(['id' => (string) $deal->id, 'contact' => 'Zoe', 'company id' => '987654', 'value' => '10'], ImportMode::UpdateOnly);
+    $deal->refresh();
+
+    expect($result)->toBe(['success' => true, 'error' => null, 'warning' => 'No contact named Zoe. The deal was imported without this contact. No company with id 987654. The deal was imported without this company.'])
+        ->and($deal->contact_id)->toBe($ana->id)
+        ->and($deal->company_id)->toBe($client->id)
+        ->and($deal->value)->toBe('10.00');
+});
+
+it('gives a failing row no warning and creates nothing', function () {
+    $result = ($this->import)(['title' => 'F', 'contact' => 'Zoe', 'stage' => 'Pilot']);
+
+    expect($result)->toBe(($this->fails)("No stage named 'Pilot' in the pipeline."))
+        ->and(($this->dealTitled)('F'))->toBeNull();
+});
+
+it('gives a row that fails after a not-found link no warning, whatever the order of the checks', function () {
+    $result = ($this->import)(['title' => 'F', 'contact' => 'Zoe', 'company id' => '1x']);
+
+    expect($result)->toBe(($this->fails)("Invalid value for field 'company id': 1x"))
+        ->and(($this->dealTitled)('F'))->toBeNull();
+});
+
+it('starts every row without the warning of the previous row', function () {
+    $service = ($this->service)();
+
+    $first = $service->processRow(['title' => 'G', 'contact' => 'Zoe']);
+    $second = $service->processRow(['title' => 'H']);
+
+    expect($first['warning'])->toBe('No contact named Zoe. The deal was imported without this contact.')
+        ->and($second)->toBe($this->ok);
+});
+
+it('keeps the current contact and company of a deal that are in the trash when the row names them', function () {
     $tom = Contact::factory()->create(['organization_id' => $this->org->id, 'name' => 'Tom', 'email' => 'tom@client.test']);
     $old = Company::factory()->create(['organization_id' => $this->org->id, 'name' => 'Old Ltd']);
     $deal = ($this->makeDeal)(['contact_id' => $tom->id, 'company_id' => $old->id]);
@@ -404,12 +489,9 @@ it('resolves the company of a deal', function (string $id, string $name, string 
     'a name, ignoring case' => ['', 'client sa', '', 'client'],
     'two companies of that name' => ['', 'Acme', '', '!Several companies are named Acme. Add the company website to choose.'],
     'a name and its website' => ['', 'Acme', 'acme.fr', 'acmeFr'],
-    'an unknown name' => ['', 'Nope Ltd', '', '!No company named Nope Ltd.'],
-    'an unknown website' => ['', '', 'nope.example', '!No company with the website nope.example.'],
     'a merged company' => ['{merged}', '', '', '!The company with id {merged} was merged into Client SA (id {client}). Use that company instead.'],
     'a company in the trash' => ['{trashed}', '', '', '!The company with id {trashed} is in the trash. Restore it first.'],
     'an id that is no number' => ['1x', '', '', "!Invalid value for field 'company id': 1x"],
-    'an unknown id' => ['987654', '', '', '!No company with id 987654.'],
     'the id decides over the name' => ['{client}', 'Nope Ltd', '', 'client'],
 ]);
 

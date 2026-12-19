@@ -131,6 +131,75 @@ it('counts created and updated deals apart in create and update mode', function 
         ->and(($this->dealTitled)('Fresh'))->not->toBeNull();
 });
 
+it('lists the rows that were imported without a contact or company that was not found', function () {
+    $notification = ($this->importDeals)("title,contact,company\nA,Zoe,\nB,,Nope Ltd\nC,Zoe,Nope Ltd\n");
+
+    expect($notification->data['title'])->toBe('Import complete with warnings')
+        ->and($notification->data['status'])->toBe('warning')
+        ->and($notification->data['body'])->toBe(implode("\n", [
+            'Imported: 3 | Failed: 0',
+            '',
+            'Rows imported without a contact or company that was not found: 3.',
+            '',
+            'Row 1: No contact named Zoe. The deal was imported without this contact.',
+            'Row 2: No company named Nope Ltd. The deal was imported without this company.',
+            'Row 3: No contact named Zoe. The deal was imported without this contact. No company named Nope Ltd. The deal was imported without this company.',
+        ]))
+        ->and(Deal::forOrganization($this->org->id)->whereNull('contact_id')->whereNull('company_id')->count())->toBe(3)
+        ->and(Storage::disk('local')->files('contact-imports'))->toBe([])
+        ->and(Contact::forOrganization($this->org->id)->count())->toBe(0)
+        ->and(Company::forOrganization($this->org->id)->count())->toBe(0);
+});
+
+it('lists at most 5 warned rows and counts the rest', function () {
+    $rows = implode('', array_map(fn (int $n): string => "D{$n},Zoe\n", range(1, 7)));
+
+    $notification = ($this->importDeals)("title,contact\n{$rows}");
+
+    expect($notification->data['body'])->toContain('Rows imported without a contact or company that was not found: 7. The first 5 are listed below.')
+        ->and($notification->data['body'])->toContain('Row 5: No contact named Zoe.')
+        ->and($notification->data['body'])->not->toContain('Row 6:')
+        ->and(Deal::forOrganization($this->org->id)->count())->toBe(7);
+});
+
+it('puts the warnings after the errors when rows failed too', function () {
+    $notification = ($this->importDeals)("title,contact,stage\nA,Zoe,\nB,,Pilot\n");
+    $body = $notification->data['body'];
+
+    expect($notification->data['title'])->toBe('Import complete with errors')
+        ->and($body)->toContain('Imported: 1 | Failed: 1')
+        ->and($body)->toContain("Row 2: No stage named 'Pilot' in the pipeline.")
+        ->and($body)->toContain('Rows imported without a contact or company that was not found: 1.')
+        ->and($body)->toContain('Row 1: No contact named Zoe.')
+        ->and(strpos($body, "Row 2: No stage named 'Pilot'"))->toBeLessThan(strpos($body, 'Rows imported without a contact'))
+        ->and(json_encode($notification->data['actions']))->toContain('Download failed rows')
+        ->and(Storage::disk('local')->get(collect(Storage::disk('local')->files('contact-imports'))->sole()))->not->toContain('Zoe');
+});
+
+it('keeps the ignored columns line next to the warnings', function () {
+    $notification = ($this->importDeals)("title,contact,Colour\nA,Zoe,red\n");
+
+    expect($notification->data['title'])->toBe('Import complete with warnings')
+        ->and($notification->data['body'])->toContain('Ignored columns (no matching field): "Colour"')
+        ->and($notification->data['body'])->toContain('Rows imported without a contact or company that was not found: 1.');
+});
+
+it('counts a warned row as created or updated in create and update mode', function () {
+    $deal = ($this->makeDeal)(['title' => 'Old']);
+
+    $notification = ($this->importDeals)("id,title,contact\n{$deal->id},Old,Zoe\n,New,Zoe\n", ImportMode::CreateAndUpdate);
+
+    expect($notification->data['body'])->toStartWith('Created: 1 | Updated: 1 | Failed: 0')
+        ->and($notification->data['body'])->toContain('Rows imported without a contact or company that was not found: 2.');
+});
+
+it('shows the file text of a warning as plain text', function () {
+    $notification = ($this->importDeals)("title,contact\nA,<b>Zoe</b>\n");
+
+    expect($notification->data['body'])->toContain('No contact named &lt;b&gt;Zoe&lt;/b&gt;.')
+        ->and($notification->data['body'])->not->toContain('<b>');
+});
+
 it('tells which columns were ignored, refuses duplicated columns and fails a row with the wrong cell count', function () {
     $notification = ($this->importDeals)("title,colour\nA,red\n");
 
@@ -244,6 +313,29 @@ it('tells the user how far a file that becomes unreadable was imported', functio
         ->and($notification->data['body'])->toContain('Imported: 1 | Failed: 0. The file could not be read after row 1, so the rest of it was not imported. The deals above were kept; import the remaining rows in a new file.')
         ->and(($this->dealTitled)('Before the break'))->not->toBeNull()
         ->and(Storage::disk('local')->exists($path))->toBeFalse();
+});
+
+it('adds the warnings to the notification of a file that becomes unreadable', function () {
+    $path = 'deal-imports/stopped-warned.csv';
+    Storage::disk('local')->put($path, "title\nA\n");
+    DatabaseNotification::query()->delete();
+
+    $reader = Mockery::mock(ContactImportFileReader::class)->makePartial();
+    $reader->shouldReceive('rows')->andReturnUsing(function () {
+        yield ['title', 'contact'];
+        yield ['Before the break', 'Zoe'];
+
+        throw new UnreadableImportFileException;
+    });
+    app()->instance(ContactImportFileReader::class, $reader);
+
+    ProcessDealImportJob::dispatchSync($path, $this->org->id, $this->owner->id, ImportMode::CreateOnly);
+
+    $notification = DatabaseNotification::where('notifiable_id', $this->owner->id)->sole();
+
+    expect($notification->data['title'])->toBe('Import stopped partway')
+        ->and($notification->data['body'])->toContain('Rows imported without a contact or company that was not found: 1.')
+        ->and($notification->data['body'])->toContain('Row 1: No contact named Zoe. The deal was imported without this contact.');
 });
 
 it('imports the valid rows but sends nothing to a user who lost the right to import meanwhile', function () {

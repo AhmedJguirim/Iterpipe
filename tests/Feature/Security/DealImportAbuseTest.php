@@ -35,7 +35,7 @@ beforeEach(function () {
     LostReason::factory()->create(['organization_id' => $this->globex->id, 'name' => 'Budget cut']);
 
     $this->import = fn (array $row, ImportMode $mode = ImportMode::CreateOnly): array => (new DealImportService($this->org->id, $this->owner->id, null, $mode))->processRow($row);
-    $this->fails = fn (string $message): array => ['success' => false, 'error' => $message];
+    $this->fails = fn (string $message): array => ['success' => false, 'error' => $message, 'warning' => null];
     $this->globexSnapshot = fn (): array => [
         Deal::forOrganization($this->globex->id)->orderBy('id')->get()->toArray(),
         Contact::forOrganization($this->globex->id)->withTrashed()->orderBy('id')->get()->toArray(),
@@ -49,8 +49,11 @@ afterEach(function () {
 
 it('reads another organization as not found, and changes nothing of it', function () {
     $before = ($this->globexSnapshot)();
-    $mine = Deal::factory()->create(['organization_id' => $this->org->id]);
-    $historyBefore = DealStageChange::query()->withoutGlobalScopes()->count();
+    $mine = Deal::factory()->create(['organization_id' => $this->org->id, 'contact_id' => null, 'company_id' => null]);
+    $ownContact = Contact::factory()->create(['organization_id' => $this->org->id]);
+    $ownCompany = Company::factory()->create(['organization_id' => $this->org->id]);
+    $mine->update(['contact_id' => $ownContact->id, 'company_id' => $ownCompany->id]);
+    $historyBefore = DealStageChange::query()->withoutGlobalScopes()->where('deal_id', $this->globexDeal->id)->count();
 
     $rows = [
         ['id' => (string) $this->globexDeal->id, 'title' => 'Hijack'],
@@ -64,25 +67,45 @@ it('reads another organization as not found, and changes nothing of it', functio
         ['title' => 'H', 'company' => 'Globex Corp'],
         ['id' => (string) $mine->id, 'contact id' => (string) $this->globexContact->id, 'company id' => (string) $this->globexCompany->id],
     ];
-    $expected = [
+    $contactLeftOut = ' The deal was imported without this contact.';
+    $companyLeftOut = ' The deal was imported without this company.';
+    $expectedErrors = [
         "No deal with id {$this->globexDeal->id}.",
-        "No contact with id {$this->globexContact->id}.",
-        "No company with id {$this->globexCompany->id}.",
-        "No contact with email 'zed@globex.test'.",
+        null,
+        null,
+        null,
         "No stage named 'Pilot' in the pipeline.",
         "No lost reason named 'Budget cut'. Add it on the Lost reasons page first.",
         "No member of this organization has the email 'rival@globex.test'.",
-        "No contact named {$this->globexContact->name}.",
-        'No company named Globex Corp.',
-        "No contact with id {$this->globexContact->id}.",
+        null,
+        null,
+        null,
+    ];
+    $expectedWarnings = [
+        null,
+        "No contact with id {$this->globexContact->id}.{$contactLeftOut}",
+        "No company with id {$this->globexCompany->id}.{$companyLeftOut}",
+        "No contact with email 'zed@globex.test'.{$contactLeftOut}",
+        null,
+        null,
+        null,
+        "No contact named {$this->globexContact->name}.{$contactLeftOut}",
+        "No company named Globex Corp.{$companyLeftOut}",
+        "No contact with id {$this->globexContact->id}.{$contactLeftOut} No company with id {$this->globexCompany->id}.{$companyLeftOut}",
     ];
 
-    $errors = array_map(fn (array $row): ?string => ($this->import)($row, ImportMode::CreateAndUpdate)['error'], $rows);
+    $results = array_map(fn (array $row): array => ($this->import)($row, ImportMode::CreateAndUpdate), $rows);
+    $unknownId = ($this->import)(['title' => 'Z', 'contact id' => '987654'], ImportMode::CreateAndUpdate);
 
-    expect($errors)->toBe($expected)
+    expect(array_column($results, 'error'))->toBe($expectedErrors)
+        ->and(array_column($results, 'warning'))->toBe($expectedWarnings)
+        ->and($unknownId['warning'])->toBe('No contact with id 987654.'.$contactLeftOut)
         ->and(($this->globexSnapshot)())->toBe($before)
-        ->and(Deal::forOrganization($this->org->id)->count())->toBe(1)
-        ->and(DealStageChange::query()->withoutGlobalScopes()->count())->toBe($historyBefore);
+        ->and(Deal::forOrganization($this->org->id)->count())->toBe(7)
+        ->and($mine->refresh()->contact_id)->toBe($ownContact->id)
+        ->and($mine->company_id)->toBe($ownCompany->id)
+        ->and(Deal::forOrganization($this->org->id)->where(fn ($query) => $query->whereIn('contact_id', [$this->globexContact->id])->orWhereIn('company_id', [$this->globexCompany->id]))->count())->toBe(0)
+        ->and(DealStageChange::query()->withoutGlobalScopes()->where('deal_id', $this->globexDeal->id)->count())->toBe($historyBefore);
 });
 
 it('never trusts the organization, the creator or the dates of the file', function () {
@@ -94,7 +117,7 @@ it('never trusts the organization, the creator or the dates of the file', functi
 
     $deal = Deal::forOrganization($this->org->id)->where('title', 'Forged')->sole();
 
-    expect($result)->toBe(['success' => true, 'error' => null])
+    expect($result)->toBe(['success' => true, 'error' => null, 'warning' => null])
         ->and($deal->organization_id)->toBe($this->org->id)
         ->and($deal->created_by)->toBe($this->owner->id)
         ->and($deal->won_at->toDateTimeString())->toBe('2026-12-18 10:00:00')
@@ -111,7 +134,7 @@ it('stores a spreadsheet formula as plain text', function () {
 
     $deal = Deal::forOrganization($this->org->id)->sole();
 
-    expect($result)->toBe(['success' => true, 'error' => null])
+    expect($result)->toBe(['success' => true, 'error' => null, 'warning' => null])
         ->and($deal->title)->toBe($title)
         ->and($deal->notes)->toBe($notes);
 });
@@ -194,9 +217,17 @@ it('does not read the SQL of a name as SQL', function () {
         ($this->import)(['title' => 'E', 'stage' => $payload]),
     ];
 
-    expect(array_column($results, 'success'))->toBe([false, false, false, false, false])
+    expect(array_column($results, 'success'))->toBe([true, true, false, true, false])
+        ->and(array_column($results, 'warning'))->toBe([
+            "No contact named {$payload}. The deal was imported without this contact.",
+            "No company named {$payload}. The deal was imported without this company.",
+            null,
+            "No contact with email '".mb_strtolower($payload)."'. The deal was imported without this contact.",
+            null,
+        ])
         ->and($contact->refresh()->name)->toBe('Ana')
-        ->and(Deal::forOrganization($this->org->id)->count())->toBe(0);
+        ->and(Deal::forOrganization($this->org->id)->where(fn ($query) => $query->whereNotNull('contact_id')->orWhereNotNull('company_id'))->count())->toBe(0)
+        ->and(Deal::forOrganization($this->org->id)->pluck('title')->sort()->values()->all())->toBe(['A', 'B', 'D']);
 });
 
 it('strips null bytes from every cell before it reads or stores it', function () {
@@ -204,7 +235,7 @@ it('strips null bytes from every cell before it reads or stores it', function ()
 
     $deal = Deal::forOrganization($this->org->id)->sole();
 
-    expect($result)->toBe(['success' => true, 'error' => null])
+    expect($result)->toBe(['success' => true, 'error' => null, 'warning' => null])
         ->and($deal->title)->toBe('Foo')
         ->and($deal->notes)->toBe('Notes')
         ->and($deal->pipeline_stage_id)->toBe(pipelineStageNamed($this->org->id, 'Discovery')->id);

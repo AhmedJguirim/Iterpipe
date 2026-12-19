@@ -55,6 +55,9 @@ class ProcessDealImportJob implements HasImportExportSlot, ShouldQueue
      */
     public int $timeout = 1740;
 
+    /** How many rows with a warning the notification lists. */
+    private const WARNINGS_LISTED = 5;
+
     /**
      * With `retryUntil()` a timed-out job is otherwise not failed but retried for the whole window, and the worker
      * is killed, so `failed()` would never tell the user.
@@ -113,6 +116,10 @@ class ProcessDealImportJob implements HasImportExportSlot, ShouldQueue
         $ignoredColumns = [];
         $importedCount = 0;
         $failedCount = 0;
+        $warnedCount = 0;
+
+        /** @var array<int, array{row: int, warning: string}> $warnings */
+        $warnings = [];
 
         /** @var array<int, array{row: int, data: array<string, string>, error: string}> $failedRows */
         $failedRows = [];
@@ -161,13 +168,21 @@ class ProcessDealImportJob implements HasImportExportSlot, ShouldQueue
 
                 if ($result['success']) {
                     $importedCount++;
+
+                    if ($result['warning'] !== null) {
+                        $warnedCount++;
+
+                        if (count($warnings) < self::WARNINGS_LISTED) {
+                            $warnings[] = ['row' => $rowNumber, 'warning' => $result['warning']];
+                        }
+                    }
                 } else {
                     $failedCount++;
                     $this->keepFailedRow($failedRows, $rowNumber, $rowData, $result['error'] ?? 'Unknown error.');
                 }
             }
         } catch (UnreadableImportFileException $exception) {
-            $this->handleUnreadableFile($exception, $importedCount, $failedCount, $failedRows, $headers, $rowNumber, $ignoredColumns, $dialect, $service);
+            $this->handleUnreadableFile($exception, $importedCount, $failedCount, $failedRows, $headers, $rowNumber, $ignoredColumns, $dialect, $service, $warnedCount, $warnings);
 
             return;
         } finally {
@@ -185,14 +200,17 @@ class ProcessDealImportJob implements HasImportExportSlot, ShouldQueue
         }
 
         $ignoredLine = $this->ignoredColumnsLine($ignoredColumns);
+        $warningLines = $this->warningsLines($warnedCount, $warnings);
 
         if ($failedCount === 0) {
-            $notification = $ignoredLine === null
-                ? Notification::make()->success()->title('Import complete')
-                : Notification::make()->warning()->title('Import complete, some columns were ignored');
+            $notification = match (true) {
+                $warnedCount > 0 => Notification::make()->warning()->title('Import complete with warnings'),
+                $ignoredLine !== null => Notification::make()->warning()->title('Import complete, some columns were ignored'),
+                default => Notification::make()->success()->title('Import complete'),
+            };
 
             $notification
-                ->body(NotificationText::plain(implode("\n\n", array_filter([$this->countsLine($importedCount, 0, $service), $ignoredLine]))))
+                ->body(NotificationText::plain(implode("\n\n", array_filter([$this->countsLine($importedCount, 0, $service), $ignoredLine, ...$warningLines]))))
                 ->sendToDatabase($user);
 
             return;
@@ -216,7 +234,7 @@ class ProcessDealImportJob implements HasImportExportSlot, ShouldQueue
         Notification::make()
             ->warning()
             ->title('Import complete with errors')
-            ->body(NotificationText::plain(implode("\n\n", array_filter([$this->countsLine($importedCount, $failedCount, $service), $ignoredLine, $notListedLine, $errorSummary]))))
+            ->body(NotificationText::plain(implode("\n\n", array_filter([$this->countsLine($importedCount, $failedCount, $service), $ignoredLine, $notListedLine, $errorSummary, ...$warningLines]))))
             ->actions([$this->failedRowsAction($failedCsvPath)])
             ->sendToDatabase($user);
     }
@@ -234,6 +252,31 @@ class ProcessDealImportJob implements HasImportExportSlot, ShouldQueue
         }
 
         return "Created: {$counts['created']} | Updated: {$counts['updated']} | Failed: {$counts['failed']}";
+    }
+
+    /**
+     * The warnings of the notification: how many rows were imported without a link that was not found, then the first
+     * ones, one per line. Nothing when no row warned.
+     *
+     * @param  array<int, array{row: int, warning: string}>  $warnings
+     * @return array<int, string>
+     */
+    private function warningsLines(int $warnedCount, array $warnings): array
+    {
+        if ($warnedCount === 0) {
+            return [];
+        }
+
+        $line = 'Rows imported without a contact or company that was not found: '.number_format($warnedCount).'.';
+
+        if ($warnedCount > self::WARNINGS_LISTED) {
+            $line .= ' The first '.self::WARNINGS_LISTED.' are listed below.';
+        }
+
+        return [
+            $line,
+            collect($warnings)->map(fn (array $warning): string => "Row {$warning['row']}: {$warning['warning']}")->implode("\n"),
+        ];
     }
 
     /**
@@ -255,8 +298,9 @@ class ProcessDealImportJob implements HasImportExportSlot, ShouldQueue
      * @param  array<int, array{row: int, data: array<string, string>, error: string}>  $failedRows
      * @param  array<int, string>|null  $headers
      * @param  array<int, string>  $ignoredColumns
+     * @param  array<int, array{row: int, warning: string}>  $warnings
      */
-    private function handleUnreadableFile(UnreadableImportFileException $exception, int $importedCount, int $failedCount, array $failedRows, ?array $headers, int $lastRowRead, array $ignoredColumns, CsvDialect $dialect, DealImportService $service): void
+    private function handleUnreadableFile(UnreadableImportFileException $exception, int $importedCount, int $failedCount, array $failedRows, ?array $headers, int $lastRowRead, array $ignoredColumns, CsvDialect $dialect, DealImportService $service, int $warnedCount, array $warnings): void
     {
         Storage::disk('local')->delete($this->filePath);
 
@@ -285,6 +329,7 @@ class ProcessDealImportJob implements HasImportExportSlot, ShouldQueue
                 $this->countsLine($importedCount, $failedCount, $service).". The file could not be read after row {$lastRowRead}, so the rest of it was not imported. The deals above were kept; import the remaining rows in a new file.",
                 $this->ignoredColumnsLine($ignoredColumns),
                 $this->failedRowsNotListedLine($failedCount, count($failedRows)),
+                ...$this->warningsLines($warnedCount, $warnings),
             ]))));
 
         if ($failedRows !== [] && $headers !== null) {

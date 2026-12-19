@@ -122,12 +122,12 @@ it('fixes the failed row of a re-import and imports it again', function () {
     $broken = $rows[1];
     $broken[$stageAt] = 'Pilot';
 
-    expect(($this->process)([$headers, $broken], $service)[0])->toBe(['success' => false, 'error' => "No stage named 'Pilot' in the pipeline."]);
+    expect(($this->process)([$headers, $broken], $service)[0])->toBe(['success' => false, 'error' => "No stage named 'Pilot' in the pipeline.", 'warning' => null]);
 
     $failedFile = [['_row_number', '_error', ...$headers], [1, "No stage named 'Pilot' in the pipeline.", ...array_replace($broken, [$stageAt => 'Discovery'])]];
 
     expect($service->ignoredColumns($failedFile[0]))->toBe([])
         ->and($service->duplicatedColumn($failedFile[0]))->toBeNull()
-        ->and(($this->process)($failedFile, $service)[0])->toBe(['success' => true, 'error' => null])
+        ->and(($this->process)($failedFile, $service)[0])->toBe(['success' => true, 'error' => null, 'warning' => null])
         ->and($this->open->refresh()->pipeline_stage_id)->toBe(pipelineStageNamed($this->org->id, 'Discovery')->id);
 });

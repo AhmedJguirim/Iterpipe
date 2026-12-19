@@ -30,7 +30,8 @@ use Illuminate\Support\Str;
  * Deals are written through Eloquent, so the stage history and the segments follow as from the form. The stage decides
  * the status and its dates (`DealStageMover::attributesFor()`); the `won at` and `lost at` columns of an exported file
  * are known and never read. The import never creates a stage, a contact, a company or a lost reason, and the `currency`
- * column is checked, never stored.
+ * column is checked, never stored. A contact or company that is not found is left out and the row is imported with a
+ * warning.
  */
 class DealImportService
 {
@@ -86,6 +87,9 @@ class DealImportService
     private readonly CompanyMatcher $companies;
 
     private int $updatedDealsCount = 0;
+
+    /** @var array<int, string> What the row being imported left out, one sentence per skipped link. */
+    private array $rowWarnings = [];
 
     /** @var Collection<int, PipelineStage>|null The stages of the default pipeline, in pipeline order. */
     private ?Collection $stages = null;
@@ -164,13 +168,17 @@ class DealImportService
      * every value of the row. Nothing is written unless the whole row is valid.
      *
      * @param  array<string, string>  $row  Keyed by canonical column.
-     * @return array{success: bool, error: ?string}
+     * @return array{success: bool, error: ?string, warning: ?string}
      */
     public function processRow(array $row): array
     {
         $error = $this->importRow($row);
 
-        return ['success' => $error === null, 'error' => $error];
+        return [
+            'success' => $error === null,
+            'error' => $error,
+            'warning' => $error === null && $this->rowWarnings !== [] ? implode(' ', $this->rowWarnings) : null,
+        ];
     }
 
     /**
@@ -178,6 +186,8 @@ class DealImportService
      */
     private function importRow(array $row): ?string
     {
+        $this->rowWarnings = [];
+
         foreach (self::NOT_CLEARABLE_COLUMNS as $column) {
             if ($this->cell($row, $column) === '-') {
                 return "The '{$column}' column can't be cleared.";
@@ -528,10 +538,25 @@ class DealImportService
 
             $contact = $this->contactByCell($column, $cell);
 
+            if ($contact === null) {
+                $this->rowWarnings[] = $this->contactNotFound($column, $cell).' The deal was imported without this contact.';
+
+                return [];
+            }
+
             return is_string($contact) ? $contact : ['contact_id' => (int) $contact->getKey()];
         }
 
         return [];
+    }
+
+    private function contactNotFound(string $column, string $cell): string
+    {
+        return match ($column) {
+            'contact' => "No contact named {$cell}.",
+            'contact id' => "No contact with id {$cell}.",
+            default => "No contact with email '".mb_strtolower($cell)."'.",
+        };
     }
 
     private function namesContact(Contact $contact, string $column, string $cell): bool
@@ -543,7 +568,10 @@ class DealImportService
         };
     }
 
-    private function contactByCell(string $column, string $cell): Contact|string
+    /**
+     * The contact a cell names, a message when it can't be linked, or null when none is found.
+     */
+    private function contactByCell(string $column, string $cell): Contact|string|null
     {
         if ($column === 'contact') {
             $named = Contact::query()
@@ -554,7 +582,7 @@ class DealImportService
                 ->get();
 
             return match ($named->count()) {
-                0 => "No contact named {$cell}.",
+                0 => null,
                 1 => $named->first(),
                 default => "Several contacts are named {$cell}. Use the contact id or email to choose.",
             };
@@ -568,13 +596,12 @@ class DealImportService
             $contact = Contact::withTrashed()->forOrganization($this->organizationId)->whereKey((int) $cell)->first();
             $by = "with id {$cell}";
         } else {
-            $email = mb_strtolower($cell);
-            $contact = Contact::withTrashed()->forOrganization($this->organizationId)->where('email', $email)->first();
-            $by = "with email '{$email}'";
+            $contact = Contact::withTrashed()->forOrganization($this->organizationId)->where('email', mb_strtolower($cell))->first();
+            $by = "with email '".mb_strtolower($cell)."'";
         }
 
         if ($contact === null) {
-            return "No contact {$by}.";
+            return null;
         }
 
         if ($contact->isErased()) {
@@ -632,6 +659,12 @@ class DealImportService
 
         $company = $id !== '' ? $this->companyById($id) : $this->companyByName($name, $website);
 
+        if ($company === null) {
+            $this->rowWarnings[] = $this->companyNotFound($id, $name, $website).' The deal was imported without this company.';
+
+            return [];
+        }
+
         return is_string($company) ? $company : ['company_id' => (int) $company->getKey()];
     }
 
@@ -648,7 +681,10 @@ class DealImportService
         return $website === '' || Company::domainFrom($website) === $company->domain;
     }
 
-    private function companyById(string $id): Company|string
+    /**
+     * The company an id names, a message when it can't be linked, or null when none is found.
+     */
+    private function companyById(string $id): Company|string|null
     {
         if (! $this->isDigits($id)) {
             return "Invalid value for field 'company id': ".Str::limit($id, 50);
@@ -657,7 +693,7 @@ class DealImportService
         $company = Company::withTrashed()->forOrganization($this->organizationId)->whereKey((int) $id)->first();
 
         if ($company === null) {
-            return "No company with id {$id}.";
+            return null;
         }
 
         if ($company->isMerged()) {
@@ -671,7 +707,10 @@ class DealImportService
         return $company;
     }
 
-    private function companyByName(string $name, string $website): Company|string
+    /**
+     * The company a name and website name, a message when it can't be linked, or null when none is found.
+     */
+    private function companyByName(string $name, string $website): Company|string|null
     {
         $match = $this->companies->match($name === '' ? null : $name, $website);
 
@@ -680,10 +719,19 @@ class DealImportService
         }
 
         if ($match->company === null) {
-            return $name !== '' ? "No company named {$name}." : "No company with the website {$website}.";
+            return null;
         }
 
         return $match->company;
+    }
+
+    private function companyNotFound(string $id, string $name, string $website): string
+    {
+        return match (true) {
+            $id !== '' => "No company with id {$id}.",
+            $name !== '' => "No company named {$name}.",
+            default => "No company with the website {$website}.",
+        };
     }
 
     /**

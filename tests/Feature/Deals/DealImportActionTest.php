@@ -113,7 +113,7 @@ it('explains the modes and the file in the words of deals', function () {
                 && ($this->helperText)($field) === 'Update modes match each row by its "id" column, from an exported deals file. Deals are never matched by title: in "Create only" and "Create and update", a row without an id always adds a new deal. A blank cell keeps the current value and "-" clears it.';
         })
         ->assertSchemaComponentExists('file', 'mountedActionSchema0', function (FileUpload $field): bool {
-            return ($this->helperText)($field) === 'CSV or Excel (.xlsx). Comma- or semicolon-separated CSV files are accepted. The first row must contain the column headers — use the Excel template, or an exported deals file for the update modes. Stages, owners, contacts, companies and lost reasons must already exist: they are found, never created. Values are in EUR. Write dates as dd-mm-yyyy (or yyyy-mm-dd). A deal that becomes won or lost gets today as its won or lost date. Up to 10 MB and 20,000 rows.';
+            return ($this->helperText)($field) === 'CSV or Excel (.xlsx). Comma- or semicolon-separated CSV files are accepted. The first row must contain the column headers — use the Excel template, or an exported deals file for the update modes. Stages, owners and lost reasons must already exist: they are found, never created. A contact or company that isn\'t found is left out: the deal is imported without it, and the notification lists the row. Values are in EUR. Write dates as dd-mm-yyyy (or yyyy-mm-dd). A deal that becomes won or lost gets today as its won or lost date. Up to 10 MB and 20,000 rows.';
         });
 });
 
