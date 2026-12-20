@@ -11,7 +11,7 @@ use App\Support\Tenancy\CurrentOrganization;
  * Livewire payload, so they are forged input: every report widget reads them only through `fromPageFilters()`, which
  * turns anything invalid (a custom date that is not a real day or is outside 1900–2100 included) into the defaults (this month, everyone) and keeps an owner only when they are a current
  * member of the organization. The slice is read here too (a forged or foreign one becomes "no slice"); the home
- * dashboard has no slice field and ignores it.
+ * dashboard has no slice field, so it never sets one (a forged one only narrows what the user already sees).
  */
 final readonly class DashboardFilters
 {

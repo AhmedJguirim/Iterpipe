@@ -7,6 +7,7 @@ use App\Models\Deal;
 use App\Models\DealStageChange;
 use App\Services\Deals\DefaultPipeline;
 use App\Support\Reports\ReportPeriod;
+use App\Support\Reports\ReportSlice;
 use App\Support\Tenancy\CurrentOrganization;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -28,7 +29,7 @@ final class TimeInStage
     /**
      * @return array<string, array{stage: string, average_days: string, stays: int, in_stage_now: int, over_average: string}>
      */
-    public static function forPeriod(ReportPeriod $period, ?int $ownerId): array
+    public static function forPeriod(ReportPeriod $period, ?int $ownerId, ?ReportSlice $slice = null): array
     {
         $organizationId = CurrentOrganization::find()?->getKey();
 
@@ -42,7 +43,9 @@ final class TimeInStage
             return [];
         }
 
-        $deals = Deal::query()->when($ownerId !== null, fn (Builder $query): Builder => $query->where('owner_id', $ownerId));
+        $deals = Deal::query()
+            ->when($ownerId !== null, fn (Builder $query): Builder => $query->where('owner_id', $ownerId))
+            ->when($slice !== null, fn (Builder $query): Builder => $slice->constrainThroughContact($query));
 
         $stays = DealStageChange::query()
             ->whereIn('deal_id', (clone $deals)->select('id'))

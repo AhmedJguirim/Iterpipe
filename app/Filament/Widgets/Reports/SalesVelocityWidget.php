@@ -46,7 +46,7 @@ class SalesVelocityWidget extends StatsOverviewWidget
         $period = $filters->period;
 
         $label = 'Sales Velocity '.$period->title();
-        $velocity = SalesVelocity::forPeriod($period, $filters->ownerId);
+        $velocity = SalesVelocity::forPeriod($period, $filters->ownerId, $filters->slice);
 
         if ($velocity === null) {
             return [

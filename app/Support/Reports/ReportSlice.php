@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Builder;
  * A "slice" of the reports: one published segment, one tag or one company type of the current organization, read from
  * the report page filters as `"<kind>:<id>"` (e.g. `segment:12`). The filter value is forged input: only a string that
  * matches the pattern and names a record of the current organization (published segment, live tag, live company type)
- * gives a slice, anything else is "no slice". FEAT-248 wires it into the Reports page and its widgets.
+ * gives a slice, anything else is "no slice". The deal reports follow it (FEAT-254); the Reports page select comes with FEAT-256.
  */
 final readonly class ReportSlice
 {
@@ -92,5 +92,19 @@ final readonly class ReportSlice
             ReportSliceKind::Tag => $contacts->whereHas('tags', fn (Builder $tags): Builder => $tags->whereKey($this->id)),
             ReportSliceKind::CompanyType => $contacts->whereHas('companies', fn (Builder $companies): Builder => $companies->where('company_type_id', $this->id)),
         };
+    }
+
+    /**
+     * Narrows records that have a `contact()` relation to those whose contact is in this slice; a record without a
+     * contact is left out.
+     *
+     * @template TModel of \Illuminate\Database\Eloquent\Model
+     *
+     * @param  Builder<TModel>  $records
+     * @return Builder<TModel>
+     */
+    public function constrainThroughContact(Builder $records): Builder
+    {
+        return $records->whereHas('contact', fn (Builder $contacts): Builder => $this->constrainContacts($contacts));
     }
 }

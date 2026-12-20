@@ -9,6 +9,7 @@ use App\Models\Deal;
 use App\Models\InvoicePayment;
 use App\Support\Reports\HomeAmount;
 use App\Support\Reports\ReportPeriod;
+use App\Support\Reports\ReportSlice;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -64,15 +65,17 @@ final class DashboardKpis
      * and lost in the period) with their total value. A null value adds 0. Periods without a deal are zeros.
      *
      * @param  list<ReportPeriod>  $periods
+     * @param  ReportSlice|null  $slice  only deals whose contact is in the slice; null = every deal
      * @return list<array{won_count: int, won_value: float, won_cycle_seconds: float, lost_count: int, lost_value: float}>
      */
-    public static function salesResultsByPeriod(array $periods, ?int $ownerId): array
+    public static function salesResultsByPeriod(array $periods, ?int $ownerId, ?ReportSlice $slice = null): array
     {
-        $rows = self::rowsByPeriod($periods, function (ReportPeriod $period, int $index) use ($ownerId): Builder {
+        $rows = self::rowsByPeriod($periods, function (ReportPeriod $period, int $index) use ($ownerId, $slice): Builder {
             [$from, $to] = $period->bounds();
 
             return Deal::query()
                 ->when($ownerId !== null, fn (Builder $query): Builder => $query->where('owner_id', $ownerId))
+                ->when($slice !== null, fn (Builder $query): Builder => $slice->constrainThroughContact($query))
                 ->selectRaw(
                     'COUNT(CASE WHEN status = ? AND won_at BETWEEN ? AND ? THEN 1 END) AS won_count, '.
                     'COALESCE(SUM(CASE WHEN status = ? AND won_at BETWEEN ? AND ? THEN value END), 0) AS won_value, '.
@@ -105,15 +108,17 @@ final class DashboardKpis
      * a reason. One UNION ALL query of one grouped part per period.
      *
      * @param  list<ReportPeriod>  $periods
+     * @param  ReportSlice|null  $slice  only deals whose contact is in the slice; null = every deal
      * @return list<array{by_reason: array<int, int>, no_reason: int}>
      */
-    public static function lostReasonCountsByPeriod(array $periods, ?int $ownerId): array
+    public static function lostReasonCountsByPeriod(array $periods, ?int $ownerId, ?ReportSlice $slice = null): array
     {
         $union = null;
 
         foreach ($periods as $index => $period) {
             $part = Deal::query()
                 ->when($ownerId !== null, fn (Builder $query): Builder => $query->where('owner_id', $ownerId))
+                ->when($slice !== null, fn (Builder $query): Builder => $slice->constrainThroughContact($query))
                 ->where('status', DealStatus::Lost)
                 ->whereBetween('lost_at', $period->bounds())
                 ->select('lost_reason_id')

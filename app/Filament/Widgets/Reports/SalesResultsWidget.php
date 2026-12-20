@@ -47,7 +47,7 @@ class SalesResultsWidget extends StatsOverviewWidget
         $filters = DashboardFilters::fromPageFilters($this->pageFilters);
         $period = $filters->period;
 
-        [$previous, $current] = DashboardKpis::salesResultsByPeriod($period->trail(2), $filters->ownerId);
+        [$previous, $current] = DashboardKpis::salesResultsByPeriod($period->trail(2), $filters->ownerId, $filters->slice);
 
         $title = $period->title();
         $wonUrl = DealListLink::won($filters);

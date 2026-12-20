@@ -68,15 +68,16 @@ final class StageConversionFixture
      * "Lost" moves it to the Lost stage.
      *
      * @param  array<int, array{0: string, 1: string}>  $path
+     * @param  array<string, mixed>  $attributes  extra deal columns (e.g. contact_id, value)
      */
-    public function deal(string $title, string $createdAt, string $firstStage, ?User $owner, array $path = [], ?Organization $organization = null): Deal
+    public function deal(string $title, string $createdAt, string $firstStage, ?User $owner, array $path = [], ?Organization $organization = null, array $attributes = []): Deal
     {
         $organization ??= $this->org;
 
         Filament::setTenant($organization);
         test()->travelTo(CarbonImmutable::parse($createdAt, 'UTC'));
 
-        $deal = Deal::factory()->inStage($firstStage)->create([
+        $current = [
             'organization_id' => $organization->id,
             'created_by' => $this->alice->id,
             'owner_id' => $owner?->id,
@@ -87,7 +88,9 @@ final class StageConversionFixture
                 default => DealStatus::Open,
             },
             'created_at' => $createdAt,
-        ]);
+        ];
+
+        $deal = Deal::factory()->inStage($firstStage)->create([...$current, ...$attributes]);
 
         foreach ($path as [$at, $stage]) {
             test()->travelTo(CarbonImmutable::parse($at, 'UTC'));

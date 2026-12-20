@@ -28,7 +28,7 @@ class TimeInStageWidget extends TableWidget
     public function table(Table $table): Table
     {
         $filters = DashboardFilters::fromPageFilters($this->pageFilters);
-        $rows = TimeInStage::forPeriod($filters->period, $filters->ownerId);
+        $rows = TimeInStage::forPeriod($filters->period, $filters->ownerId, $filters->slice);
 
         return $table
             ->heading('Time in stage')

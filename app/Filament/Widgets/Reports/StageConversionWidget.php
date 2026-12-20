@@ -29,7 +29,7 @@ class StageConversionWidget extends TableWidget
     public function table(Table $table): Table
     {
         $filters = DashboardFilters::fromPageFilters($this->pageFilters);
-        $conversion = StageConversion::forPeriod($filters->period, $filters->ownerId);
+        $conversion = StageConversion::forPeriod($filters->period, $filters->ownerId, $filters->slice);
 
         return $table
             ->heading('Stage conversion')

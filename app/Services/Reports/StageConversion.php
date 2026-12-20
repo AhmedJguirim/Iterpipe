@@ -7,6 +7,7 @@ use App\Models\Deal;
 use App\Models\DealStageChange;
 use App\Services\Deals\DefaultPipeline;
 use App\Support\Reports\ReportPeriod;
+use App\Support\Reports\ReportSlice;
 use App\Support\Tenancy\CurrentOrganization;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +27,7 @@ final class StageConversion
     /**
      * @return array{deals_created: int, rows: array<string, array{stage: string, is_won: bool, deals: int, of_created: string, from_previous: string}>}
      */
-    public static function forPeriod(ReportPeriod $period, ?int $ownerId): array
+    public static function forPeriod(ReportPeriod $period, ?int $ownerId, ?ReportSlice $slice = null): array
     {
         $organizationId = CurrentOrganization::find()?->getKey();
 
@@ -38,7 +39,8 @@ final class StageConversion
 
         $cohort = Deal::query()
             ->whereBetween('created_at', [$from, $to])
-            ->when($ownerId !== null, fn (Builder $query): Builder => $query->where('owner_id', $ownerId));
+            ->when($ownerId !== null, fn (Builder $query): Builder => $query->where('owner_id', $ownerId))
+            ->when($slice !== null, fn (Builder $query): Builder => $slice->constrainThroughContact($query));
 
         $totals = (clone $cohort)
             ->selectRaw('COUNT(*) AS created_count, COUNT(CASE WHEN status = ? THEN 1 END) AS won_count', [DealStatus::Won->value])

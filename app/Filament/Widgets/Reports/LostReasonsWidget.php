@@ -69,7 +69,7 @@ class LostReasonsWidget extends ChartWidget
         $filters = DashboardFilters::fromPageFilters($this->pageFilters);
         $period = $filters->period;
 
-        [$previous, $current] = DashboardKpis::lostReasonCountsByPeriod($period->trail(2), $filters->ownerId);
+        [$previous, $current] = DashboardKpis::lostReasonCountsByPeriod($period->trail(2), $filters->ownerId, $filters->slice);
 
         $reasonIds = array_values(array_unique([...array_keys($current['by_reason']), ...array_keys($previous['by_reason'])]));
         $reasons = $reasonIds === [] ? collect() : LostReason::withTrashed()->whereKey($reasonIds)->get()->keyBy('id');

@@ -4,6 +4,7 @@ namespace App\Services\Reports;
 
 use App\Models\Deal;
 use App\Support\Reports\ReportPeriod;
+use App\Support\Reports\ReportSlice;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -21,9 +22,9 @@ final class SalesVelocity
     /**
      * @return array{open_deals: int, won_count: int, closed_count: int, average_won_value: float, win_rate: float, cycle_days: float, per_day: float}|null
      */
-    public static function forPeriod(ReportPeriod $period, ?int $ownerId): ?array
+    public static function forPeriod(ReportPeriod $period, ?int $ownerId, ?ReportSlice $slice = null): ?array
     {
-        $results = DashboardKpis::salesResultsByPeriod([$period], $ownerId)[0];
+        $results = DashboardKpis::salesResultsByPeriod([$period], $ownerId, $slice)[0];
         $wonCount = $results['won_count'];
 
         if ($wonCount === 0) {
@@ -33,6 +34,7 @@ final class SalesVelocity
         $openDeals = Deal::query()
             ->open()
             ->when($ownerId !== null, fn (Builder $query): Builder => $query->where('owner_id', $ownerId))
+            ->when($slice !== null, fn (Builder $query): Builder => $slice->constrainThroughContact($query))
             ->count();
 
         $closedCount = $wonCount + $results['lost_count'];
