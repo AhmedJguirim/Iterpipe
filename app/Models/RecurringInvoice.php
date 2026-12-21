@@ -1,0 +1,119 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\Currency;
+use App\Models\Concerns\BelongsToOrganization;
+use Database\Factories\RecurringInvoiceFactory;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+/**
+ * A monthly invoice template. It is not an invoice: it never counts in money owed, revenue, reports or numbering.
+ *
+ * Columns: `day_of_month` is the wanted day (1 to 31); `starts_on` means no invoice is dated before it; `ends_on` means
+ * no invoice is dated after it (null = no end); `max_invoices` stops the template after that many invoices (null = no
+ * limit); `invoices_created` is how many were made, still counted when a draft is deleted later; `next_issue_on` is the
+ * date of the next invoice to make (the generator moves it forward, so a deleted draft is never made again);
+ * `paused_at` means paused while it is set.
+ *
+ * `next_issue_on`, `invoices_created` and `paused_at` are written by the server only, so they are not mass assignable.
+ */
+class RecurringInvoice extends Model
+{
+    use BelongsToOrganization;
+
+    /** @use HasFactory<RecurringInvoiceFactory> */
+    use HasFactory;
+
+    protected $fillable = [
+        'organization_id',
+        'contact_id',
+        'company_id',
+        'deal_id',
+        'currency',
+        'payment_terms',
+        'default_tax_rate',
+        'tax_exempt_note',
+        'notes',
+        'day_of_month',
+        'starts_on',
+        'ends_on',
+        'max_invoices',
+        'created_by',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'currency' => Currency::class,
+            'default_tax_rate' => 'decimal:2',
+            'payment_terms' => 'integer',
+            'day_of_month' => 'integer',
+            'max_invoices' => 'integer',
+            'invoices_created' => 'integer',
+            'starts_on' => 'date',
+            'ends_on' => 'date',
+            'next_issue_on' => 'date',
+            'paused_at' => 'datetime',
+        ];
+    }
+
+    /**
+     * The contact the template bills, including a contact that was deleted since.
+     *
+     * @return BelongsTo<Contact, $this>
+     */
+    public function contact(): BelongsTo
+    {
+        return $this->belongsTo(Contact::class)->withTrashed();
+    }
+
+    /**
+     * The company the template bills, including a company deleted since.
+     *
+     * @return BelongsTo<Company, $this>
+     */
+    public function company(): BelongsTo
+    {
+        return $this->belongsTo(Company::class)->withTrashed();
+    }
+
+    /**
+     * @return BelongsTo<Deal, $this>
+     */
+    public function deal(): BelongsTo
+    {
+        return $this->belongsTo(Deal::class);
+    }
+
+    /**
+     * The user who created the template (null when that user was deleted).
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function creator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /**
+     * @return HasMany<RecurringInvoiceLine, $this>
+     */
+    public function lines(): HasMany
+    {
+        return $this->hasMany(RecurringInvoiceLine::class)->orderBy('position');
+    }
+
+    /**
+     * The invoices made from this template.
+     *
+     * @return HasMany<Invoice, $this>
+     */
+    public function invoices(): HasMany
+    {
+        return $this->hasMany(Invoice::class);
+    }
+}

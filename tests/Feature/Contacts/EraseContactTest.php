@@ -24,6 +24,7 @@ use App\Models\Organization;
 use App\Models\OutboundEmail;
 use App\Models\OutboundEmailCc;
 use App\Models\Quote;
+use App\Models\RecurringInvoice;
 use App\Models\Segment;
 use App\Models\Tag;
 use App\Models\Task;
@@ -416,6 +417,20 @@ it('keeps the quotes of the contact and shows the erased name on their PDF', fun
         ->not->toContain('Ada Lovelace')->not->toContain('ada@example.test')->not->toContain('12 34 56 78')
         ->and(Quote::withoutGlobalScopes()->find($globexQuote->id)->contact_id)->toBe($this->globexAda->id)
         ->and(Contact::withoutGlobalScopes()->find($this->globexAda->id)->name)->toBe('Ada Lovelace');
+});
+
+it('keeps the recurring invoice templates of the contact pointing at the erased contact', function () {
+    $template = RecurringInvoice::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $this->ada->id, 'notes' => 'Monthly retainer']);
+    $globexTemplate = RecurringInvoice::factory()->create(['organization_id' => $this->globex->id, 'contact_id' => $this->globexAda->id]);
+
+    ($this->erase)($this->olga, $this->ada)->assertHasNoActionErrors();
+
+    $template->refresh();
+
+    expect($template->contact_id)->toBe($this->ada->id)
+        ->and($template->contact->name)->toBe("Erased contact #{$this->ada->id}")
+        ->and($template->notes)->toBe('Monthly retainer')
+        ->and(Contact::withoutGlobalScopes()->find(RecurringInvoice::withoutGlobalScopes()->find($globexTemplate->id)->contact_id)->name)->toBe('Ada Lovelace');
 });
 
 it('counts the quotes in the modal', function (int $count, string $text) {

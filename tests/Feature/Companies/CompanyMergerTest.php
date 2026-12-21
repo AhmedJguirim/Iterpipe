@@ -23,6 +23,7 @@ use App\Models\Deal;
 use App\Models\Invoice;
 use App\Models\Organization;
 use App\Models\Quote;
+use App\Models\RecurringInvoice;
 use App\Models\Segment;
 use App\Models\User;
 use App\Services\Companies\CompanyMerger;
@@ -248,6 +249,7 @@ describe('linked rows', function () {
             'deals' => collect($deals)->map->getKey()->sort()->values()->all(),
             'invoices' => [],
             'quotes' => [],
+            'recurring_invoices' => [],
         ]);
     });
 
@@ -439,6 +441,40 @@ describe('linked rows', function () {
 
         expect(DB::table('quotes')->where('id', $foreign->id)->value('company_id'))->toBe($this->loser->id)
             ->and(($this->trashedLoser)()->merge_snapshot['moved']['quotes'])->toBe([]);
+    });
+
+    it('moves the loser\'s recurring invoice templates to the survivor and snapshots their ids', function () {
+        $other = Company::factory()->create(['organization_id' => $this->org->id]);
+        $moved = RecurringInvoice::factory()->billedToCompany($this->loser)->create();
+        $withContact = RecurringInvoice::factory()->billedToCompany($this->loser, true)->create();
+        $own = RecurringInvoice::factory()->billedToCompany($this->survivor)->create();
+        $bystander = RecurringInvoice::factory()->billedToCompany($other)->create();
+        $contactOnly = RecurringInvoice::factory()->create(['organization_id' => $this->org->id]);
+        Queue::fake();
+
+        ($this->merge)();
+
+        $companyIdOf = fn (RecurringInvoice $template): ?int => DB::table('recurring_invoices')->where('id', $template->id)->value('company_id');
+
+        expect($companyIdOf($moved))->toBe($this->survivor->id)
+            ->and($companyIdOf($withContact))->toBe($this->survivor->id)
+            ->and(DB::table('recurring_invoices')->where('id', $withContact->id)->value('contact_id'))->not->toBeNull()
+            ->and($companyIdOf($own))->toBe($this->survivor->id)
+            ->and($companyIdOf($bystander))->toBe($other->id)
+            ->and($companyIdOf($contactOnly))->toBeNull()
+            ->and(($this->trashedLoser)()->merge_snapshot['moved']['recurring_invoices'])->toBe(collect([$moved->id, $withContact->id])->sort()->values()->all());
+        Queue::assertNothingPushed();
+    });
+
+    it('never moves a recurring invoice template of another organization that points at the loser', function () {
+        $globex = Organization::factory()->create();
+        $foreign = RecurringInvoice::factory()->billedToCompany(Company::factory()->create(['organization_id' => $globex->id]))->create();
+        DB::table('recurring_invoices')->where('id', $foreign->id)->update(['company_id' => $this->loser->id]);
+
+        ($this->merge)();
+
+        expect(DB::table('recurring_invoices')->where('id', $foreign->id)->value('company_id'))->toBe($this->loser->id)
+            ->and(($this->trashedLoser)()->merge_snapshot['moved']['recurring_invoices'])->toBe([]);
     });
 
     it('moves updated_at with the bulk update', function () {
@@ -786,7 +822,7 @@ describe('the loser', function () {
                     'address' => ['street' => '1 Main St', 'city' => 'Paris', 'zip' => '75001', 'country' => 'France'],
                     'custom_field_values' => [],
                 ],
-                'moved' => ['activities' => [$activity->id], 'deals' => [$deal->id], 'invoices' => [], 'quotes' => []],
+                'moved' => ['activities' => [$activity->id], 'deals' => [$deal->id], 'invoices' => [], 'quotes' => [], 'recurring_invoices' => []],
                 'added_to_survivor' => ['contacts' => [$bob->id]],
                 'removed_address_ids' => [$this->lyonAddress->id],
             ]);

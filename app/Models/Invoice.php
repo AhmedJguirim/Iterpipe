@@ -62,6 +62,7 @@ class Invoice extends Model
             'issued_at' => 'date',
             'due_at' => 'date',
             'paid_at' => 'date',
+            'recurring_period' => 'date',
         ];
     }
 
@@ -168,6 +169,17 @@ class Invoice extends Model
         }
 
         return ['name' => $contact->name, 'email' => $contact->email, 'phone' => $contact->phone];
+    }
+
+    /**
+     * The recurring invoice template this invoice was made from (null for a normal invoice, or when the template was
+     * deleted since). Only the generator writes `recurring_invoice_id` and `recurring_period`.
+     *
+     * @return BelongsTo<RecurringInvoice, $this>
+     */
+    public function recurringInvoice(): BelongsTo
+    {
+        return $this->belongsTo(RecurringInvoice::class);
     }
 
     /**

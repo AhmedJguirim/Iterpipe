@@ -15,6 +15,7 @@ use App\Models\LostReason;
 use App\Models\Organization;
 use App\Models\PipelineStage;
 use App\Models\Quote;
+use App\Models\RecurringInvoice;
 use App\Models\Segment;
 use App\Models\Tag;
 use App\Models\Task;
@@ -32,6 +33,7 @@ use App\Policies\InvoicePolicy;
 use App\Policies\LostReasonPolicy;
 use App\Policies\PipelineStagePolicy;
 use App\Policies\QuotePolicy;
+use App\Policies\RecurringInvoicePolicy;
 use App\Policies\SegmentPolicy;
 use App\Policies\TagPolicy;
 use App\Policies\TaskPolicy;
@@ -64,6 +66,7 @@ function authorizationModels(): array
         'task' => [Task::class, false, TaskPolicy::class],
         'invoice' => [Invoice::class, false, InvoicePolicy::class],
         'quote' => [Quote::class, false, QuotePolicy::class],
+        'recurring invoice' => [RecurringInvoice::class, false, RecurringInvoicePolicy::class],
         'activity' => [Activity::class, false, ActivityPolicy::class],
     ];
 }

@@ -11,6 +11,8 @@ use App\Models\Organization;
 use App\Models\PipelineStage;
 use App\Models\Quote;
 use App\Models\QuoteLine;
+use App\Models\RecurringInvoice;
+use App\Models\RecurringInvoiceLine;
 use App\Models\Segment;
 use App\Models\Task;
 use App\Notifications\ConfirmNewEmailAddress;
@@ -228,11 +230,14 @@ function seedOrganizationRows(Organization $organization): array
     InvoiceLine::factory()->create(['invoice_id' => $invoice->id]);
     $quote = Quote::factory()->create(['organization_id' => $organization->id, 'contact_id' => $contact->id]);
     QuoteLine::factory()->create(['quote_id' => $quote->id]);
+    $template = RecurringInvoice::factory()->create(['organization_id' => $organization->id, 'contact_id' => $contact->id]);
+    RecurringInvoiceLine::factory()->create(['recurring_invoice_id' => $template->id]);
+    $invoice->forceFill(['recurring_invoice_id' => $template->id, 'recurring_period' => '2027-01-01'])->save();
     Task::factory()->create(['organization_id' => $organization->id, 'contact_id' => $contact->id]);
     Activity::factory()->create(['organization_id' => $organization->id, 'contact_id' => $contact->id]);
     Segment::factory()->published()->create(['organization_id' => $organization->id]);
 
-    return ['contacts', 'companies', 'deals', 'invoices', 'invoice_payments', 'invoice_lines', 'quotes', 'quote_lines', 'tasks', 'contact_activities', 'segments', 'pipelines', 'pipeline_stages', 'organization_user'];
+    return ['contacts', 'companies', 'deals', 'invoices', 'invoice_payments', 'invoice_lines', 'quotes', 'quote_lines', 'recurring_invoices', 'recurring_invoice_lines', 'tasks', 'contact_activities', 'segments', 'pipelines', 'pipeline_stages', 'organization_user'];
 }
 
 /**
