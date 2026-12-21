@@ -45,7 +45,7 @@ class RevenueByClientWidget extends TableWidget
 
         return $table
             ->heading('Revenue by client')
-            ->description($sentence.'Revenue collected '.$phrase.', net of tax (payments minus refunds, without the tax they include), and the balance still owed today, tax included, by client. An invoice counts for the company it is billed to, else for the company of its deal, else for its contact\'s company when the contact has exactly one, else for the contact.')
+            ->description($filters->describe($sentence.'Revenue collected '.$phrase.', net of tax (payments minus refunds, without the tax they include), and the balance still owed today, tax included, by client. An invoice counts for the company it is billed to, else for the company of its deal, else for its contact\'s company when the contact has exactly one, else for the contact.'))
             ->records(fn (): array => $rows)
             ->paginated(false)
             ->emptyStateHeading('No revenue')

@@ -37,7 +37,7 @@ class TeamActivityWidget extends TableWidget
 
         return $table
             ->heading('Team activity')
-            ->description('Per member, '.$filters->period->phrase().'. Activities count whether they are logged on a contact, a deal or a company. Overdue tasks are counted as of now; records with no owner are counted in the "No owner" row.')
+            ->description($filters->describe('Per member, '.$filters->period->phrase().'. Activities count whether they are logged on a contact, a deal or a company. Overdue tasks are counted as of now; records with no owner are counted in the "No owner" row.'))
             ->records(fn (): array => TeamActivity::forPeriod($filters->period, $filters->ownerId, $filters->slice))
             ->paginated(false)
             ->headerActions([
@@ -49,8 +49,10 @@ class TeamActivityWidget extends TableWidget
                 )
                     ->authorize(fn (): bool => Gate::allows('exportTeamActivity', CurrentOrganization::find()))
                     ->modalDescription(fn (): string => Gate::allows('exportReports', CurrentOrganization::find())
-                        ? 'Exports the rows the table shows now, with the period and owner filters applied.'
-                        : 'Exports your own row for the selected period. The owner filter does not apply.'),
+                        ? ExportReportTableAction::periodModalText($filters)
+                        : ($filters->slice === null
+                            ? 'Exports your own row for the selected period. The owner filter does not apply.'
+                            : 'Exports your own row for the selected period and slice. The owner filter does not apply.')),
             ])
             ->columns([
                 TextColumn::make('member')

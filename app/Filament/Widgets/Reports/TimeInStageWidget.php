@@ -32,7 +32,7 @@ class TimeInStageWidget extends TableWidget
 
         return $table
             ->heading('Time in stage')
-            ->description('Average days deals stayed in each stage, from the stays that ended '.$filters->period->phrase().', next to the open deals in each stage now. An open deal is over the average when it has been in its stage longer than that average; a deal without stage history counts in its stage but is never over it.')
+            ->description($filters->describe('Average days deals stayed in each stage, from the stays that ended '.$filters->period->phrase().', next to the open deals in each stage now. An open deal is over the average when it has been in its stage longer than that average; a deal without stage history counts in its stage but is never over it.'))
             ->records(fn (): array => $rows)
             ->paginated(false)
             ->emptyStateHeading('No open stages')

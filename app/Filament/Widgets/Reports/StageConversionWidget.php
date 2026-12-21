@@ -33,7 +33,7 @@ class StageConversionWidget extends TableWidget
 
         return $table
             ->heading('Stage conversion')
-            ->description('Deals created '.$filters->period->phrase().' ('.$conversion['deals_created'].') and the furthest stage each one reached. A skipped stage counts as reached, lost deals count up to the stage they were lost from, and the last row counts the deals won now.')
+            ->description($filters->describe('Deals created '.$filters->period->phrase().' ('.$conversion['deals_created'].') and the furthest stage each one reached. A skipped stage counts as reached, lost deals count up to the stage they were lost from, and the last row counts the deals won now.'))
             ->records(fn (): array => $conversion['rows'])
             ->paginated(false)
             ->emptyStateHeading('No new deals')

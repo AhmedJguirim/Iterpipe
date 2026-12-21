@@ -44,7 +44,7 @@ class LeadSourcesWidget extends TableWidget
 
         return $table
             ->heading('Leads and deals by source')
-            ->description($sentence.'Contacts created '.$phrase.' and deals won '.$phrase.', by lead source. A won deal counts for the current lead source of its contact; a deal without a contact, or a contact without a source, counts as "Unknown source".')
+            ->description($filters->describe($sentence.'Contacts created '.$phrase.' and deals won '.$phrase.', by lead source. A won deal counts for the current lead source of its contact; a deal without a contact, or a contact without a source, counts as "Unknown source".'))
             ->records(fn (): array => $rows)
             ->paginated(false)
             ->emptyStateHeading('No new contacts or won deals')

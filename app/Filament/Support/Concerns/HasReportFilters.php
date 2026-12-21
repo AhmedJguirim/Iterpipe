@@ -9,12 +9,13 @@ use App\Support\Tenancy\CurrentOrganization;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Pages\Dashboard\Concerns\HasFiltersForm;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 
 /**
- * The filter bar (period and owner) of the pages that host report widgets. The widgets read the values through
- * `App\Support\Reports\DashboardFilters`, which validates them.
+ * The filter bar (period and owner) of the pages that host report widgets; a page can add its own fields with
+ * `extraReportFilters()`. The widgets read the values through `App\Support\Reports\DashboardFilters`, which validates them.
  */
 trait HasReportFilters
 {
@@ -43,7 +44,18 @@ trait HasReportFilters
                 ->placeholder('Everyone')
                 ->options(fn (): array => ['me' => 'Me'] + OwnerOptions::forForm(null))
                 ->visible(fn (): bool => (CurrentOrganization::find()?->members()->count() ?? 0) > 1),
+            ...$this->extraReportFilters(),
         ]);
+    }
+
+    /**
+     * The fields a page adds after the owner select.
+     *
+     * @return array<Component>
+     */
+    protected function extraReportFilters(): array
+    {
+        return [];
     }
 
     /**

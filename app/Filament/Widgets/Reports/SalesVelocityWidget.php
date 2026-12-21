@@ -34,9 +34,9 @@ class SalesVelocityWidget extends StatsOverviewWidget
 
     protected function getDescription(): ?string
     {
-        $period = DashboardFilters::fromPageFilters($this->pageFilters)->period;
+        $filters = DashboardFilters::fromPageFilters($this->pageFilters);
 
-        return 'What the open deals are expected to bring per day: open deals now × average won deal × win rate ÷ average sales cycle, from the deals won or lost '.$period->phrase().'.';
+        return $filters->describe('What the open deals are expected to bring per day: open deals now × average won deal × win rate ÷ average sales cycle, from the deals won or lost '.$filters->period->phrase().'.');
     }
 
     protected function getStats(): array

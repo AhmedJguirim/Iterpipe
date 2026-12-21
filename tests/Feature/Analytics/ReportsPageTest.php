@@ -65,6 +65,7 @@ test('the page has the shared filter form', function () {
     Livewire::test(Reports::class)
         ->assertFormFieldExists('period', 'filtersForm')
         ->assertFormFieldExists('owner', 'filtersForm')
+        ->assertFormFieldExists('slice', 'filtersForm')
         ->assertFormFieldHidden('from', 'filtersForm')
         ->assertFormFieldHidden('to', 'filtersForm')
         ->fillForm(['period' => ReportPeriodPreset::Custom], 'filtersForm')
@@ -89,6 +90,7 @@ test('forged URL filters never break the page', function (array $filters) {
     'arrays and junk' => [['period' => ['x'], 'from' => ['x'], 'to' => 'junk', 'owner' => ['1']]],
     'impossible date and injection' => [['period' => 'custom', 'from' => '2026-99-99', 'owner' => '1 OR 1=1']],
     'nested arrays' => [['period' => ['a' => ['b' => 'c']], 'owner' => ['a' => ['b']]]],
+    'a slice array' => [['slice' => ['x']]],
 ]);
 
 test('every reports widget renders with far dates', function (string $widget, string $from, string $to) {

@@ -36,9 +36,10 @@ class SalesResultsWidget extends StatsOverviewWidget
 
     protected function getDescription(): ?string
     {
-        $period = DashboardFilters::fromPageFilters($this->pageFilters)->period;
+        $filters = DashboardFilters::fromPageFilters($this->pageFilters);
+        $period = $filters->period;
 
-        return 'Deals won or lost '.$period->phrase().', compared with the previous period, '.$period->previous()->phrase().'. Deals reopened since are not counted.';
+        return $filters->describe('Deals won or lost '.$period->phrase().', compared with the previous period, '.$period->previous()->phrase().'. Deals reopened since are not counted.');
     }
 
     protected function getStats(): array

@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Builder;
  * A "slice" of the reports: one published segment, one tag or one company type of the current organization, read from
  * the report page filters as `"<kind>:<id>"` (e.g. `segment:12`). The filter value is forged input: only a string that
  * matches the pattern and names a record of the current organization (published segment, live tag, live company type)
- * gives a slice, anything else is "no slice". Every report of the Reports page follows it; the page select comes with FEAT-256.
+ * gives a slice, anything else is "no slice". Every report of the Reports page follows it (the page's "Slice" select), and so does the "Slice" filter of the deals list.
  */
 final readonly class ReportSlice
 {
@@ -46,6 +46,30 @@ final readonly class ReportSlice
     public function filterValue(): string
     {
         return $this->kind->value.':'.$this->id;
+    }
+
+    /**
+     * The sentence that tells a report reader which slice is applied; the name is plain text (the views escape it).
+     */
+    public function sentence(): string
+    {
+        return match ($this->kind) {
+            ReportSliceKind::Segment => 'Slice applied: only records linked to a contact in the segment "'.$this->name.'" are counted.',
+            ReportSliceKind::Tag => 'Slice applied: only records linked to a contact with the tag "'.$this->name.'" are counted.',
+            ReportSliceKind::CompanyType => 'Slice applied: only records linked to a contact in a company of type "'.$this->name.'" are counted.',
+        };
+    }
+
+    /**
+     * The short label of the slice, e.g. for a filter indicator ("Segment: VIP").
+     */
+    public function label(): string
+    {
+        return match ($this->kind) {
+            ReportSliceKind::Segment => 'Segment: '.$this->name,
+            ReportSliceKind::Tag => 'Tag: '.$this->name,
+            ReportSliceKind::CompanyType => 'Company type: '.$this->name,
+        };
     }
 
     /**

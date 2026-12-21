@@ -36,6 +36,18 @@ final readonly class DashboardFilters
     }
 
     /**
+     * A report description, followed by the sentence that names the slice when one is applied.
+     */
+    public function describe(string $description): string
+    {
+        if ($this->slice === null) {
+            return $description;
+        }
+
+        return $description.' '.$this->slice->sentence();
+    }
+
+    /**
      * @param  array<array-key, mixed>  $filters
      */
     private static function periodFrom(array $filters, ?string $timezone): ReportPeriod

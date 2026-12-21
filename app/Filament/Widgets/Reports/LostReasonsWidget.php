@@ -40,9 +40,10 @@ class LostReasonsWidget extends ChartWidget
 
     public function getDescription(): string|Htmlable|null
     {
-        $period = DashboardFilters::fromPageFilters($this->pageFilters)->period;
+        $filters = DashboardFilters::fromPageFilters($this->pageFilters);
+        $period = $filters->period;
 
-        return 'Deals lost '.$period->phrase().' by reason, compared with the previous period, '.$period->previous()->phrase().'. Deals reopened since are not counted.';
+        return $filters->describe('Deals lost '.$period->phrase().' by reason, compared with the previous period, '.$period->previous()->phrase().'. Deals reopened since are not counted.');
     }
 
     public function getEmptyStateDescription(): string|Htmlable|null

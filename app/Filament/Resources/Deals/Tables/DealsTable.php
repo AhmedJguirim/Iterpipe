@@ -9,6 +9,7 @@ use App\Filament\Resources\Contacts\ContactResource;
 use App\Filament\Support\Filters\CreatedDateFilter;
 use App\Filament\Support\Filters\OptionSelectFilter;
 use App\Filament\Support\Filters\RecordKeySelectFilter;
+use App\Filament\Support\Filters\ReportSliceFilter;
 use App\Filament\Support\NullsLastSort;
 use App\Filament\Support\RecordKeyField;
 use App\Models\Deal;
@@ -122,6 +123,8 @@ class DealsTable
                     ->label('Deal owner')
                     ->options(fn (): array => OwnerOptions::forFilter(Deal::class))
                     ->searchable(),
+
+                ReportSliceFilter::make(),
 
                 Filter::make('closed_between')
                     ->label('Closed Date')

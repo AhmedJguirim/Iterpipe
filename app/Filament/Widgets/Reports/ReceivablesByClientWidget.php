@@ -39,7 +39,7 @@ class ReceivablesByClientWidget extends TableWidget
 
         return $table
             ->heading('Receivables by client')
-            ->description('Unpaid invoices as of today, tax included, by client and by how late they are. The period filter does not apply, a balance is a position today; the owner filter keeps the invoices that member created. An invoice counts for the company it is billed to, else for the company of its deal, else for its contact\'s company when the contact has exactly one, else for the contact.')
+            ->description($filters->describe('Unpaid invoices as of today, tax included, by client and by how late they are. The period filter does not apply, a balance is a position today; the owner filter keeps the invoices that member created. An invoice counts for the company it is billed to, else for the company of its deal, else for its contact\'s company when the contact has exactly one, else for the contact.'))
             ->records(fn (): array => $rows)
             ->paginated(false)
             ->emptyStateHeading('No unpaid invoices')

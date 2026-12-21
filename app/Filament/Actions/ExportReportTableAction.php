@@ -18,7 +18,7 @@ use Throwable;
 
 /**
  * The "Export" button of a Reports page table: admins and the owner download the rows the table shows now (same
- * period and owner filters) as an .xlsx or a CSV. The file is built in the request and returned as the download of the
+ * period, owner and slice filters) as an .xlsx or a CSV. The file is built in the request and returned as the download of the
  * authenticated user who clicked, because these tables are small and the report services read the panel tenant, so
  * they cannot run in a queued job; no URL is created and no file is stored. A table that is a position today (no
  * period) passes its data date as `$asOfDate`: the file is then named by that date and the modal says the period does not apply.
@@ -26,6 +26,16 @@ use Throwable;
 class ExportReportTableAction
 {
     use QueuesExports;
+
+    /**
+     * The modal text of a table that follows the period; it names the slice only when one is applied.
+     */
+    public static function periodModalText(DashboardFilters $filters): string
+    {
+        return $filters->slice === null
+            ? 'Exports the rows the table shows now, with the period and owner filters applied.'
+            : 'Exports the rows the table shows now, with the period, owner and slice filters applied.';
+    }
 
     /**
      * @param  string  $fileLabel  The start of the file name, e.g. `team-activity`.
@@ -42,8 +52,10 @@ class ExportReportTableAction
             ->color('gray')
             ->modalHeading("Export {$tableName}")
             ->modalDescription($asOfDate === null
-                ? 'Exports the rows the table shows now, with the period and owner filters applied.'
-                : 'Exports the rows the table shows now, as of today, with the owner filter applied.')
+                ? self::periodModalText($filters)
+                : ($filters->slice === null
+                    ? 'Exports the rows the table shows now, as of today, with the owner filter applied.'
+                    : 'Exports the rows the table shows now, as of today, with the owner and slice filters applied.'))
             ->schema([self::exportFormatField()])
             ->action(function (array $data) use ($fileLabel, $filters, $sheet, $asOfDate): ?BinaryFileResponse {
                 $format = self::exportFormatOf($data);

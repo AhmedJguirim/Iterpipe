@@ -7,7 +7,7 @@ use App\Filament\Resources\Deals\DealResource;
 
 /**
  * The deal list URL showing the deals a won / lost / created stat counts: the status (won / lost), closed or created in
- * the stat's period and, when the page owner filter is set, the owner. Built by hand: `http_build_query` would
+ * the stat's period and, when the page filters set them, the owner and the slice (won / lost only). Built by hand: `http_build_query` would
  * percent-encode the brackets.
  */
 final class DealListLink
@@ -26,9 +26,15 @@ final class DealListLink
     {
         [$startDate, $endDate] = $filters->period->dates();
 
-        return self::withOwner(DealResource::getUrl('index').'?filters[status][value]='.$status->value
+        $url = self::withOwner(DealResource::getUrl('index').'?filters[status][value]='.$status->value
             .'&filters[closed_between][from]='.$startDate
             .'&filters[closed_between][until]='.$endDate, $filters);
+
+        if ($filters->slice === null) {
+            return $url;
+        }
+
+        return $url.'&filters[slice][value]='.$filters->slice->filterValue();
     }
 
     public static function created(DashboardFilters $filters): string
