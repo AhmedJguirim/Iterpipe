@@ -12,6 +12,7 @@ use App\Filament\Support\AbilityCheck;
 use App\Filament\Support\Concerns\KeepsMergedRecordsReadOnly;
 use App\Filament\Support\CustomFields\HandlesDuplicateCustomFieldValues;
 use App\Filament\Support\SegmentUsageGuard;
+use App\Models\Company;
 use App\Models\Quote;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
@@ -21,6 +22,9 @@ use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
 
+/**
+ * @method Company getRecord()
+ */
 class EditCompany extends EditRecord
 {
     use HandlesDuplicateCustomFieldValues;

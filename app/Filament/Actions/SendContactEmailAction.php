@@ -571,7 +571,7 @@ final class SendContactEmailAction
      * Whether the record's organization is on the paid plan, read from the record at this request (FEAT-241). It only
      * picks which modal to show; the server rules in `refusedForFreePlan()` and `ContactEmails::queue()` decide a send.
      */
-    private static function isPaid(Model $record): bool
+    private static function isPaid(Contact|Deal|Company $record): bool
     {
         return $record->organization?->isPaid() === true;
     }

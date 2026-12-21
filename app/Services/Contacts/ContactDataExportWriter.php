@@ -140,8 +140,6 @@ class ContactDataExportWriter
         $invoiceWriter = new InvoiceExportWriter($this->timezone, $this->homeCurrency);
         $quoteWriter = new QuoteExportWriter($this->timezone);
 
-        $withTrashedContact = ['contact' => fn (BelongsTo $query) => $query->withTrashed()];
-
         return [
             'contact' => [
                 'headers' => $contactWriter->headers($format),
@@ -182,7 +180,7 @@ class ContactDataExportWriter
                 'chunks' => fn (): array => [Task::query()
                     ->withTrashed()
                     ->forOrganization($organizationId)
-                    ->with(['owner', ...$withTrashedContact, 'deal'])
+                    ->with(['owner', 'contact' => fn (BelongsTo $query) => $query->withTrashed(), 'deal'])
                     ->whereIn('contact_id', $ids)
                     ->lazyById(self::CHUNK_SIZE)],
                 'row' => fn (Task $row): array => $taskWriter->row($row, $format),
@@ -191,7 +189,7 @@ class ContactDataExportWriter
                 'headers' => $dealWriter->headers($format),
                 'chunks' => fn (): array => [Deal::query()
                     ->forOrganization($organizationId)
-                    ->with(['pipelineStage', 'lostReason', 'owner', ...$withTrashedContact, 'companyWithTrashed'])
+                    ->with(['pipelineStage', 'lostReason', 'owner', 'contact' => fn (BelongsTo $query) => $query->withTrashed(), 'companyWithTrashed'])
                     ->whereIn('contact_id', $ids)
                     ->lazyById(self::CHUNK_SIZE)],
                 'row' => fn (Deal $row): array => $dealWriter->row($row, $format),
@@ -217,7 +215,7 @@ class ContactDataExportWriter
                 'row' => fn (Segment $row): array => ExportCells::row([
                     (int) $row->id,
                     (string) $row->name,
-                    (string) LocalTime::format($row->pivot->created_at, self::TIMESTAMP_FORMAT, $this->timezone),
+                    (string) LocalTime::format($row->pivot->getAttribute('created_at'), self::TIMESTAMP_FORMAT, $this->timezone),
                 ], $format),
             ],
             'emails' => [

@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Support\Collection;
 
 /**
@@ -25,6 +26,8 @@ use Illuminate\Support\Collection;
  * Once published, edits go to `draft_rules` until they are saved (copied to `rules`) or cancelled.
  * `rules_version` goes up every time `rules` changes (never for drafts), so a job that worked from a copy of the
  * rules can tell whether they were replaced in the meantime.
+ *
+ * @property-read Pivot|null $pivot
  */
 class Segment extends Model
 {

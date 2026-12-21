@@ -282,7 +282,13 @@ it('exports an archived contact', function () {
 
     ($this->export)($this->olga, $this->ada)->assertHasNoActionErrors();
 
-    expect(($this->sheetRows)('Contact')[0]['name'])->toBe('Ada Lovelace');
+    expect(($this->sheetRows)('Contact')[0]['name'])->toBe('Ada Lovelace')
+        ->and(($this->sheetRows)('Tasks'))->toHaveCount(2)
+        ->and(array_unique(array_column(($this->sheetRows)('Tasks'), 'contact')))->toBe(['Ada Lovelace'])
+        ->and(array_unique(array_column(($this->sheetRows)('Tasks'), 'contact email')))->toBe(['ada@example.test'])
+        ->and(($this->sheetRows)('Deals'))->toHaveCount(1)
+        ->and(($this->sheetRows)('Deals')[0]['contact'])->toBe('Ada Lovelace')
+        ->and(($this->sheetRows)('Deals')[0]['contact email'])->toBe('ada@example.test');
 });
 
 it('neutralises a formula in a field of a CSV export', function () {

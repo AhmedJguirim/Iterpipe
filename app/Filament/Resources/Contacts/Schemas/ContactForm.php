@@ -58,7 +58,7 @@ class ContactForm
                     ->unique(Contact::class, 'email', ignoreRecord: true, modifyRuleUsing: function ($rule) {
                         return $rule->where('organization_id', CurrentOrganization::get()->id);
                     })
-                    ->validationMessages(['unique' => fn (mixed $state): ?string => static::mergedEmailMessage($state)]),
+                    ->validationMessages(['unique' => fn (mixed $state): ?string => self::mergedEmailMessage($state)]),
 
                 Toggle::make('do_not_email')
                     ->label('Do not email')
@@ -139,9 +139,9 @@ class ContactForm
 
                         CustomFieldValuesSection::requiredFields(fn (): Collection => CompanyForm::customFields(), Company::class),
                     ])
-                    ->createOptionUsing(function (Select $component, array $data, Schema $schema): int {
+                    ->createOptionUsing(function (array $data, Schema $schema): int {
                         try {
-                            $record = $component->getRelationship()->newModelInstance();
+                            $record = new Company;
                             $record->fill($data);
                             $record->save();
                         } catch (DuplicateCustomFieldValueException $exception) {
