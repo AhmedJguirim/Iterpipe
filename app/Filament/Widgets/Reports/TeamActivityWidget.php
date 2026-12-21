@@ -38,7 +38,7 @@ class TeamActivityWidget extends TableWidget
         return $table
             ->heading('Team activity')
             ->description('Per member, '.$filters->period->phrase().'. Activities count whether they are logged on a contact, a deal or a company. Overdue tasks are counted as of now; records with no owner are counted in the "No owner" row.')
-            ->records(fn (): array => TeamActivity::forPeriod($filters->period, $filters->ownerId))
+            ->records(fn (): array => TeamActivity::forPeriod($filters->period, $filters->ownerId, $filters->slice))
             ->paginated(false)
             ->headerActions([
                 ExportReportTableAction::make(
@@ -91,12 +91,12 @@ class TeamActivityWidget extends TableWidget
     private function exportRowsFor(DashboardFilters $filters): array
     {
         if (Gate::allows('exportReports', CurrentOrganization::find())) {
-            return TeamActivity::forPeriod($filters->period, $filters->ownerId);
+            return TeamActivity::forPeriod($filters->period, $filters->ownerId, $filters->slice);
         }
 
         $userId = (int) auth()->id();
 
-        return array_intersect_key(TeamActivity::forPeriod($filters->period, $userId), ["user-{$userId}" => true]);
+        return array_intersect_key(TeamActivity::forPeriod($filters->period, $userId, $filters->slice), ["user-{$userId}" => true]);
     }
 
     /**

@@ -6,6 +6,7 @@ use App\Enums\InvoiceStatus;
 use App\Models\Invoice;
 use App\Services\Invoices\InvoiceLedger;
 use App\Support\Reports\HomeAmount;
+use App\Support\Reports\ReportSlice;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -70,9 +71,10 @@ final class Receivables
      *
      * @param  string  $todayDate  the organization's local today as `Y-m-d`
      * @param  int|null  $ownerId  only the invoices created by this user; null for everyone
+     * @param  ReportSlice|null  $slice  only records whose contact is in the slice; null = every record
      * @return array<string, array{client: string, kind: ?string, is_total: bool, invoices: int, not_due: float, days_1_30: float, days_31_60: float, days_61_90: float, over_90: float, total: float}>
      */
-    public static function byClient(string $todayDate, ?int $ownerId): array
+    public static function byClient(string $todayDate, ?int $ownerId, ?ReportSlice $slice = null): array
     {
         $today = CarbonImmutable::createFromFormat('!Y-m-d', $todayDate);
         [$bucketSql, $bucketBindings] = self::bucketSql($today, $todayDate);
@@ -80,6 +82,7 @@ final class Receivables
         $groups = Invoice::query()
             ->outstanding()
             ->when($ownerId !== null, fn (Builder $query): Builder => $query->where('created_by', $ownerId))
+            ->when($slice !== null, fn (Builder $query): Builder => $query->whereHas('contact', fn (Builder $contacts): Builder => $slice->constrainContacts($contacts->withoutTrashed())))
             ->select(['company_id', 'contact_id', 'deal_id'])
             ->selectRaw(
                 $bucketSql.' AS bucket, '.

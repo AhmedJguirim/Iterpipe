@@ -8,6 +8,7 @@ use App\Models\InvoicePayment;
 use App\Services\Invoices\InvoiceLedger;
 use App\Support\Reports\HomeAmount;
 use App\Support\Reports\ReportPeriod;
+use App\Support\Reports\ReportSlice;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\JoinClause;
 
@@ -31,9 +32,10 @@ final class RevenueByClient
      * "Total" row last. Shares are of the total collected ("—" when it is not positive). No rows when there is nothing
      * to show.
      *
+     * @param  ReportSlice|null  $slice  only records whose contact is in the slice; null = every record
      * @return array<string, array{client: string, kind: ?string, is_total: bool, collected: float, share: string, outstanding: float}>
      */
-    public static function forPeriod(ReportPeriod $period, ?int $ownerId): array
+    public static function forPeriod(ReportPeriod $period, ?int $ownerId, ?ReportSlice $slice = null): array
     {
         $collectedRows = InvoicePayment::query()
             ->join('invoices', fn (JoinClause $join) => $join
@@ -41,6 +43,7 @@ final class RevenueByClient
                 ->on('invoices.organization_id', '=', 'invoice_payments.organization_id'))
             ->whereBetween('invoice_payments.paid_on', $period->dates())
             ->when($ownerId !== null, fn (Builder $query): Builder => $query->where('invoices.created_by', $ownerId))
+            ->when($slice !== null, fn (Builder $query): Builder => $query->whereHas('invoice', fn (Builder $invoices): Builder => $invoices->whereHas('contact', fn (Builder $contacts): Builder => $slice->constrainContacts($contacts->withoutTrashed()))))
             ->groupBy('invoices.company_id', 'invoices.contact_id', 'invoices.deal_id')
             ->select(['invoices.company_id', 'invoices.contact_id', 'invoices.deal_id'])
             ->selectRaw(
@@ -53,6 +56,7 @@ final class RevenueByClient
         $balanceRows = Invoice::query()
             ->outstanding()
             ->when($ownerId !== null, fn (Builder $query): Builder => $query->where('created_by', $ownerId))
+            ->when($slice !== null, fn (Builder $query): Builder => $query->whereHas('contact', fn (Builder $contacts): Builder => $slice->constrainContacts($contacts->withoutTrashed())))
             ->groupBy('company_id', 'contact_id', 'deal_id')
             ->select(['company_id', 'contact_id', 'deal_id'])
             ->selectRaw('SUM('.HomeAmount::sql('invoices.amount - invoices.amount_paid').') AS balance', [HomeAmount::binding()])

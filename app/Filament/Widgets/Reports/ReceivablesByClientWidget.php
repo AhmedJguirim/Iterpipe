@@ -35,7 +35,7 @@ class ReceivablesByClientWidget extends TableWidget
         $currency = CurrentOrganization::find()?->currencyCode() ?? 'USD';
         $filters = DashboardFilters::fromPageFilters($this->pageFilters);
         $today = LocalTime::todayDate();
-        $rows = Receivables::byClient($today, $filters->ownerId);
+        $rows = Receivables::byClient($today, $filters->ownerId, $filters->slice);
 
         return $table
             ->heading('Receivables by client')

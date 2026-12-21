@@ -11,6 +11,7 @@ use App\Models\Deal;
 use App\Models\Task;
 use App\Models\User;
 use App\Support\Reports\ReportPeriod;
+use App\Support\Reports\ReportSlice;
 use App\Support\Tenancy\CurrentOrganization;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -27,11 +28,12 @@ final class TeamActivity
     private const int NO_OWNER_ID = 0;
 
     /**
+     * @param  ReportSlice|null  $slice  only records whose contact is in the slice; null = every record
      * @return array<string, array{member: string, is_total: bool, activities: int, activities_breakdown: string, tasks_completed: int, tasks_overdue: int, deals_created: int, deals_won: int, won_value: float, deals_lost: int, win_rate: string}>
      */
-    public static function forPeriod(ReportPeriod $period, ?int $ownerId): array
+    public static function forPeriod(ReportPeriod $period, ?int $ownerId, ?ReportSlice $slice = null): array
     {
-        $figures = self::figures($period, $ownerId);
+        $figures = self::figures($period, $ownerId, $slice);
         $members = self::members();
 
         $names = [];
@@ -96,15 +98,17 @@ final class TeamActivity
     }
 
     /**
+     * @param  ReportSlice|null  $slice  only records whose contact is in the slice; null = every record
      * @return array<int, array{types: array<string, int>, tasks_completed: int, tasks_overdue: int, deals_created: int, deals_won: int, won_value: float, deals_lost: int}>
      */
-    private static function figures(ReportPeriod $period, ?int $ownerId): array
+    private static function figures(ReportPeriod $period, ?int $ownerId, ?ReportSlice $slice): array
     {
         [$from, $to] = $period->bounds();
         $figures = [];
 
         $activities = Activity::query()
             ->when($ownerId !== null, fn (Builder $query): Builder => $query->where('user_id', $ownerId))
+            ->when($slice !== null, fn (Builder $query): Builder => $slice->constrainThroughContact($query))
             ->whereBetween('occurred_at', [$from, $to])
             ->selectRaw('user_id, type, COUNT(*) AS activities_count')
             ->groupBy('user_id', 'type')
@@ -124,6 +128,7 @@ final class TeamActivity
 
         $tasks = Task::query()
             ->when($ownerId !== null, fn (Builder $query): Builder => $query->where('owner_id', $ownerId))
+            ->when($slice !== null, fn (Builder $query): Builder => $slice->constrainThroughContact($query))
             ->selectRaw(
                 'owner_id, '.
                 'COUNT(CASE WHEN status = ? AND completed_at BETWEEN ? AND ? THEN 1 END) AS completed_count, '.
@@ -142,6 +147,7 @@ final class TeamActivity
 
         $deals = Deal::query()
             ->when($ownerId !== null, fn (Builder $query): Builder => $query->where('owner_id', $ownerId))
+            ->when($slice !== null, fn (Builder $query): Builder => $slice->constrainThroughContact($query))
             ->selectRaw(
                 'owner_id, '.
                 'COUNT(CASE WHEN created_at BETWEEN ? AND ? THEN 1 END) AS created_count, '.

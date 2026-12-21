@@ -34,7 +34,7 @@ class LeadSourcesWidget extends TableWidget
         $currency = CurrentOrganization::find()?->currencyCode() ?? 'USD';
         $filters = DashboardFilters::fromPageFilters($this->pageFilters);
         $phrase = $filters->period->phrase();
-        $rows = LeadSources::forPeriod($filters->period, $filters->ownerId);
+        $rows = LeadSources::forPeriod($filters->period, $filters->ownerId, $filters->slice);
 
         $top = collect($rows)->first(fn (array $row, string $key): bool => ! in_array($key, [LeadSources::UNKNOWN, 'total'], true) && $row['won_value'] > 0);
 

@@ -35,7 +35,7 @@ class RevenueByClientWidget extends TableWidget
         $currency = CurrentOrganization::find()?->currencyCode() ?? 'USD';
         $filters = DashboardFilters::fromPageFilters($this->pageFilters);
         $phrase = $filters->period->phrase();
-        $rows = RevenueByClient::forPeriod($filters->period, $filters->ownerId);
+        $rows = RevenueByClient::forPeriod($filters->period, $filters->ownerId, $filters->slice);
         $top = array_values($rows)[0] ?? null;
         $total = $rows['total'] ?? null;
 

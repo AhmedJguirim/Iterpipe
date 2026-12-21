@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Builder;
  * A "slice" of the reports: one published segment, one tag or one company type of the current organization, read from
  * the report page filters as `"<kind>:<id>"` (e.g. `segment:12`). The filter value is forged input: only a string that
  * matches the pattern and names a record of the current organization (published segment, live tag, live company type)
- * gives a slice, anything else is "no slice". The deal reports follow it (FEAT-254); the Reports page select comes with FEAT-256.
+ * gives a slice, anything else is "no slice". Every report of the Reports page follows it; the page select comes with FEAT-256.
  */
 final readonly class ReportSlice
 {

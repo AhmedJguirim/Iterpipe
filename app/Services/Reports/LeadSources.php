@@ -8,6 +8,7 @@ use App\Models\Contact;
 use App\Models\Deal;
 use App\Services\Invoices\InvoiceLedger;
 use App\Support\Reports\ReportPeriod;
+use App\Support\Reports\ReportSlice;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\JoinClause;
 
@@ -29,13 +30,15 @@ final class LeadSources
      * (then won deals, new contacts, label), "Unknown source" after the named ones, and a "Total" row last. Shares are
      * of the total won value ("—" when it is 0). No rows when there is nothing to show.
      *
+     * @param  ReportSlice|null  $slice  only records whose contact is in the slice; null = every record
      * @return array<string, array{source: string, is_total: bool, new_contacts: int, won_count: int, won_value: float, share: string}>
      */
-    public static function forPeriod(ReportPeriod $period, ?int $ownerId): array
+    public static function forPeriod(ReportPeriod $period, ?int $ownerId, ?ReportSlice $slice = null): array
     {
         $contactRows = Contact::query()
             ->whereBetween('created_at', $period->bounds())
             ->when($ownerId !== null, fn (Builder $query): Builder => $query->where('owner_id', $ownerId))
+            ->when($slice !== null, fn (Builder $query): Builder => $slice->constrainContacts($query))
             ->groupBy('lead_source')
             ->select('lead_source')
             ->selectRaw('COUNT(*) AS contacts_count')
@@ -49,6 +52,7 @@ final class LeadSources
             ->where('deals.status', DealStatus::Won->value)
             ->whereBetween('deals.won_at', $period->bounds())
             ->when($ownerId !== null, fn (Builder $query): Builder => $query->where('deals.owner_id', $ownerId))
+            ->when($slice !== null, fn (Builder $query): Builder => $slice->constrainThroughContact($query))
             ->groupBy('contacts.lead_source')
             ->select('contacts.lead_source')
             ->selectRaw('COUNT(*) AS won_count, COALESCE(SUM(deals.value), 0) AS won_value')
