@@ -71,7 +71,7 @@ test('a forged slice in the deals list URL is ignored', function (array $query) 
     $list = Livewire::withQueryParams(['filters' => $query])->test(ListDeals::class)
         ->assertSuccessful()
         ->assertCountTableRecords(7)
-        ->assertDontSee('G1');
+        ->assertCanNotSeeTableRecords([$this->team->deals['G1']]);
 
     $labels = array_map(fn ($indicator) => $indicator->getLabel(), $list->instance()->getTable()->getFilterIndicators());
 

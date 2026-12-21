@@ -84,7 +84,7 @@ test('a forged slice set on the open list changes nothing', function (string $na
         ->assertSuccessful()
         ->assertCountTableRecords(7)
         ->assertDontSee('Globex VIP')
-        ->assertDontSee('G1');
+        ->assertCanNotSeeTableRecords([$this->data->team->deals['G1']]);
 
     $labels = array_map(fn ($indicator) => $indicator->getLabel(), $list->instance()->getTable()->getFilterIndicators());
 

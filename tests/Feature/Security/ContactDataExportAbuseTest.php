@@ -177,12 +177,12 @@ it('refuses a contact data file as another prefix would be, without a contacts e
 
 it('never puts the name or the email of the contact in the file name, the log or the notification', function () {
     $log = fakeSecurityLog();
-    $this->ada->update(['name' => '=cmd|calc!A1']);
+    $this->ada->update(['name' => '=cmdleak|calc!A1']);
 
     Livewire::test(ViewContact::class, ['record' => $this->ada->id])->callAction('exportData', ['format' => 'csv'])->assertHasNoActionErrors();
 
     $notification = DatabaseNotification::where('notifiable_id', $this->olga->id)->sole();
     $dump = json_encode([securityLogEntries($log), $notification->data, Storage::disk('local')->files('exports')]);
 
-    expect($dump)->not->toContain('cmd')->not->toContain('ada@example.test');
+    expect($dump)->not->toContain('cmdleak')->not->toContain('ada@example.test');
 });

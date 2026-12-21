@@ -340,13 +340,13 @@ test('the stage history pages by ten on its own page name', function () {
 test('moving the deal to won refreshes the stage history', function () {
     $deal = stageHistoryDeal($this->user, 'Lead');
 
-    $component = Livewire::test(DealStageHistoryWidget::class, ['record' => $deal])->assertDontSee('Won');
+    $component = Livewire::test(DealStageHistoryWidget::class, ['record' => $deal])->assertDontSeeText('Won');
 
     expect($component->effects['listeners'])->toContain('dealUpdated');
 
     DealStageMover::move($deal->fresh(), pipelineStageNamed($this->org->id, 'Won'));
 
-    $component->dispatch('dealUpdated')->assertSee('Won');
+    $component->dispatch('dealUpdated')->assertSeeText('Won');
 });
 
 test('the stage history refresh goes back to the first page', function () {

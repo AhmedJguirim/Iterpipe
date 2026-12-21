@@ -22,7 +22,7 @@ test('the widget renders the table', function () {
         ->assertSee(['Stage', 'Average days', 'Stays', 'In stage now', 'Over average'])
         ->assertSeeHtmlInOrder(['Lead', 'Discovery', 'Proposal Sent', 'Negotiating'])
         ->assertSee(['2.9', '3.0', '6.0'])
-        ->assertDontSee('Won');
+        ->assertDontSeeText('Won');
 });
 
 test('the widget follows the page filters', function () {

@@ -408,7 +408,9 @@ describe('deletions', function () {
         expect(securityLogEntries($log))->toHaveCount(2)
             ->and($lines)->not->toContain('SECRET-REF')
             ->and($lines)->not->toContain('INV-2026-001')
-            ->and($lines)->not->toContain('500')
-            ->and($lines)->not->toContain('5600');
+            ->and(array_map(array_keys(...), array_column(securityLogEntries($log), 'context')))->toEqualCanonicalizing([
+                ['invoice_id', 'invoice_payment_id', 'user_id', 'organization_id', 'ip'],
+                ['invoice_id', 'from_status', 'source', 'user_id', 'organization_id', 'ip'],
+            ]);
     });
 });

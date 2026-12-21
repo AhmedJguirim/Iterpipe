@@ -93,7 +93,7 @@ test('a contact name, a deal and notes never reach the file', function () {
     $body = ($this->feed)()->assertOk()->getContent();
 
     expect($body)->toContain('SUMMARY:Call back')
-        ->and($body)->not->toContain('Jane')->not->toContain('Doe')->not->toContain('Big Deal')->not->toContain('4521');
+        ->and($body)->not->toContain('Jane')->not->toContain('Doe')->not->toContain('Big Deal')->not->toContain('Door code');
 });
 
 test('no tasks gives an empty but valid calendar', function () {
