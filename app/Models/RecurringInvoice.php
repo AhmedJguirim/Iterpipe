@@ -4,7 +4,10 @@ namespace App\Models;
 
 use App\Enums\Currency;
 use App\Models\Concerns\BelongsToOrganization;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Database\Factories\RecurringInvoiceFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -59,6 +62,31 @@ class RecurringInvoice extends Model
             'next_issue_on' => 'date',
             'paused_at' => 'datetime',
         ];
+    }
+
+    /**
+     * The date of this template's invoice in the month of `$month`: the wanted day, or the last day of a shorter month.
+     */
+    public function issueDateIn(CarbonInterface $month): CarbonImmutable
+    {
+        $first = CarbonImmutable::instance($month)->startOfMonth();
+
+        return $first->setDay(min($this->day_of_month, $first->daysInMonth));
+    }
+
+    /**
+     * The templates with an invoice to make on `$today` (a `Y-m-d` date in the organization's timezone): not paused,
+     * the next date reached and not after the end date, and fewer invoices made than the maximum.
+     *
+     * @param  Builder<static>  $query
+     */
+    public function scopeDue(Builder $query, string $today): void
+    {
+        $query
+            ->whereNull('paused_at')
+            ->where('next_issue_on', '<=', $today)
+            ->where(fn (Builder $query) => $query->whereNull('ends_on')->orWhereColumn('next_issue_on', '<=', 'ends_on'))
+            ->where(fn (Builder $query) => $query->whereNull('max_invoices')->orWhereColumn('invoices_created', '<', 'max_invoices'));
     }
 
     /**

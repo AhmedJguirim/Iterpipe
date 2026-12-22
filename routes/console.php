@@ -35,6 +35,9 @@ Schedule::command('records:prune')->dailyAt('03:20')->withoutOverlapping();
 // Removes for good the organizations their owner deleted more than 30 days ago, with their files and logo.
 Schedule::command('organizations:purge')->dailyAt('03:25')->withoutOverlapping();
 
+// Hourly: makes the draft invoices due today in each organization's timezone, which also catches up after a stop.
+Schedule::command('invoices:generate-recurring')->hourlyAt(10)->withoutOverlapping(60);
+
 Schedule::command('horizon:snapshot')->everyFiveMinutes();
 
 // Mails the app owner when yesterday's security log shows too many failed sign-ins or any lockout (toggle checked in the command).

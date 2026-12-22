@@ -63,6 +63,7 @@ class Invoice extends Model
             'due_at' => 'date',
             'paid_at' => 'date',
             'recurring_period' => 'date',
+            'recurring_late' => 'boolean',
         ];
     }
 
@@ -173,7 +174,8 @@ class Invoice extends Model
 
     /**
      * The recurring invoice template this invoice was made from (null for a normal invoice, or when the template was
-     * deleted since). Only the generator writes `recurring_invoice_id` and `recurring_period`.
+     * deleted since). Only the generator writes `recurring_invoice_id`, `recurring_period` and `recurring_late` (true
+     * when the invoice was made after its date).
      *
      * @return BelongsTo<RecurringInvoice, $this>
      */

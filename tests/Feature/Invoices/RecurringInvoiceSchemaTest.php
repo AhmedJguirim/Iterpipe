@@ -293,11 +293,12 @@ test('hostile: a forged form cannot write the server-only columns', function () 
     $template->fill(['next_issue_on' => '2020-01-01', 'invoices_created' => 0, 'paused_at' => now(), 'day_of_month' => 5]);
 
     $invoice = new Invoice;
-    $invoice->fill(['recurring_invoice_id' => 1, 'recurring_period' => '2027-02-01', 'status' => InvoiceStatus::Draft]);
+    $invoice->fill(['recurring_invoice_id' => 1, 'recurring_period' => '2027-02-01', 'recurring_late' => true, 'status' => InvoiceStatus::Draft]);
 
     expect($template->getAttributes())->toBe(['day_of_month' => 5])
         ->and($invoice->getAttributes())->not->toHaveKey('recurring_invoice_id')
-        ->and($invoice->getAttributes())->not->toHaveKey('recurring_period');
+        ->and($invoice->getAttributes())->not->toHaveKey('recurring_period')
+        ->and($invoice->getAttributes())->not->toHaveKey('recurring_late');
 
     $forged = [
         'organization_id' => $this->acme->id,
