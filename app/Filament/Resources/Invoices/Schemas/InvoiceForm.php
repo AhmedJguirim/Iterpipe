@@ -90,16 +90,7 @@ class InvoiceForm
 
                 Select::make('payment_terms')
                     ->label('Payment Terms')
-                    ->options([
-                        7 => 'Net 7',
-                        14 => 'Net 14',
-                        15 => 'Net 15',
-                        30 => 'Net 30',
-                        45 => 'Net 45',
-                        60 => 'Net 60',
-                        90 => 'Net 90',
-                        0 => 'Due on Receipt',
-                    ])
+                    ->options(BillingDocumentFields::PAYMENT_TERMS)
                     ->default(30)
                     ->required()
                     ->live()

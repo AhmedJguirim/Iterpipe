@@ -110,11 +110,21 @@ class RecurringInvoice extends Model
      */
     public function totalCents(): int
     {
+        return $this->totals()['total'];
+    }
+
+    /**
+     * The subtotal, tax and total of one invoice of this template, in cents.
+     *
+     * @return array{subtotal: int, tax: int, total: int}
+     */
+    public function totals(): array
+    {
         return LineMath::previewTotals($this->lines->map(fn (RecurringInvoiceLine $line): array => [
             'quantity' => (string) $line->quantity,
             'unit_price' => (string) $line->unit_price,
             'tax_rate' => (string) $line->tax_rate,
-        ])->all())['total'];
+        ])->all());
     }
 
     /**

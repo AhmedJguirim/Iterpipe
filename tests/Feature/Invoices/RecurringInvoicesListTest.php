@@ -85,10 +85,10 @@ test('an empty list says how to start', function () {
         ->and($table->getEmptyStateDescription())->toBe('Open an invoice and choose Make recurring to create the same draft every month.');
 });
 
-test('the resource has no menu item, no global search and only a list', function () {
+test('the resource has no menu item, no global search and no create page', function () {
     expect(RecurringInvoiceResource::shouldRegisterNavigation())->toBeFalse()
         ->and(RecurringInvoiceResource::canGloballySearch())->toBeFalse()
-        ->and(array_keys(RecurringInvoiceResource::getPages()))->toBe(['index'])
+        ->and(array_keys(RecurringInvoiceResource::getPages()))->toBe(['index', 'view', 'edit'])
         ->and(RecurringInvoiceResource::getModelLabel())->toBe('recurring invoice');
 });
 

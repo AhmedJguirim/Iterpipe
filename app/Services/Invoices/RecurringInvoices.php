@@ -4,6 +4,7 @@ namespace App\Services\Invoices;
 
 use App\Enums\InvoiceStatus;
 use App\Enums\RecurringInvoiceState;
+use App\Exceptions\LinesRefused;
 use App\Exceptions\RecurringInvoiceRefused;
 use App\Models\Company;
 use App\Models\Contact;
@@ -13,15 +14,19 @@ use App\Models\InvoiceLine;
 use App\Models\Organization;
 use App\Models\RecurringInvoice;
 use App\Models\User;
+use App\Support\LineMath;
 use App\Support\LocalTime;
+use App\Support\MoneyLimit;
 use App\Support\Security\SecurityLog;
 use App\Support\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Number;
 
 /**
- * The only code that creates, pauses, resumes or deletes a recurring invoice template.
+ * The only code that creates, edits, pauses, resumes or deletes a recurring invoice template.
  *
  * Lock order, the one of the generator and of the mergers, which lock the contact or company before its documents (any
  * other order could deadlock with a merge): the record is read without a lock, then its contact and then its company
@@ -31,12 +36,29 @@ use Illuminate\Support\Facades\DB;
  *   two tabs can't pass the cap). The organization row is not locked, as that too could deadlock with a merge.
  * - `delete()`: the record is the template. Deleting it also updates its invoices (the foreign key sets them to null),
  *   which a merge locks before the templates.
+ * - `update()`: the record is the template, and the contact and company locked are the submitted ones (the previous ones
+ *   are not touched, so they need no lock), then the submitted deal, then the template. The deal comes before the
+ *   template because deleting a deal locks the deal and then the templates that point to it.
  *
  * `pause()` and `resume()` lock the template only, as they touch no other row.
  */
 class RecurringInvoices
 {
     public const GONE_MESSAGE = 'This recurring invoice was deleted. Reload the page.';
+
+    /** The only columns an edit writes from what it is given; every other column is the server's. */
+    private const EDITABLE = [
+        'contact_id',
+        'company_id',
+        'deal_id',
+        'payment_terms',
+        'default_tax_rate',
+        'tax_exempt_note',
+        'notes',
+        'day_of_month',
+        'ends_on',
+        'max_invoices',
+    ];
 
     public function __construct(private RecurringInvoiceGenerator $generator) {}
 
@@ -118,6 +140,52 @@ class RecurringInvoices
             $invoice->unsetRelation('recurringInvoice');
 
             return $template;
+        }));
+    }
+
+    /**
+     * Replaces the content, the lines and the schedule of the template; the change applies to the next drafts only, the
+     * invoices already made are not touched. The contact, company and deal are checked in the template's organization
+     * on locked rows, and nothing is written when the call is refused. A contact, company or deal left out of `$data`
+     * is read as none. The template passed in is not changed.
+     *
+     * The next date keeps its month: a changed day moves it within that month (never before `starts_on`), and an edit
+     * never skips a month. Only a template that was finished and no longer is, with a date already past, moves to the
+     * first matching day from today.
+     *
+     * @param  array{contact_id?: int|string|null, company_id?: int|string|null, deal_id?: int|string|null, payment_terms?: int|string, default_tax_rate?: float|int|string, tax_exempt_note?: ?string, notes?: ?string, day_of_month?: int|string, ends_on?: ?string, max_invoices?: int|string|null}  $data
+     * @param  list<mixed>  $lines
+     *
+     * @throws RecurringInvoiceRefused
+     */
+    public function update(RecurringInvoice $template, array $data, array $lines): RecurringInvoice
+    {
+        $organizationId = (int) $template->organization_id;
+        $attributes = Arr::only($data, self::EDITABLE);
+        $contactId = filled($attributes['contact_id'] ?? null) ? (int) $attributes['contact_id'] : null;
+        $companyId = filled($attributes['company_id'] ?? null) ? (int) $attributes['company_id'] : null;
+        $dealId = filled($attributes['deal_id'] ?? null) ? (int) $attributes['deal_id'] : null;
+
+        $attributes = [...$attributes, 'contact_id' => $contactId, 'company_id' => $companyId, 'deal_id' => $dealId];
+
+        return app(TenantContext::class)->run($organizationId, fn (): RecurringInvoice => DB::transaction(function () use ($organizationId, $template, $attributes, $lines, $contactId, $companyId, $dealId): RecurringInvoice {
+            [$contact, $company] = $this->lockParties($organizationId, $contactId, $companyId);
+            $deal = $this->lockDeal($organizationId, $dealId);
+            $locked = $this->lockTemplate($template) ?? throw new RecurringInvoiceRefused(self::GONE_MESSAGE);
+
+            $this->refuseUnusableParties($locked, $contactId, $contact, $companyId, $company);
+
+            if ($dealId !== null && ($contactId === null || $deal?->contact_id !== $contactId)) {
+                throw new RecurringInvoiceRefused('This deal can\'t be used. Pick another deal, then try again.');
+            }
+
+            $rows = $this->computeLineRows($locked, $lines);
+
+            $this->applyChanges($locked, $attributes);
+            $locked->save();
+            $this->replaceLines($locked, $rows);
+
+            return $locked;
         }));
     }
 
@@ -221,6 +289,19 @@ class RecurringInvoices
     }
 
     /**
+     * What happens next for the template, said after it was saved or resumed.
+     */
+    public function nextStepText(RecurringInvoice $template): string
+    {
+        return match ($this->stateOf($template)) {
+            RecurringInvoiceState::Finished => 'No invoice is left to create.',
+            RecurringInvoiceState::Paused => 'It is paused: no draft is created until you resume it.',
+            RecurringInvoiceState::Blocked => (string) $this->generator->blockedReason($template),
+            RecurringInvoiceState::Active => $this->nextDraftText($template),
+        };
+    }
+
+    /**
      * The first date a template made from the invoice can start on: today (in the organization's timezone), or, when
      * later, the first day of the month after the invoice's date, as the invoice itself is that month's invoice.
      */
@@ -251,6 +332,108 @@ class RecurringInvoices
     public static function startTooLateMessage(string $latest): string
     {
         return 'Choose a start date on or before '.CarbonImmutable::parse($latest)->format('M j, Y').'.';
+    }
+
+    private function nextDraftText(RecurringInvoice $template): string
+    {
+        $text = 'Next draft: '.$template->next_issue_on->format('M j, Y').'.';
+
+        return $template->next_issue_on->toDateString() < $this->today($template->organization)
+            ? $text.' This date is past: the draft is created within the hour and marked late.'
+            : $text;
+    }
+
+    /**
+     * A contact or company must be one of the organization's; a deleted one is accepted only when the template already
+     * bills it.
+     *
+     * @throws RecurringInvoiceRefused
+     */
+    private function refuseUnusableParties(RecurringInvoice $locked, ?int $contactId, ?Contact $contact, ?int $companyId, ?Company $company): void
+    {
+        if ($contactId === null && $companyId === null) {
+            throw new RecurringInvoiceRefused('Pick a contact, or a company in "Bill to".');
+        }
+
+        if ($contactId !== null && ($contact === null || ($contact->trashed() && $contactId !== $locked->contact_id))) {
+            throw new RecurringInvoiceRefused('This contact can\'t be used. Pick another contact, then try again.');
+        }
+
+        if ($companyId !== null && ($company === null || ($company->trashed() && $companyId !== $locked->company_id))) {
+            throw new RecurringInvoiceRefused('This company can\'t be used. Pick another company, then try again.');
+        }
+    }
+
+    /**
+     * @param  list<mixed>  $lines
+     * @return list<array{description: string, quantity: int, unit_price: int, total: int, rate: int, tax: int}>
+     *
+     * @throws RecurringInvoiceRefused
+     */
+    private function computeLineRows(RecurringInvoice $locked, array $lines): array
+    {
+        try {
+            return LineMath::computeRows($lines, 'invoice', (string) Number::currency(MoneyLimit::MAX, $locked->currency->value, precision: 2));
+        } catch (LinesRefused $exception) {
+            throw new RecurringInvoiceRefused($exception->getMessage(), previous: $exception);
+        }
+    }
+
+    /**
+     * Sets the new values on the locked template and works out its next date.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    private function applyChanges(RecurringInvoice $locked, array $attributes): void
+    {
+        $wasFinished = $locked->isFinished();
+        $previousDay = $locked->day_of_month;
+
+        $locked->fill($attributes);
+
+        if ($locked->day_of_month !== $previousDay) {
+            $moved = $locked->issueDateIn($locked->next_issue_on);
+
+            $locked->next_issue_on = $moved->toDateString() < $locked->starts_on->toDateString()
+                ? $locked->firstIssueDateFrom($locked->starts_on)
+                : $moved;
+        }
+
+        if (! $wasFinished || $locked->isFinished()) {
+            return;
+        }
+
+        $today = $this->today($locked->organization);
+
+        if ($locked->next_issue_on->toDateString() < $today) {
+            $locked->next_issue_on = $locked->firstIssueDateFrom(CarbonImmutable::parse($today));
+        }
+    }
+
+    /**
+     * @param  list<array{description: string, quantity: int, unit_price: int, total: int, rate: int, tax: int}>  $rows
+     */
+    private function replaceLines(RecurringInvoice $locked, array $rows): void
+    {
+        $locked->lines()->forOrganization($locked->organization_id)->delete();
+
+        foreach ($rows as $index => $row) {
+            $locked->lines()->create([
+                'organization_id' => $locked->organization_id,
+                'position' => $index + 1,
+                'description' => $row['description'],
+                'quantity' => LineMath::decimal($row['quantity']),
+                'unit_price' => LineMath::decimal($row['unit_price']),
+                'tax_rate' => LineMath::decimal($row['rate']),
+            ]);
+        }
+
+        $locked->unsetRelation('lines');
+    }
+
+    private function lockDeal(int $organizationId, ?int $dealId): ?Deal
+    {
+        return $dealId === null ? null : Deal::query()->forOrganization($organizationId)->whereKey($dealId)->sharedLock()->first();
     }
 
     private function earliestStartDate(Invoice $invoice): CarbonImmutable

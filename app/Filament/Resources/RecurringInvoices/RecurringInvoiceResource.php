@@ -2,12 +2,17 @@
 
 namespace App\Filament\Resources\RecurringInvoices;
 
+use App\Filament\Resources\RecurringInvoices\Pages\EditRecurringInvoice;
 use App\Filament\Resources\RecurringInvoices\Pages\ListRecurringInvoices;
+use App\Filament\Resources\RecurringInvoices\Pages\ViewRecurringInvoice;
+use App\Filament\Resources\RecurringInvoices\Schemas\RecurringInvoiceForm;
+use App\Filament\Resources\RecurringInvoices\Schemas\RecurringInvoiceInfolist;
 use App\Filament\Resources\RecurringInvoices\Tables\RecurringInvoicesTable;
 use App\Filament\Support\Concerns\ResolvesReadableRecordKeys;
 use App\Models\RecurringInvoice;
 use App\Support\Tenancy\CurrentOrganization;
 use Filament\Resources\Resource;
+use Filament\Schemas\Schema;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -23,6 +28,16 @@ class RecurringInvoiceResource extends Resource
     protected static ?string $modelLabel = 'recurring invoice';
 
     protected static bool $shouldRegisterNavigation = false;
+
+    public static function form(Schema $schema): Schema
+    {
+        return RecurringInvoiceForm::configure($schema);
+    }
+
+    public static function infolist(Schema $schema): Schema
+    {
+        return RecurringInvoiceInfolist::configure($schema);
+    }
 
     public static function table(Table $table): Table
     {
@@ -40,6 +55,8 @@ class RecurringInvoiceResource extends Resource
     {
         return [
             'index' => ListRecurringInvoices::route('/'),
+            'view' => ViewRecurringInvoice::route('/{record}'),
+            'edit' => EditRecurringInvoice::route('/{record}/edit'),
         ];
     }
 }

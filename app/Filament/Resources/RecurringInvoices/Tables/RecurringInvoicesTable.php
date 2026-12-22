@@ -17,6 +17,8 @@ use App\Support\NotificationText;
 use Carbon\CarbonInterface;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
+use Filament\Actions\EditAction;
+use Filament\Actions\ViewAction;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -93,6 +95,8 @@ class RecurringInvoicesTable
                         : null),
             ])
             ->recordActions([
+                ViewAction::make(),
+                EditAction::make(),
                 self::pauseAction(),
                 self::resumeAction(),
                 self::deleteAction(),
@@ -147,7 +151,7 @@ class RecurringInvoicesTable
                 Notification::make()
                     ->success()
                     ->title('Recurring invoice resumed')
-                    ->body(NotificationText::plain(self::resumedText($template)))
+                    ->body(NotificationText::plain(app(RecurringInvoices::class)->nextStepText($template)))
                     ->send();
             });
     }
@@ -182,18 +186,6 @@ class RecurringInvoicesTable
             ->danger()
             ->title('Recurring invoice not changed')
             ->body(NotificationText::plain($reason));
-    }
-
-    /**
-     * What happens next, after a resume.
-     */
-    private static function resumedText(RecurringInvoice $template): string
-    {
-        return match (self::stateOf($template)) {
-            RecurringInvoiceState::Finished => 'No invoice is left to create.',
-            RecurringInvoiceState::Blocked => (string) app(RecurringInvoiceGenerator::class)->blockedReason($template),
-            default => 'Next draft: '.$template->next_issue_on->format('M j, Y').'.',
-        };
     }
 
     private static function stateOf(RecurringInvoice $template): RecurringInvoiceState

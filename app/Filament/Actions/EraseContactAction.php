@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Auth;
 /**
  * The "Erase personal data" button of a contact's pages (GDPR Art. 17): the admin or owner types the contact's name and
  * `ContactEraser` anonymizes the contact and every contact merged into it. The modal says what is erased and what is kept
- * (issued invoices, quotes); the name is shown as plain text and the notification never carries it.
+ * (issued invoices, quotes, recurring invoices); the name is shown as plain text and the notification never carries it.
  */
 class EraseContactAction
 {
@@ -85,6 +85,12 @@ class EraseContactAction
             $text .= $preview['quotes'] === 1
                 ? ' 1 quote is kept and shows "Erased contact #'.$contact->id.'" instead of the name.'
                 : " {$preview['quotes']} quotes are kept and show \"Erased contact #{$contact->id}\" instead of the name.";
+        }
+
+        if ($preview['recurring'] > 0) {
+            $text .= $preview['recurring'] === 1
+                ? ' 1 recurring invoice is kept with its lines and notes, and creates no draft until you pick another contact.'
+                : " {$preview['recurring']} recurring invoices are kept with their lines and notes, and create no draft until you pick another contact.";
         }
 
         if ($preview['merged'] > 0) {

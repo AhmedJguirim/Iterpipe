@@ -10,6 +10,7 @@ use App\Models\Contact;
 use App\Models\Deal;
 use App\Models\Invoice;
 use App\Models\Quote;
+use App\Models\RecurringInvoice;
 use App\Services\Deals\DealCompany;
 use App\Support\LineMath;
 use App\Support\MoneyLimit;
@@ -30,12 +31,24 @@ use Illuminate\Support\Number;
 use Illuminate\Validation\Rule;
 
 /**
- * The form fields an invoice and a quote share: bill to (company, contact, deal), default tax rate, lines with their
- * live totals. The rules and the rounding of the lines are in `App\Support\LineMath`; the writes are in
- * `InvoiceLines` (and the quote line writer).
+ * The form fields an invoice, a quote and a recurring invoice template share: bill to (company, contact, deal),
+ * default tax rate, lines with their live totals. The rules and the rounding of the lines are in
+ * `App\Support\LineMath`; the writes are in `InvoiceLines`, the quote line writer and `RecurringInvoices`.
  */
 final class BillingDocumentFields
 {
+    /** The payment terms an invoice or a recurring invoice can have: days before it is due, and their label. */
+    public const PAYMENT_TERMS = [
+        7 => 'Net 7',
+        14 => 'Net 14',
+        15 => 'Net 15',
+        30 => 'Net 30',
+        45 => 'Net 45',
+        60 => 'Net 60',
+        90 => 'Net 90',
+        0 => 'Due on Receipt',
+    ];
+
     private const QUANTITY_MESSAGE = 'Enter a quantity above 0 with at most 2 decimals.';
 
     public const UNIT_PRICE_MESSAGE = 'Enter a unit price of 0 or more with at most 2 decimals.';
@@ -51,7 +64,7 @@ final class BillingDocumentFields
     /**
      * The "Bill to" company select.
      *
-     * @param  Closure(Invoice|Quote|null): bool  $isLocked
+     * @param  Closure(Invoice|Quote|RecurringInvoice|null): bool  $isLocked
      */
     public static function companySelect(Closure $isLocked, string $lockedHelperText): Select
     {
@@ -60,7 +73,7 @@ final class BillingDocumentFields
             ->relationship(
                 'company',
                 'name',
-                fn (Builder $query, Invoice|Quote|null $record): Builder => $query
+                fn (Builder $query, Invoice|Quote|RecurringInvoice|null $record): Builder => $query
                     ->where('companies.organization_id', CurrentOrganization::find()?->id)
                     ->where(fn (Builder $query): Builder => $query
                         ->whereNull('companies.deleted_at')
@@ -72,8 +85,8 @@ final class BillingDocumentFields
             ->searchable()
             ->preload()
             ->live()
-            ->disabled(fn (Invoice|Quote|null $record): bool => $isLocked($record))
-            ->helperText(fn (Invoice|Quote|null $record): ?string => $isLocked($record)
+            ->disabled(fn (Invoice|Quote|RecurringInvoice|null $record): bool => $isLocked($record))
+            ->helperText(fn (Invoice|Quote|RecurringInvoice|null $record): ?string => $isLocked($record)
                 ? $lockedHelperText
                 : null)
             ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
@@ -90,7 +103,7 @@ final class BillingDocumentFields
                 }
             })
             ->rules([
-                fn (Invoice|Quote|null $record) => Rule::exists(Company::class, 'id')->where(
+                fn (Invoice|Quote|RecurringInvoice|null $record) => Rule::exists(Company::class, 'id')->where(
                     fn ($query) => $query
                         ->where('organization_id', CurrentOrganization::find()?->id)
                         ->where(fn ($query) => $query
@@ -104,7 +117,7 @@ final class BillingDocumentFields
     /**
      * The contact select, with the company/contact pair rule.
      *
-     * @param  Closure(Invoice|Quote|null): bool  $isLocked
+     * @param  Closure(Invoice|Quote|RecurringInvoice|null): bool  $isLocked
      */
     public static function contactSelect(Closure $isLocked): Select
     {
@@ -113,7 +126,7 @@ final class BillingDocumentFields
             ->relationship(
                 'contact',
                 'name',
-                fn (Builder $query, Invoice|Quote|null $record, Get $get): Builder => $query
+                fn (Builder $query, Invoice|Quote|RecurringInvoice|null $record, Get $get): Builder => $query
                     ->where('organization_id', CurrentOrganization::find()?->id)
                     ->where(fn (Builder $query): Builder => $query
                         ->where(fn (Builder $query): Builder => $query
@@ -123,7 +136,7 @@ final class BillingDocumentFields
                         ->when($record?->contact_id, fn (Builder $query, int $contactId): Builder => $query->orWhere('contacts.id', $contactId)))
             )
             ->getOptionLabelFromRecordUsing(fn (Contact $contact): string => $contact->name.($contact->trashed() ? ' (deleted)' : ''))
-            ->required(fn (Get $get, Invoice|Quote|null $record): bool => self::companyIdForContacts($get, $record, $isLocked) === null)
+            ->required(fn (Get $get, Invoice|Quote|RecurringInvoice|null $record): bool => self::companyIdForContacts($get, $record, $isLocked) === null)
             ->searchable()
             ->preload()
             ->live()
@@ -138,14 +151,14 @@ final class BillingDocumentFields
                 }
             })
             ->rules([
-                fn (Invoice|Quote|null $record) => Rule::exists(Contact::class, 'id')->where(
+                fn (Invoice|Quote|RecurringInvoice|null $record) => Rule::exists(Contact::class, 'id')->where(
                     fn ($query) => $query
                         ->where('organization_id', CurrentOrganization::find()?->id)
                         ->where(fn ($query) => $query
                             ->whereNull('deleted_at')
                             ->when($record?->contact_id, fn ($query, int $contactId) => $query->orWhere('id', $contactId)))
                 ),
-                fn (Get $get, Invoice|Quote|null $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get, $record, $isLocked): void {
+                fn (Get $get, Invoice|Quote|RecurringInvoice|null $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get, $record, $isLocked): void {
                     $message = self::pairRefusal($get, $record, $value, $isLocked);
 
                     if ($message !== null) {
@@ -155,7 +168,7 @@ final class BillingDocumentFields
             ])
             ->validationMessages([
                 'required' => self::BILLED_PARTY_MESSAGE,
-                'in' => fn (Get $get, Invoice|Quote|null $record): ?string => self::pairRefusal($get, $record, $get('contact_id'), $isLocked),
+                'in' => fn (Get $get, Invoice|Quote|RecurringInvoice|null $record): ?string => self::pairRefusal($get, $record, $get('contact_id'), $isLocked),
             ]);
     }
 
@@ -215,7 +228,7 @@ final class BillingDocumentFields
     }
 
     /**
-     * @param  Closure(Invoice|Quote|null): ?string  $linesLockReason
+     * @param  Closure(Invoice|Quote|RecurringInvoice|null): ?string  $linesLockReason
      */
     public static function defaultTaxRateInput(Closure $linesLockReason): TextInput
     {
@@ -230,8 +243,8 @@ final class BillingDocumentFields
             ->default(fn (): string => (string) (CurrentOrganization::find()?->default_tax_rate ?? '0'))
             ->live(onBlur: true)
             ->afterStateUpdated(fn (TextInput $component, mixed $old, Get $get, Set $set) => self::moveLinesToDefaultRate($component->getRawState(), $old, $get, $set))
-            ->disabled(fn (Invoice|Quote|null $record): bool => $linesLockReason($record) !== null)
-            ->helperText(fn (Invoice|Quote|null $record): string => $linesLockReason($record) ?? 'New lines start with this rate. Lines still at the previous default follow it.')
+            ->disabled(fn (Invoice|Quote|RecurringInvoice|null $record): bool => $linesLockReason($record) !== null)
+            ->helperText(fn (Invoice|Quote|RecurringInvoice|null $record): string => $linesLockReason($record) ?? 'New lines start with this rate. Lines still at the previous default follow it.')
             ->validationMessages([
                 'required' => self::TAX_RATE_MESSAGE,
                 'numeric' => self::TAX_RATE_MESSAGE,
@@ -245,7 +258,7 @@ final class BillingDocumentFields
      * The lines repeater with its validation messages and live line totals.
      *
      * @param  'invoice'|'quote'  $document
-     * @param  Closure(Invoice|Quote|null): ?string  $linesLockReason
+     * @param  Closure(Invoice|Quote|RecurringInvoice|null): ?string  $linesLockReason
      */
     public static function linesRepeater(string $document, Closure $linesLockReason): Repeater
     {
@@ -346,8 +359,8 @@ final class BillingDocumentFields
             ->reorderable()
             ->reorderableWithDragAndDrop()
             ->reorderableWithButtons(false)
-            ->disabled(fn (Invoice|Quote|null $record): bool => $linesLockReason($record) !== null)
-            ->helperText(fn (Invoice|Quote|null $record, Get $get): ?string => $linesLockReason($record) ?? self::catalogCurrencyHint($document, $get))
+            ->disabled(fn (Invoice|Quote|RecurringInvoice|null $record): bool => $linesLockReason($record) !== null)
+            ->helperText(fn (Invoice|Quote|RecurringInvoice|null $record, Get $get): ?string => $linesLockReason($record) ?? self::catalogCurrencyHint($document, $get))
             ->columnSpanFull();
     }
 
@@ -440,7 +453,7 @@ final class BillingDocumentFields
     /**
      * The Subtotal, Tax and Total entries under the lines.
      *
-     * @param  Closure(Invoice|Quote|null): ?string  $linesLockReason
+     * @param  Closure(Invoice|Quote|RecurringInvoice|null): ?string  $linesLockReason
      * @return list<TextEntry>
      */
     public static function totalsEntries(Closure $linesLockReason): array
@@ -448,15 +461,15 @@ final class BillingDocumentFields
         return [
             TextEntry::make('lines_subtotal')
                 ->label('Subtotal')
-                ->state(fn (Get $get, Invoice|Quote|null $record): string => self::totalsLine('subtotal', $get, $record, $linesLockReason)),
+                ->state(fn (Get $get, Invoice|Quote|RecurringInvoice|null $record): string => self::totalsLine('subtotal', $get, $record, $linesLockReason)),
 
             TextEntry::make('lines_tax')
                 ->label('Tax')
-                ->state(fn (Get $get, Invoice|Quote|null $record): string => self::totalsLine('tax', $get, $record, $linesLockReason)),
+                ->state(fn (Get $get, Invoice|Quote|RecurringInvoice|null $record): string => self::totalsLine('tax', $get, $record, $linesLockReason)),
 
             TextEntry::make('lines_total')
                 ->label('Total')
-                ->state(fn (Get $get, Invoice|Quote|null $record): string => self::totalsLine('total', $get, $record, $linesLockReason)),
+                ->state(fn (Get $get, Invoice|Quote|RecurringInvoice|null $record): string => self::totalsLine('total', $get, $record, $linesLockReason)),
         ];
     }
 
@@ -513,7 +526,7 @@ final class BillingDocumentFields
      *
      * @return array<string, string>
      */
-    public static function currencyOptions(Invoice|Quote|null $record): array
+    public static function currencyOptions(Invoice|Quote|RecurringInvoice|null $record): array
     {
         return collect([Currency::Tnd, Currency::Eur, Currency::Usd, Currency::tryFrom(self::homeCurrencyCode()), $record?->currency])
             ->filter()
@@ -523,15 +536,15 @@ final class BillingDocumentFields
     }
 
     /**
-     * One money entry of the totals under the lines: the stored value when the lines are locked (issued or paid),
-     * otherwise the preview of the lines typed so far.
+     * One money entry of the totals under the lines: the stored value when the lines of an invoice or a quote are locked
+     * (issued or paid), otherwise the preview of the lines typed so far (a template stores no totals).
      *
      * @param  'subtotal'|'tax'|'total'  $part
-     * @param  Closure(Invoice|Quote|null): ?string  $linesLockReason
+     * @param  Closure(Invoice|Quote|RecurringInvoice|null): ?string  $linesLockReason
      */
-    private static function totalsLine(string $part, Get $get, Invoice|Quote|null $record, Closure $linesLockReason): string
+    private static function totalsLine(string $part, Get $get, Invoice|Quote|RecurringInvoice|null $record, Closure $linesLockReason): string
     {
-        if ($record !== null && $linesLockReason($record) !== null) {
+        if (($record instanceof Invoice || $record instanceof Quote) && $linesLockReason($record) !== null) {
             return (string) Number::currency((float) match ($part) {
                 'subtotal' => $record->subtotal(),
                 'tax' => $record->tax_total,
@@ -638,9 +651,9 @@ final class BillingDocumentFields
      * The company the contact list and the pair rule use: the stored company once the bill-to is locked (the field is
      * locked and the browser's value is ignored), else the one picked in the form.
      *
-     * @param  Closure(Invoice|Quote|null): bool  $isLocked
+     * @param  Closure(Invoice|Quote|RecurringInvoice|null): bool  $isLocked
      */
-    private static function companyIdForContacts(Get $get, Invoice|Quote|null $record, Closure $isLocked): ?int
+    private static function companyIdForContacts(Get $get, Invoice|Quote|RecurringInvoice|null $record, Closure $isLocked): ?int
     {
         return $isLocked($record) ? $record->company_id : RecordKeyStateCast::toKey($get('company_id'));
     }
@@ -649,9 +662,9 @@ final class BillingDocumentFields
      * The refusal of a contact that is not linked to the company the document is billed to, null when the pair is fine
      * (no company, no readable contact, the pair already stored on the record, or a linked contact).
      *
-     * @param  Closure(Invoice|Quote|null): bool  $isLocked
+     * @param  Closure(Invoice|Quote|RecurringInvoice|null): bool  $isLocked
      */
-    private static function pairRefusal(Get $get, Invoice|Quote|null $record, mixed $value, Closure $isLocked): ?string
+    private static function pairRefusal(Get $get, Invoice|Quote|RecurringInvoice|null $record, mixed $value, Closure $isLocked): ?string
     {
         $companyId = self::companyIdForContacts($get, $record, $isLocked);
         $contactId = RecordKeyStateCast::toKey($value);

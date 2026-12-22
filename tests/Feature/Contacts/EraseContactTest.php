@@ -433,6 +433,53 @@ it('keeps the recurring invoice templates of the contact pointing at the erased 
         ->and(Contact::withoutGlobalScopes()->find(RecurringInvoice::withoutGlobalScopes()->find($globexTemplate->id)->contact_id)->name)->toBe('Ada Lovelace');
 });
 
+it('says in the modal what happens to the recurring invoices', function (int $own, bool $merged, bool $foreign, string $sentence) {
+    $template = fn (Contact $contact, int $organizationId): RecurringInvoice => RecurringInvoice::factory()->create(['organization_id' => $organizationId, 'contact_id' => $contact->id]);
+
+    for ($i = 0; $i < $own; $i++) {
+        $template($this->ada, $this->acme->id);
+    }
+
+    if ($merged) {
+        $template(Contact::factory()->mergedInto($this->ada)->create(['name' => 'Ada M.']), $this->acme->id);
+    }
+
+    if ($foreign) {
+        $template($this->globexAda, $this->globex->id);
+        $template($this->ada, $this->globex->id);
+    }
+
+    $description = (string) Livewire::test(ViewContact::class, ['record' => $this->ada->id])
+        ->mountAction('erase')
+        ->instance()
+        ->getMountedAction()
+        ->getModalDescription();
+
+    if ($sentence === '') {
+        expect($description)->not->toContain('recurring');
+
+        return;
+    }
+
+    expect($description)->toContain($sentence)
+        ->and(substr_count($description, 'recurring invoice'))->toBe(1);
+})->with([
+    'none' => [0, false, false, ''],
+    'one' => [1, false, false, '1 recurring invoice is kept with its lines and notes, and creates no draft until you pick another contact.'],
+    'one and one of a merged contact' => [1, true, false, '2 recurring invoices are kept with their lines and notes, and create no draft until you pick another contact.'],
+    'one and others of Globex' => [1, false, true, '1 recurring invoice is kept with its lines and notes, and creates no draft until you pick another contact.'],
+]);
+
+it('names the recurring invoices after the quotes and before the merged contacts', function () {
+    ($this->makeQuote)($this->ada, 'Q-2026-0001');
+    RecurringInvoice::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $this->ada->id]);
+    Contact::factory()->mergedInto($this->ada)->create(['name' => 'Ada M.']);
+
+    Livewire::test(ViewContact::class, ['record' => $this->ada->id])
+        ->mountAction('erase')
+        ->assertMountedActionModalSeeHtml('instead of the name. 1 recurring invoice is kept with its lines and notes, and creates no draft until you pick another contact. 1 contact merged into this one is erased too.');
+});
+
 it('counts the quotes in the modal', function (int $count, string $text) {
     for ($i = 1; $i <= $count; $i++) {
         ($this->makeQuote)($this->ada, "Q-COUNT-{$i}");

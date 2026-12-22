@@ -46,4 +46,20 @@ class RecurringInvoiceLine extends Model
     {
         return $this->belongsTo(RecurringInvoice::class);
     }
+
+    /**
+     * The quantity for people: grouped thousands and no trailing decimal zeros (`1.00` is `1`, `12345.50` is `12,345.5`).
+     */
+    public function displayQuantity(): string
+    {
+        return rtrim(rtrim(number_format((float) $this->quantity, 2, '.', ','), '0'), '.');
+    }
+
+    /**
+     * The tax rate for people, e.g. 5.5%.
+     */
+    public function displayTaxRate(): string
+    {
+        return rtrim(rtrim(number_format((float) $this->tax_rate, 2, '.', ''), '0'), '.').'%';
+    }
 }

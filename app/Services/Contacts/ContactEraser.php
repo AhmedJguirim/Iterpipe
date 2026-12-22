@@ -9,6 +9,7 @@ use App\Models\Invoice;
 use App\Models\OutboundEmail;
 use App\Models\OutboundEmailCc;
 use App\Models\Quote;
+use App\Models\RecurringInvoice;
 use App\Models\Task;
 use App\Models\User;
 use App\Support\Security\SecurityLog;
@@ -24,7 +25,8 @@ use Illuminate\Support\Facades\Gate;
  * their Cc rows.
  * Kept: deals, activity and task rows without their text, the owner, the "do not email" flag, the merge links, and every issued invoice, which gets a
  * copy of the contact's name, email and phone first so that its PDF still shows who it was billed to. Draft invoices are not legal records and keep
- * pointing to the anonymized contact, and so do the quotes, which keep pointing to the anonymized contact and show its new name.
+ * pointing to the anonymized contact, and so do the quotes, which keep pointing to the anonymized contact and show its new name. The recurring invoice
+ * templates are kept too, with their lines and notes; they create no draft while they bill the erased contact.
  *
  * The contact is locked and read again first, so two erasures at once write once, and the user's role is read again under the lock (admins and the owner
  * only). A merged contact is refused: its survivor is the one to erase.
@@ -87,9 +89,9 @@ class ContactEraser
     }
 
     /**
-     * How many contacts were merged into the contact, and how many issued invoices and quotes (every status) of them and the contact itself are kept, for the confirmation text.
+     * How many contacts were merged into the contact, and how many issued invoices, quotes (every status) and recurring invoice templates of them and the contact itself are kept, for the confirmation text.
      *
-     * @return array{merged: int, invoices: int, quotes: int}
+     * @return array{merged: int, invoices: int, quotes: int, recurring: int}
      */
     public function preview(Contact $contact): array
     {
@@ -102,6 +104,9 @@ class ContactEraser
                 ->where('status', '!=', InvoiceStatus::Draft)
                 ->count(),
             'quotes' => Quote::forOrganization($contact->organization_id)
+                ->whereIn('contact_id', [...$mergedIds, $contact->id])
+                ->count(),
+            'recurring' => RecurringInvoice::forOrganization($contact->organization_id)
                 ->whereIn('contact_id', [...$mergedIds, $contact->id])
                 ->count(),
         ];
