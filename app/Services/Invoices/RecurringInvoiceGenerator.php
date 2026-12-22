@@ -37,13 +37,16 @@ class RecurringInvoiceGenerator
      * can't generate is reported in `skipped` with its reason, one that failed unexpectedly in `failed`; neither stops
      * the others.
      *
-     * @return array{created: int, skipped: array<int, string>, failed: list<int>}
+     * `late` counts the drafts of `created` that were saved as late.
+     *
+     * @return array{created: int, late: int, skipped: array<int, string>, failed: list<int>}
      */
     public function generateDue(Organization $organization): array
     {
         return app(TenantContext::class)->run($organization->getKey(), function () use ($organization): array {
             $today = LocalTime::todayDate(Organization::validTimezoneOrUtc($organization->timezone));
             $created = 0;
+            $late = 0;
             $skipped = [];
             $failed = [];
 
@@ -68,7 +71,10 @@ class RecurringInvoiceGenerator
                             break;
                         }
 
-                        $created += (int) $outcome;
+                        if ($outcome instanceof Invoice) {
+                            $created++;
+                            $late += (int) $outcome->recurring_late;
+                        }
                     }
                 } catch (InvoiceLinesRefused $exception) {
                     $skipped[$id] = $exception->getMessage();
@@ -79,7 +85,7 @@ class RecurringInvoiceGenerator
                 }
             }
 
-            return ['created' => $created, 'skipped' => $skipped, 'failed' => $failed];
+            return ['created' => $created, 'late' => $late, 'skipped' => $skipped, 'failed' => $failed];
         });
     }
 
@@ -108,14 +114,14 @@ class RecurringInvoiceGenerator
      * Handles the next month of the template in one transaction: makes its draft, unless the month already has one, and
      * moves the template forward.
      *
-     * @return bool|string|null true when a draft was made, false when the month already had its invoice, the reason when
-     *                          the template can't generate, null when there is nothing (more) to do
+     * @return Invoice|false|string|null the draft when one was made, false when the month already had its invoice, the
+     *                                   reason when the template can't generate, null when there is nothing (more) to do
      *
      * @throws InvoiceLinesRefused when the lines of the template can't make an invoice (nothing is written)
      */
-    private function makeNext(Organization $organization, int $id, string $today): bool|string|null
+    private function makeNext(Organization $organization, int $id, string $today): Invoice|false|string|null
     {
-        return DB::transaction(function () use ($organization, $id, $today): bool|string|null {
+        return DB::transaction(function () use ($organization, $id, $today): Invoice|false|string|null {
             $seen = $this->templates($organization)->find($id);
 
             if ($seen === null) {
@@ -143,16 +149,14 @@ class RecurringInvoiceGenerator
             $period = CarbonImmutable::instance($template->next_issue_on)->startOfMonth();
             $alreadyMade = $template->invoices()->where('recurring_period', $period->toDateString())->exists();
 
-            if (! $alreadyMade) {
-                $this->createDraft($organization, $template, $period, $today);
-            }
+            $draft = $alreadyMade ? false : $this->createDraft($organization, $template, $period, $today);
 
             $template->forceFill([
                 'next_issue_on' => $template->issueDateIn($period->addMonth())->toDateString(),
                 'invoices_created' => $template->invoices_created + ($alreadyMade ? 0 : 1),
             ])->save();
 
-            return ! $alreadyMade;
+            return $draft;
         });
     }
 
@@ -170,11 +174,11 @@ class RecurringInvoiceGenerator
      *
      * @throws InvoiceLinesRefused
      */
-    private function createDraft(Organization $organization, RecurringInvoice $template, CarbonImmutable $period, string $today): void
+    private function createDraft(Organization $organization, RecurringInvoice $template, CarbonImmutable $period, string $today): Invoice
     {
         $issuedAt = CarbonImmutable::instance($template->next_issue_on);
 
-        InvoiceNumbers::withNextNumber($organization, function (string $number) use ($template, $period, $today, $issuedAt): Invoice {
+        return InvoiceNumbers::withNextNumber($organization, function (string $number) use ($template, $period, $today, $issuedAt): Invoice {
             $invoice = new Invoice;
 
             $invoice->fill([

@@ -403,7 +403,7 @@ test('the draft and the move of its template are written together', function () 
 
     $result = app(RecurringInvoiceGenerator::class)->generateDue($this->acme);
 
-    expect($result)->toBe(['created' => 0, 'skipped' => [], 'failed' => [$template->id]])
+    expect($result)->toBe(['created' => 0, 'late' => 0, 'skipped' => [], 'failed' => [$template->id]])
         ->and(Invoice::query()->forOrganization($this->acme->id)->count())->toBe(0)
         ->and(InvoiceLine::query()->forOrganization($this->acme->id)->count())->toBe(0)
         ->and(InvoiceSequence::query()->forOrganization($this->acme->id)->count())->toBe(0)
@@ -452,7 +452,7 @@ test('a template paused after the due list was read makes nothing', function () 
     $result = app(RecurringInvoiceGenerator::class)->generateDue($this->acme);
 
     expect($paused)->toBeTrue()
-        ->and($result)->toBe(['created' => 0, 'skipped' => [], 'failed' => []])
+        ->and($result)->toBe(['created' => 0, 'late' => 0, 'skipped' => [], 'failed' => []])
         ->and(($this->drafts)($template))->toHaveCount(0)
         ->and(($this->state)($template)['next_issue_on'])->toBe('2027-02-01');
 });
@@ -477,7 +477,7 @@ test('a template moved to another billed party before its lock waits for the nex
     $result = app(RecurringInvoiceGenerator::class)->generateDue($this->acme);
 
     expect($moved)->toBeTrue()
-        ->and($result)->toBe(['created' => 0, 'skipped' => [], 'failed' => []])
+        ->and($result)->toBe(['created' => 0, 'late' => 0, 'skipped' => [], 'failed' => []])
         ->and(($this->drafts)($template))->toHaveCount(0);
 
     app(RecurringInvoiceGenerator::class)->generateDue($this->acme);
@@ -498,7 +498,7 @@ test('generating for one organization leaves the templates of another alone', fu
 
     $result = app(RecurringInvoiceGenerator::class)->generateDue($this->acme);
 
-    expect($result)->toBe(['created' => 1, 'skipped' => [], 'failed' => []])
+    expect($result)->toBe(['created' => 1, 'late' => 0, 'skipped' => [], 'failed' => []])
         ->and(($this->drafts)($ours))->toHaveCount(1)
         ->and(($this->drafts)($theirs))->toHaveCount(0)
         ->and(($this->state)($theirs))->toBe($before);
