@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\Currency;
 use App\Models\Concerns\BelongsToOrganization;
+use App\Support\LineMath;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Database\Factories\RecurringInvoiceFactory;
@@ -30,6 +31,9 @@ class RecurringInvoice extends Model
 
     /** @use HasFactory<RecurringInvoiceFactory> */
     use HasFactory;
+
+    /** Every template of the organization counts, paused and finished ones too. */
+    public const MAX_PER_ORGANIZATION = 100;
 
     protected $fillable = [
         'organization_id',
@@ -72,6 +76,45 @@ class RecurringInvoice extends Model
         $first = CarbonImmutable::instance($month)->startOfMonth();
 
         return $first->setDay(min($this->day_of_month, $first->daysInMonth));
+    }
+
+    /**
+     * The first invoice date of this template on or after the date `$from`: the one of that month, or of the next month
+     * when that day is already past.
+     */
+    public function firstIssueDateFrom(CarbonInterface $from): CarbonImmutable
+    {
+        $date = $this->issueDateIn($from);
+
+        if ($date->toDateString() >= $from->toDateString()) {
+            return $date;
+        }
+
+        return $this->issueDateIn(CarbonImmutable::instance($from)->startOfMonth()->addMonth());
+    }
+
+    /**
+     * Whether no invoice is left to make: the maximum is reached, or the next date is after the end date.
+     */
+    public function isFinished(): bool
+    {
+        if ($this->max_invoices !== null && $this->invoices_created >= $this->max_invoices) {
+            return true;
+        }
+
+        return $this->ends_on !== null && $this->next_issue_on->toDateString() > $this->ends_on->toDateString();
+    }
+
+    /**
+     * What one invoice of this template totals, tax included, in cents.
+     */
+    public function totalCents(): int
+    {
+        return LineMath::previewTotals($this->lines->map(fn (RecurringInvoiceLine $line): array => [
+            'quantity' => (string) $line->quantity,
+            'unit_price' => (string) $line->unit_price,
+            'tax_rate' => (string) $line->tax_rate,
+        ])->all())['total'];
     }
 
     /**

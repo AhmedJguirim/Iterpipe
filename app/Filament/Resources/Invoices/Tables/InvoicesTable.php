@@ -98,6 +98,18 @@ class InvoicesTable
                     ->badge()
                     ->sortable(),
 
+                TextColumn::make('recurring')
+                    ->label('Recurring')
+                    ->state(fn (Invoice $record): ?string => match (true) {
+                        $record->recurring_late && $record->status === InvoiceStatus::Draft => 'Created late',
+                        $record->recurring_period !== null => 'Recurring',
+                        default => null,
+                    })
+                    ->badge()
+                    ->color(fn (?string $state): string => $state === 'Created late' ? 'warning' : 'gray')
+                    ->placeholder('—')
+                    ->toggleable(),
+
                 TextColumn::make('issued_at')
                     ->label('Issued')
                     ->date()
@@ -218,6 +230,10 @@ class InvoicesTable
                         /** @var Builder<Invoice> $query */
                         return $query->overdue();
                     }),
+
+                Filter::make('recurring')
+                    ->label('Recurring only')
+                    ->query(fn (Builder $query): Builder => $query->whereNotNull('recurring_period')),
             ])
             ->recordActions([
                 self::recordPaymentAction(),

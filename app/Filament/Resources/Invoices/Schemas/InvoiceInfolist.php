@@ -5,11 +5,19 @@ namespace App\Filament\Resources\Invoices\Schemas;
 use App\Enums\Currency;
 use App\Enums\InvoicePaymentKind;
 use App\Enums\InvoiceStatus;
+use App\Enums\RecurringInvoiceState;
+use App\Filament\Resources\RecurringInvoices\RecurringInvoiceResource;
+use App\Filament\Support\AbilityCheck;
 use App\Models\Invoice;
 use App\Models\InvoiceLine;
 use App\Models\InvoicePayment;
 use App\Models\OutboundEmail;
+use App\Models\RecurringInvoice;
+use App\Services\Invoices\RecurringInvoiceGenerator;
+use App\Services\Invoices\RecurringInvoices;
 use App\Support\Tenancy\CurrentOrganization;
+use Carbon\CarbonInterface;
+use Filament\Actions\Action;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
@@ -108,6 +116,8 @@ class InvoiceInfolist
                             ->placeholder('—')
                             ->columnSpanFull(),
                     ]),
+
+                self::recurringSection(),
 
                 Section::make('Lines')
                     ->schema([
@@ -231,6 +241,58 @@ class InvoiceInfolist
                             ]),
                     ]),
             ]);
+    }
+
+    /**
+     * The recurring invoice this invoice belongs to (the template may have been deleted since).
+     */
+    private static function recurringSection(): Section
+    {
+        return Section::make('Recurring')
+            ->columns(2)
+            ->visible(fn (Invoice $record): bool => $record->recurring_period !== null)
+            ->headerActions([
+                Action::make('recurringInvoices')
+                    ->authorize(AbilityCheck::for('viewAny', RecurringInvoice::class))
+                    ->label('Recurring invoices')
+                    ->url(fn (): string => RecurringInvoiceResource::getUrl('index'))
+                    ->visible(fn (Invoice $record): bool => $record->recurringInvoice !== null),
+            ])
+            ->schema([
+                TextEntry::make('recurring_state')
+                    ->label('State')
+                    ->state(fn (Invoice $record): RecurringInvoiceState|string => self::recurringState($record)
+                        ?? 'The recurring invoice was deleted.')
+                    ->badge(fn (Invoice $record): bool => $record->recurringInvoice !== null),
+
+                TextEntry::make('recurring_next_draft')
+                    ->label('Next draft')
+                    ->state(fn (Invoice $record): ?CarbonInterface => $record->recurringInvoice?->next_issue_on)
+                    ->date()
+                    ->visible(fn (Invoice $record): bool => in_array(self::recurringState($record), [RecurringInvoiceState::Active, RecurringInvoiceState::Blocked], true)),
+
+                TextEntry::make('recurring_reason')
+                    ->label('Reason')
+                    ->state(fn (Invoice $record): ?string => $record->recurringInvoice === null
+                        ? null
+                        : app(RecurringInvoiceGenerator::class)->blockedReason($record->recurringInvoice))
+                    ->visible(fn (Invoice $record): bool => self::recurringState($record) === RecurringInvoiceState::Blocked),
+
+                TextEntry::make('recurring_created_late')
+                    ->label('Created late')
+                    ->state(fn (Invoice $record): string => $record->status === InvoiceStatus::Draft
+                        ? 'This draft was created after its issue date. Check the dates before you send it.'
+                        : 'This invoice was created after its issue date.')
+                    ->visible(fn (Invoice $record): bool => $record->recurring_late)
+                    ->columnSpanFull(),
+            ]);
+    }
+
+    private static function recurringState(Invoice $record): ?RecurringInvoiceState
+    {
+        $template = $record->recurringInvoice;
+
+        return $template === null ? null : app(RecurringInvoices::class)->stateOf($template);
     }
 
     private static function homeCurrencyCode(): string

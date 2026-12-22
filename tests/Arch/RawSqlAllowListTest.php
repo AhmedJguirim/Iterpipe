@@ -73,6 +73,9 @@ function rawSqlAllowList(): array
         'Services/Invoices/InvoiceNumbers.php' => [
             'constant' => 'advisory lock query with the lock key as a binding; the invoice number regex is a binding built from an integer year, and the max(cast(substring(...))) select is constant',
         ],
+        'Services/Invoices/RecurringInvoices.php' => [
+            'constant' => 'advisory lock query with the lock key as a binding',
+        ],
         'Services/Quotes/QuoteNumbers.php' => [
             'constant' => 'advisory lock query with the lock key as a binding; the quote number regex is a binding built from an integer year, and the max(cast(substring(...))) select is constant',
         ],

@@ -174,8 +174,9 @@ class Invoice extends Model
 
     /**
      * The recurring invoice template this invoice was made from (null for a normal invoice, or when the template was
-     * deleted since). Only the generator writes `recurring_invoice_id`, `recurring_period` and `recurring_late` (true
-     * when the invoice was made after its date).
+     * deleted since). `recurring_invoice_id`, `recurring_period` and `recurring_late` are written only by the generator
+     * and by `App\Services\Invoices\RecurringInvoices`, which links the invoice a template is copied from (`recurring_late`
+     * is true when the generator made the invoice after its date).
      *
      * @return BelongsTo<RecurringInvoice, $this>
      */

@@ -1,5 +1,7 @@
 <?php
 
+use App\Enums\Currency;
+use App\Enums\InvoiceStatus;
 use App\Models\Activity;
 use App\Models\Company;
 use App\Models\Contact;
@@ -17,6 +19,8 @@ use App\Models\Segment;
 use App\Models\Task;
 use App\Notifications\ConfirmNewEmailAddress;
 use App\Services\Deals\DefaultPipeline;
+use App\Services\Invoices\InvoiceLines;
+use App\Support\Tenancy\TenantContext;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Notifications\NotificationMailbox;
 use Illuminate\Database\Eloquent\Model;
@@ -322,4 +326,54 @@ function showTableColumn(Testable $page, string $name): Testable
         ->all();
 
     return $page->call('applyTableColumnManager', $state);
+}
+
+/**
+ * A Draft invoice to make recurring (FEAT-260): dated 2027-01-31, Net 15, notes "Thanks", 19 % default tax and one
+ * line `Retainer` 2 x 500.00 at 19 % (total 1190.00), the lines written by `InvoiceLines`. Pass `contact_id`.
+ *
+ * @param  array<string, mixed>  $attributes
+ * @param  list<array<string, string>>|null  $lines
+ */
+function recurringSourceInvoice(Organization $organization, array $attributes, ?array $lines = null): Invoice
+{
+    $invoice = Invoice::factory()->create([
+        'organization_id' => $organization->id,
+        'status' => InvoiceStatus::Draft,
+        'currency' => Currency::Usd,
+        'issued_at' => '2027-01-31',
+        'due_at' => '2027-02-15',
+        'payment_terms' => 15,
+        'amount' => '0.00',
+        'amount_paid' => 0,
+        'default_tax_rate' => '19.00',
+        'notes' => 'Thanks',
+        ...$attributes,
+    ]);
+
+    app(TenantContext::class)->run($organization->id, fn () => app(InvoiceLines::class)->replace($invoice, $lines ?? [invoiceLineState('Retainer', '2', '500.00', '19')]));
+
+    return Invoice::query()->forOrganization($organization->id)->findOrFail($invoice->id);
+}
+
+/**
+ * A recurring template of the organization (day 5, next date 2027-02-05 unless given) with one line of 2 x 500.00 at 19 %.
+ *
+ * @param  array<string, mixed>  $attributes
+ * @param  list<array<string, mixed>>|null  $lines
+ */
+function recurringTemplate(Organization $organization, array $attributes = [], ?array $lines = null): RecurringInvoice
+{
+    $template = RecurringInvoice::factory()->create([
+        'organization_id' => $organization->id,
+        'day_of_month' => 5,
+        'next_issue_on' => '2027-02-05',
+        ...$attributes,
+    ]);
+
+    foreach ($lines ?? [['description' => 'Retainer', 'quantity' => '2.00', 'unit_price' => '500.00', 'tax_rate' => '19.00']] as $index => $line) {
+        RecurringInvoiceLine::factory()->create(['recurring_invoice_id' => $template->id, 'organization_id' => $organization->id, 'position' => $index + 1, ...$line]);
+    }
+
+    return $template;
 }

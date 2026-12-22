@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Invoices\Pages;
 
 use App\Enums\InvoiceStatus;
+use App\Filament\Resources\Invoices\Actions\MakeInvoiceRecurringAction;
 use App\Filament\Resources\Invoices\InvoiceResource;
 use App\Filament\Resources\Invoices\Schemas\InvoiceForm;
 use App\Filament\Resources\Invoices\Tables\InvoicesTable;
@@ -130,6 +131,8 @@ class ViewInvoice extends ViewRecord
                         ]);
                     }
                 }),
+
+            MakeInvoiceRecurringAction::make(),
 
             EditAction::make(),
         ];
