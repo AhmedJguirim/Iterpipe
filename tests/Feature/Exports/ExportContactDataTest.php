@@ -261,7 +261,7 @@ it('includes the contacts merged into a survivor, down a chain, with their merge
 it('exports the rows still pointing at a merged-in contact with the survivor, and nothing of the others', function () {
     $adaL = Contact::factory()->create(['organization_id' => $this->acme->id, 'name' => 'Ada L.']);
     app(ContactMerger::class)->merge($this->ada, $adaL, [], $this->olga);
-    Activity::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $adaL->id, 'subject' => 'Call with Ada L']);
+    Activity::withoutEvents(fn () => Activity::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $adaL->id, 'subject' => 'Call with Ada L']));
     Task::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $adaL->id, 'title' => 'Task of Ada L']);
     Deal::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $adaL->id, 'title' => 'Deal of Ada L']);
     OutboundEmail::factory()->sent()->create(['organization_id' => $this->acme->id, 'contact_id' => $adaL->id, 'kind' => OutboundEmailKind::Contact, 'recipient_email' => 'ada.l@example.test']);

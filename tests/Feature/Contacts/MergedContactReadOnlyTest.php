@@ -193,13 +193,13 @@ it('does not log an activity or create a task from a forged call on a merged con
         ->and(Task::withoutGlobalScopes()->count())->toBe(0);
 });
 
-it('hides row Add Task and Log on a merged contact only', function () {
+it('hides row Add Task and Log on a merged or deleted contact', function () {
     Livewire::test(ListContacts::class)
         ->filterTable('trashed', true)
         ->assertTableActionHidden('addTask', $this->merged)
         ->assertTableActionHidden('logActivity', $this->merged)
-        ->assertTableActionVisible('addTask', $this->trashed)
-        ->assertTableActionVisible('logActivity', $this->trashed)
+        ->assertTableActionHidden('addTask', $this->trashed)
+        ->assertTableActionHidden('logActivity', $this->trashed)
         ->assertTableActionVisible('addTask', $this->ada)
         ->assertTableActionVisible('logActivity', $this->ada);
 });

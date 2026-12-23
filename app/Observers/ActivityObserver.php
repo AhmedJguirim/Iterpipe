@@ -60,8 +60,9 @@ class ActivityObserver
     }
 
     /**
-     * Each changed link must exist in the activity's organization (a soft-deleted contact or company still counts, its
-     * activities stay editable). Skipped without an organization: the NOT NULL constraint then refuses the row.
+     * Each changed link must exist in the activity's organization (a deleted contact is refused, a deleted company still
+     * counts; an unchanged link is not checked again, so existing activities stay editable). Skipped without an
+     * organization: the NOT NULL constraint then refuses the row.
      *
      * @throws ModelNotFoundException
      */
@@ -76,7 +77,7 @@ class ActivityObserver
         }
 
         if ($activity->contact_id && $activity->isDirty('contact_id')) {
-            Contact::withTrashed()->forOrganization($organizationId)->findOrFail($activity->contact_id);
+            Contact::forOrganization($organizationId)->findOrFail($activity->contact_id);
         }
 
         if ($activity->deal_id && $activity->isDirty('deal_id')) {

@@ -26,6 +26,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Notifications\Events\NotificationSending;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
@@ -393,6 +394,37 @@ it('logs no activity when the delivery is cancelled or fails', function (Closure
     'the invoice was cancelled' => [fn ($t) => $t->invoice->update(['status' => InvoiceStatus::Cancelled])],
     'the sender left' => [fn ($t) => $t->acme->members()->detach($t->mia->id)],
 ]);
+
+it('logs the Email activity without the deleted contact, on what is left (BUG-127)', function (string $link) {
+    $company = Company::factory()->create(['organization_id' => $this->acme->id, 'name' => 'Globex SA']);
+    $deal = Deal::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $this->zoe->id]);
+    $this->invoice->update($link === 'company' ? ['company_id' => $company->id] : ['deal_id' => $deal->id]);
+    $this->zoe->delete();
+
+    app(InvoiceEmails::class)->queue($this->invoice, $this->mia, 'billing@client.test', 'Invoice', 'Hi');
+
+    $activity = Activity::forOrganization($this->acme->id)->sole();
+
+    expect(invoiceMailLedger($this->acme)->sole()->status)->toBe(OutboundEmailStatus::Sent)
+        ->and(invoiceMailSent())->toHaveCount(1)
+        ->and($activity->type)->toBe(ActivityType::Email)
+        ->and($activity->contact_id)->toBeNull()
+        ->and($activity->company_id)->toBe($link === 'company' ? $company->id : null)
+        ->and($activity->deal_id)->toBe($link === 'deal' ? $deal->id : null);
+})->with(['company', 'deal']);
+
+it('writes no activity and reports nothing when the deleted contact was the only link (BUG-127)', function () {
+    $this->zoe->delete();
+    Exceptions::fake();
+
+    app(InvoiceEmails::class)->queue($this->invoice, $this->mia, 'billing@client.test', 'Invoice', 'Hi');
+
+    expect(invoiceMailLedger($this->acme)->sole()->status)->toBe(OutboundEmailStatus::Sent)
+        ->and(invoiceMailSent())->toHaveCount(1)
+        ->and(Activity::withoutGlobalScopes()->count())->toBe(0);
+
+    Exceptions::assertNothingReported();
+});
 
 it('keeps the sent ledger row when the activity cannot be written', function () {
     Activity::creating(fn () => throw new RuntimeException('boom'));

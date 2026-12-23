@@ -583,6 +583,7 @@ describe('refusals', function () {
         $survivor = Contact::find($this->survivor->id);
         $loser = Contact::find($this->loser->id);
         $third = Contact::factory()->create(['organization_id' => $this->org->id]);
+        Activity::factory()->create(['organization_id' => $this->org->id, 'contact_id' => $this->loser->id]);
 
         match ($change) {
             'loser trashed' => Contact::find($this->loser->id)->delete(),
@@ -590,7 +591,6 @@ describe('refusals', function () {
             'loser merged elsewhere' => Contact::whereKey($this->loser->id)->first()->forceFill(['merged_into_id' => $third->id])->save(),
             'survivor merged elsewhere' => Contact::whereKey($this->survivor->id)->first()->forceFill(['merged_into_id' => $third->id])->save(),
         };
-        Activity::factory()->create(['organization_id' => $this->org->id, 'contact_id' => $this->loser->id]);
         $state = mergeWorldState($this->survivor, $this->loser);
 
         expect(fn () => ($this->merge)([], null, $survivor, $loser))->toThrow(ContactMergeRefused::class, MERGE_STALE);

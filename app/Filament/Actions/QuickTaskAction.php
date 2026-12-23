@@ -75,7 +75,7 @@ class QuickTaskAction
             ->extraModalWindowAttributes(['class' => 'quick-task-window'])
             ->modalSubmitActionLabel('Create Task')
             ->authorize(AbilityCheck::for('create', Task::class))
-            ->visible(fn (Contact $record): bool => ! $record->isMerged() && ! $record->isErased())
+            ->visible(fn (Contact $record): bool => ! $record->trashed() && ! $record->isMerged() && ! $record->isErased())
             ->fillForm(fn (Contact $record): array => [
                 ...self::defaultFormData(),
                 'contact_id' => $record->getKey(),
@@ -152,7 +152,7 @@ class QuickTaskAction
                 ->rules([
                     fn () => Rule::exists(Contact::class, 'id')->where(
                         fn ($query) => $query->where('organization_id', CurrentOrganization::find()?->id)
-                    ),
+                    )->withoutTrashed(),
                 ])
                 ->live()
                 ->afterStateUpdated(function (Set $set): void {
@@ -195,7 +195,7 @@ class QuickTaskAction
                 ->rules([
                     fn () => Rule::exists(Contact::class, 'id')->where(
                         fn ($query) => $query->where('organization_id', CurrentOrganization::find()?->id)
-                    ),
+                    )->withoutTrashed(),
                 ]),
 
             self::dealSelect(),

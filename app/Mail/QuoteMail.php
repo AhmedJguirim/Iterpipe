@@ -8,6 +8,7 @@ use App\Enums\QuoteStatus;
 use App\Filament\Resources\Quotes\QuoteResource;
 use App\Jobs\Middleware\WithTenantContext;
 use App\Models\Activity;
+use App\Models\Contact;
 use App\Models\Organization;
 use App\Models\OutboundEmail;
 use App\Models\Quote;
@@ -202,23 +203,34 @@ final class QuoteMail extends Mailable implements ShouldBeEncrypted, ShouldQueue
     }
 
     /**
-     * Writes the Email activity of a delivered mail (FEAT-114) on the quote's contact (even a deleted one), the company
-     * billed (even a deleted one) and the quote's deal, through the model so the segment resync is queued. The mail has already left and its ledger row
-     * is final, so a failure here is reported and never fails the job.
+     * Writes the Email activity of a delivered mail (FEAT-114) on the quote's contact (left out when it is deleted), the
+     * company billed (even a deleted one) and the quote's deal, through the model so the segment resync is queued. Nothing is
+     * written when no link is left. The mail has already left and its ledger row is final, so a failure here is reported
+     * and never fails the job.
      */
     private function logActivity(Quote $quote, OutboundEmail $email, User $sender): void
     {
-        rescue(fn (): Activity => Activity::create([
-            'organization_id' => $quote->organization_id,
-            'contact_id' => $quote->contact_id,
-            'company_id' => $quote->company_id,
-            'deal_id' => $quote->deal_id,
-            'user_id' => $sender->id,
-            'type' => ActivityType::Email,
-            'occurred_at' => now(),
-            'subject' => "Quote {$quote->quote_number} sent by email",
-            'notes' => "Sent to {$email->recipient_email} with the quote PDF attached.",
-        ]));
+        rescue(function () use ($quote, $email, $sender): void {
+            $contactId = $quote->contact_id === null
+                ? null
+                : Contact::forOrganization($quote->organization_id)->whereKey($quote->contact_id)->value('id');
+
+            if ($contactId === null && $quote->company_id === null && $quote->deal_id === null) {
+                return;
+            }
+
+            Activity::create([
+                'organization_id' => $quote->organization_id,
+                'contact_id' => $contactId,
+                'company_id' => $quote->company_id,
+                'deal_id' => $quote->deal_id,
+                'user_id' => $sender->id,
+                'type' => ActivityType::Email,
+                'occurred_at' => now(),
+                'subject' => "Quote {$quote->quote_number} sent by email",
+                'notes' => "Sent to {$email->recipient_email} with the quote PDF attached.",
+            ]);
+        });
     }
 
     private function cancel(OutboundEmail $email, string $reason): null

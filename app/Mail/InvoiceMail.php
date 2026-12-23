@@ -8,6 +8,7 @@ use App\Enums\OutboundEmailStatus;
 use App\Filament\Resources\Invoices\InvoiceResource;
 use App\Jobs\Middleware\WithTenantContext;
 use App\Models\Activity;
+use App\Models\Contact;
 use App\Models\Invoice;
 use App\Models\Organization;
 use App\Models\OutboundEmail;
@@ -199,23 +200,34 @@ final class InvoiceMail extends Mailable implements ShouldBeEncrypted, ShouldQue
     }
 
     /**
-     * Writes the Email activity of a delivered mail (FEAT-114) on the billing contact (even a deleted one), the company
-     * billed (even a deleted one) and the invoice's deal, through the model so the segment resync is queued. The mail has already left and its ledger row
-     * is final, so a failure here is reported and never fails the job.
+     * Writes the Email activity of a delivered mail (FEAT-114) on the billing contact (left out when it is deleted), the
+     * company billed (even a deleted one) and the invoice's deal, through the model so the segment resync is queued. Nothing is
+     * written when no link is left. The mail has already left and its ledger row is final, so a failure here is reported
+     * and never fails the job.
      */
     private function logActivity(Invoice $invoice, OutboundEmail $email, User $sender): void
     {
-        rescue(fn (): Activity => Activity::create([
-            'organization_id' => $invoice->organization_id,
-            'contact_id' => $invoice->contact_id,
-            'company_id' => $invoice->company_id,
-            'deal_id' => $invoice->deal_id,
-            'user_id' => $sender->id,
-            'type' => ActivityType::Email,
-            'occurred_at' => now(),
-            'subject' => "Invoice {$invoice->invoice_number} sent by email",
-            'notes' => "Sent to {$email->recipient_email} with the invoice PDF attached.",
-        ]));
+        rescue(function () use ($invoice, $email, $sender): void {
+            $contactId = $invoice->contact_id === null
+                ? null
+                : Contact::forOrganization($invoice->organization_id)->whereKey($invoice->contact_id)->value('id');
+
+            if ($contactId === null && $invoice->company_id === null && $invoice->deal_id === null) {
+                return;
+            }
+
+            Activity::create([
+                'organization_id' => $invoice->organization_id,
+                'contact_id' => $contactId,
+                'company_id' => $invoice->company_id,
+                'deal_id' => $invoice->deal_id,
+                'user_id' => $sender->id,
+                'type' => ActivityType::Email,
+                'occurred_at' => now(),
+                'subject' => "Invoice {$invoice->invoice_number} sent by email",
+                'notes' => "Sent to {$email->recipient_email} with the invoice PDF attached.",
+            ]);
+        });
     }
 
     private function cancel(OutboundEmail $email, string $reason): null

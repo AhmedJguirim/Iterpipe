@@ -80,7 +80,7 @@ class ViewContact extends Page
                 ->record($this->getRecord()),
 
             QuickTaskAction::makeForContact($this->getRecord())
-                ->visible(! $this->getRecord()->isMerged() && ! $this->getRecord()->isErased()),
+                ->visible(! $this->getRecord()->trashed() && ! $this->getRecord()->isMerged() && ! $this->getRecord()->isErased()),
 
             SendContactEmailAction::forContact()
                 ->record($this->getRecord()),

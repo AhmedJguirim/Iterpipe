@@ -280,14 +280,16 @@ describe('sending', function () {
             ->and($activity->company_id)->toBeNull();
     });
 
-    it('logs the activity on a deleted billing contact', function () {
+    it('sends the invoice of a deleted billing contact without an activity', function () {
         $invoice = ($this->makeInvoice)();
         $this->zoe->delete();
         ($this->as)($this->olga);
 
         ($this->page)($invoice)->callAction('sendInvoice', sendInvoiceData('billing@client.test'))->assertHasNoActionErrors();
 
-        expect(Activity::forOrganization($this->acme->id)->sole()->contact_id)->toBe($this->zoe->id);
+        expect(OutboundEmail::forOrganization($this->acme->id)->sole()->status)->toBe(OutboundEmailStatus::Sent)
+            ->and(sentInvoiceMessages())->toHaveCount(1)
+            ->and(Activity::withoutGlobalScopes()->count())->toBe(0);
     });
 
     it('resends without changing the status, each send with its own row and activity', function (InvoiceStatus $status) {

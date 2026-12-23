@@ -158,15 +158,48 @@ test('an existing activity can be edited without its links being checked again',
     expect($activity->fresh()->subject)->toBe('Follow up');
 });
 
-test('a soft-deleted contact or company is still accepted', function () {
+test('a new activity on a deleted contact is refused', function (bool $withDeal) {
     $this->ada->delete();
+    $attributes = ['organization_id' => $this->org->id, 'contact_id' => $this->ada->id] + ($withDeal ? ['deal_id' => $this->redesign->id] : []);
+
+    expect(fn () => ($this->newActivity)($attributes))->toThrow(ModelNotFoundException::class)
+        ->and(Activity::withoutGlobalScopes()->count())->toBe(0);
+})->with(['the contact only' => false, 'the contact and a deal' => true]);
+
+test('a soft-deleted company is still accepted', function () {
     $this->initech->delete();
 
-    $onContact = ($this->newActivity)(['organization_id' => $this->org->id, 'contact_id' => $this->ada->id]);
-    $onCompany = ($this->newActivity)(['organization_id' => $this->org->id, 'company_id' => $this->initech->id]);
+    $activity = ($this->newActivity)(['organization_id' => $this->org->id, 'company_id' => $this->initech->id]);
 
-    expect($onContact->exists)->toBeTrue()
-        ->and($onCompany->exists)->toBeTrue();
+    expect($activity->fresh()->company_id)->toBe($this->initech->id);
+});
+
+test('an existing activity stays editable after its contact is deleted', function () {
+    $activity = ($this->newActivity)(['organization_id' => $this->org->id, 'contact_id' => $this->ada->id]);
+    $this->ada->delete();
+    $activity = $activity->fresh();
+
+    $activity->update(['subject' => 'Follow up']);
+
+    expect($activity->fresh()->subject)->toBe('Follow up')
+        ->and($activity->fresh()->contact_id)->toBe($this->ada->id);
+});
+
+test('an existing activity can\'t be moved to a deleted contact', function () {
+    $activity = ($this->newActivity)(['organization_id' => $this->org->id, 'deal_id' => $this->redesign->id]);
+    $this->ada->delete();
+
+    expect(fn () => $activity->update(['contact_id' => $this->ada->id]))->toThrow(ModelNotFoundException::class)
+        ->and($activity->fresh()->contact_id)->toBeNull();
+});
+
+test('a restored contact accepts activities again', function () {
+    $this->ada->delete();
+    $this->ada->restore();
+
+    $activity = ($this->newActivity)(['organization_id' => $this->org->id, 'contact_id' => $this->ada->id]);
+
+    expect($activity->fresh()->contact_id)->toBe($this->ada->id);
 });
 
 test('deleting a deal removes its deal-only activities and keeps the others', function () {

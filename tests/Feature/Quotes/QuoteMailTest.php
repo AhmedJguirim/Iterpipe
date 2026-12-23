@@ -27,6 +27,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueueAfterCommit;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
@@ -344,6 +345,37 @@ it('logs the activity on the company for a company-only quote without a deal', f
     expect($activity->contact_id)->toBeNull()
         ->and($activity->deal_id)->toBeNull()
         ->and($activity->company_id)->toBe($company->id);
+});
+
+it('logs the Email activity without the deleted contact, on what is left (BUG-127)', function (string $link) {
+    $company = Company::factory()->create(['organization_id' => $this->acme->id, 'name' => 'Globex SA']);
+    $deal = Deal::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $this->zoe->id]);
+    $this->quote->update($link === 'company' ? ['company_id' => $company->id] : ['deal_id' => $deal->id]);
+    $this->zoe->delete();
+
+    app(QuoteEmails::class)->queue($this->quote, $this->mia, 'billing@client.test', 'Quote', 'Hi');
+
+    $activity = Activity::forOrganization($this->acme->id)->sole();
+
+    expect(quoteMailLedger($this->acme)->sole()->status)->toBe(OutboundEmailStatus::Sent)
+        ->and(quoteMailSent())->toHaveCount(1)
+        ->and($activity->type)->toBe(ActivityType::Email)
+        ->and($activity->contact_id)->toBeNull()
+        ->and($activity->company_id)->toBe($link === 'company' ? $company->id : null)
+        ->and($activity->deal_id)->toBe($link === 'deal' ? $deal->id : null);
+})->with(['company', 'deal']);
+
+it('writes no activity and reports nothing when the deleted contact was the only link (BUG-127)', function () {
+    $this->zoe->delete();
+    Exceptions::fake();
+
+    app(QuoteEmails::class)->queue($this->quote, $this->mia, 'billing@client.test', 'Quote', 'Hi');
+
+    expect(quoteMailLedger($this->acme)->sole()->status)->toBe(OutboundEmailStatus::Sent)
+        ->and(quoteMailSent())->toHaveCount(1)
+        ->and(Activity::withoutGlobalScopes()->count())->toBe(0);
+
+    Exceptions::assertNothingReported();
 });
 
 it('keeps the sent ledger row when the activity cannot be written', function () {
