@@ -45,6 +45,7 @@ class ContactsTable
     {
         return $table
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['owner.organizations', 'tags']))
+            ->stackedOnMobile()
             ->columns([
                 TextColumn::make('name')
                     ->description(fn (Contact $record): ?string => $record->isErased() ? 'Personal data erased' : null)
@@ -62,19 +63,23 @@ class ContactsTable
                     ->trueIcon(Heroicon::OutlinedNoSymbol)
                     ->trueColor('danger')
                     ->falseIcon(false)
-                    ->toggleable(isToggledHiddenByDefault: true),
+                    ->toggleable(isToggledHiddenByDefault: true)
+                    ->visibleFrom('sm'),
 
                 TextColumn::make('status')
                     ->badge()
-                    ->sortable(query: NullsLastSort::column('status')),
+                    ->sortable(query: NullsLastSort::column('status'))
+                    ->visibleFrom(fn (?Contact $record): ?string => $record !== null && blank($record->status) ? 'sm' : null),
 
                 TextColumn::make('phone')
-                    ->toggleable(),
+                    ->toggleable()
+                    ->visibleFrom(fn (?Contact $record): ?string => $record !== null && blank($record->phone) ? 'sm' : null),
 
                 TextColumn::make('lead_source')
                     ->label('Lead Source')
                     ->badge()
-                    ->toggleable(isToggledHiddenByDefault: true),
+                    ->toggleable(isToggledHiddenByDefault: true)
+                    ->visibleFrom('sm'),
 
                 TextColumn::make('companies.name')
                     ->label('Companies')
@@ -88,18 +93,21 @@ class ContactsTable
                     ->color(fn ($record, $state): array => Color::hex($state['color'] ?? '#94a3b8'))
                     ->formatStateUsing(fn ($state): string => $state['name'])
                     ->separator(',')
-                    ->toggleable(),
+                    ->toggleable()
+                    ->visibleFrom('sm'),
 
                 TextColumn::make('owner_id')
                     ->label('Contact owner')
                     ->state(fn (Contact $record): ?string => $record->ownerLabel())
                     ->placeholder('No owner')
-                    ->toggleable(),
+                    ->toggleable()
+                    ->visibleFrom('sm'),
 
                 TextColumn::make('created_at')
                     ->dateTime()
                     ->sortable()
-                    ->toggleable(),
+                    ->toggleable()
+                    ->visibleFrom('sm'),
             ])
             ->filters([
                 OptionSelectFilter::make('status')

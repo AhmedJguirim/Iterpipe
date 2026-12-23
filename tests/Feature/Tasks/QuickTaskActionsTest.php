@@ -296,6 +296,15 @@ test('locked contact quick task forms create a task from a title alone', functio
         ->and($task->contact_id)->toBe($contact->id);
 })->with('locked contact quick task entry points');
 
+test('the quick task window carries the class the phone theme rules target', function (string $entryPoint) {
+    [$contact, $deal] = lockedContactQuickTaskFixture($this);
+
+    $component = mountLockedContactQuickTask($entryPoint, $contact, $deal);
+
+    expect($component->instance()->getMountedAction()->getExtraModalWindowAttributes()['class'] ?? null)->toBe('quick-task-window')
+        ->and(file_get_contents(resource_path('css/filament/admin/theme.css')))->toContain('.quick-task-window');
+})->with('locked contact quick task entry points');
+
 test('the deal page quick task starts with the contact, the deal and the defaults', function () {
     [$contact, $deal] = lockedContactQuickTaskFixture($this);
 

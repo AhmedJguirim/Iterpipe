@@ -53,6 +53,7 @@ class QuickTaskAction
             ->icon(Heroicon::OutlinedPlus)
             ->color('primary')
             ->modalHeading('Quick Task')
+            ->extraModalWindowAttributes(['class' => 'quick-task-window'])
             ->modalSubmitActionLabel('Create Task')
             ->authorize(AbilityCheck::for('create', Task::class))
             ->fillForm([
@@ -71,6 +72,7 @@ class QuickTaskAction
             ->icon(Heroicon::OutlinedPlus)
             ->color('gray')
             ->modalHeading('Quick Task')
+            ->extraModalWindowAttributes(['class' => 'quick-task-window'])
             ->modalSubmitActionLabel('Create Task')
             ->authorize(AbilityCheck::for('create', Task::class))
             ->visible(fn (Contact $record): bool => ! $record->isMerged() && ! $record->isErased())
@@ -93,6 +95,7 @@ class QuickTaskAction
             ->icon(Heroicon::OutlinedPlus)
             ->color('gray')
             ->modalHeading('Quick Task')
+            ->extraModalWindowAttributes(['class' => 'quick-task-window'])
             ->modalSubmitActionLabel('Create Task')
             ->authorize(AbilityCheck::for('create', Task::class))
             ->visible(fn (?Deal $record): bool => $record?->contact !== null)
