@@ -17,6 +17,7 @@ use App\Services\Owners\OwnerOptions;
 use App\Support\LocalTime;
 use App\Support\MoneyLimit;
 use App\Support\Tenancy\CurrentOrganization;
+use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -24,6 +25,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 
@@ -67,14 +69,24 @@ class TaskForm
                     ->relationship(
                         'contact',
                         'name',
-                        fn ($query) => $query->where('organization_id', CurrentOrganization::find()?->id)
+                        fn (Builder $query, ?Task $record): Builder => $query
+                            ->withTrashed()
+                            ->where('contacts.organization_id', CurrentOrganization::find()?->id)
+                            ->where(fn (Builder $query): Builder => $query
+                                ->whereNull('contacts.deleted_at')
+                                ->when($record?->contact_id, fn (Builder $query, int $contactId): Builder => $query->orWhere('contacts.id', $contactId)))
                     )
+                    ->getOptionLabelFromRecordUsing(fn (Contact $contact): string => $contact->name.($contact->trashed() ? ' (deleted)' : ''))
                     ->searchable()
                     ->preload()
                     ->nullable()
                     ->rules([
-                        fn () => Rule::exists(Contact::class, 'id')->where(
-                            fn ($query) => $query->where('organization_id', CurrentOrganization::find()?->id)
+                        fn (?Task $record) => Rule::exists(Contact::class, 'id')->where(
+                            fn ($query) => $query
+                                ->where('organization_id', CurrentOrganization::find()?->id)
+                                ->where(fn ($query) => $query
+                                    ->whereNull('deleted_at')
+                                    ->when($record?->contact_id, fn ($query, int $contactId) => $query->orWhere('id', $contactId)))
                         ),
                     ])
                     ->live()
@@ -99,6 +111,8 @@ class TaskForm
                     ->preload()
                     ->nullable()
                     ->visible(fn (Get $get): bool => filled($get('contact_id')))
+                    ->createOptionAction(fn (Action $action): Action => $action
+                        ->visible(fn (Get $get): bool => Contact::query()->whereKey($get('contact_id'))->exists()))
                     ->createOptionForm([
                         TextInput::make('title')
                             ->required()
