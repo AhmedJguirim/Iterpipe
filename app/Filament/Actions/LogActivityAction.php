@@ -180,7 +180,8 @@ final class LogActivityAction
             ->authorize(AbilityCheck::for('create', Activity::class))
             ->label('Log Activity')
             ->icon(Heroicon::OutlinedPencilSquare)
-            ->color('primary');
+            ->color('primary')
+            ->extraModalWindowAttributes(['class' => 'log-activity-window']);
     }
 
     /**

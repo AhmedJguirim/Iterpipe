@@ -11,7 +11,7 @@
         @if($rangeIsReversed)
             <p class="mb-3 text-xs text-warning-600 dark:text-warning-400" role="alert">
                 From is after To — no day can match.
-                <button type="button" wire:click="swapDateRange" class="underline">Swap them</button>
+                <button type="button" wire:click="swapDateRange" class="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Swap them</button>
             </p>
         @endif
 
@@ -64,7 +64,7 @@
                             </div>
 
                             {{-- Content --}}
-                            <div class="flex-1 rounded-lg border border-gray-200 bg-white p-3.5 dark:border-gray-700 dark:bg-gray-800/50">
+                            <div class="min-w-0 flex-1 break-words rounded-lg border border-gray-200 bg-white p-3.5 dark:border-gray-700 dark:bg-gray-800/50">
                                 {{-- Header row --}}
                                 <div class="flex flex-wrap items-center gap-2">
                                     <x-filament::badge :color="$colors['badge']">
@@ -110,7 +110,7 @@
             </div>
 
             @if($activities->hasPages())
-                <div class="mt-4 border-t border-gray-100 pt-4 dark:border-gray-700">
+                <div class="mt-4 border-t border-gray-100 pt-4 dark:border-gray-700 max-sm:[&_button]:min-h-11">
                     {{ $activities->links() }}
                 </div>
             @endif

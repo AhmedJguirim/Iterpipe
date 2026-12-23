@@ -160,3 +160,31 @@
         color-scheme: dark;
     }
 }
+
+/* Phones: the Log Activity window fits the screen with its buttons always visible, and touch targets are at least 44px. */
+@media (width < 40rem) {
+    .log-activity-window {
+        max-height: calc(100dvh - 2rem);
+        overflow-y: auto;
+    }
+
+    .log-activity-window > .fi-modal-footer {
+        @apply sticky bottom-0 z-10 rounded-b-xl border-t border-gray-200 bg-white py-3 dark:border-white/10 dark:bg-gray-900;
+    }
+
+    .log-activity-window .fi-btn,
+    .log-activity-window .fi-input,
+    .log-activity-window .fi-select-input,
+    .log-activity-window .fi-select-input-btn,
+    .log-activity-window .fi-fo-date-time-picker-trigger,
+    .fi-header-actions-ctn .fi-btn,
+    .fi-modal-slide-over .fi-modal-footer .fi-btn {
+        min-height: 2.75rem;
+    }
+
+    .log-activity-window .fi-modal-close-btn,
+    .log-activity-window .fi-input-wrp .fi-icon-btn {
+        min-width: 2.75rem;
+        min-height: 2.75rem;
+    }
+}

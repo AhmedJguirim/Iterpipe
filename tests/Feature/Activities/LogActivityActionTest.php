@@ -90,6 +90,13 @@ test('the heading names the record, no field is disabled and the date is prefill
     }
 })->with('log activity pages');
 
+test('the window carries the class the phone theme rules target', function (string $name, Closure $mount) {
+    $attributes = $mount()->instance()->getMountedAction()->getExtraModalWindowAttributes();
+
+    expect($attributes['class'] ?? null)->toBe('log-activity-window')
+        ->and(file_get_contents(resource_path('css/filament/admin/theme.css')))->toContain('.log-activity-window');
+})->with('log activity pages');
+
 test('the deal modal names the contact', function () {
     Livewire::test(ViewDeal::class, ['record' => $this->deal->id])
         ->mountAction('logActivity')
