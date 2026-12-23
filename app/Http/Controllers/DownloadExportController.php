@@ -11,6 +11,7 @@ use App\Models\Deal;
 use App\Models\Invoice;
 use App\Models\Organization;
 use App\Models\Quote;
+use App\Models\RecurringInvoice;
 use App\Models\Task;
 use App\Support\Security\SecurityLog;
 use App\Support\Tenancy\TenantContext;
@@ -43,6 +44,7 @@ class DownloadExportController extends Controller
         'activities' => Activity::class,
         'invoices' => Invoice::class,
         'quotes' => Quote::class,
+        'recurringinvoices' => RecurringInvoice::class,
         'catalog' => CatalogItem::class,
         'contactdata' => Contact::class,
         'everything' => Organization::class,

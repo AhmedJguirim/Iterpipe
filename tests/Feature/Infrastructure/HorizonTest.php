@@ -17,6 +17,7 @@ use App\Jobs\ExportContactsJob;
 use App\Jobs\ExportDealsJob;
 use App\Jobs\ExportInvoicesJob;
 use App\Jobs\ExportQuotesJob;
+use App\Jobs\ExportRecurringInvoicesJob;
 use App\Jobs\ExportTasksJob;
 use App\Jobs\ProcessContactImportJob;
 use App\Jobs\ResyncContactSegments;
@@ -81,6 +82,7 @@ describe('queue routing', function () {
         'invoices' => [fn (int $org, int $user) => new ExportInvoicesJob([1], $org, $user, 'csv', 'x.csv')],
         'quotes' => [fn (int $org, int $user) => new ExportQuotesJob([1], $org, $user, 'csv', 'x.csv')],
         'catalog' => [fn (int $org, int $user) => new ExportCatalogItemsJob([1], $org, $user, 'csv', 'x.csv')],
+        'recurring invoices' => [fn (int $org, int $user) => new ExportRecurringInvoicesJob([1], $org, $user, 'csv', 'x.csv')],
     ]);
 
     it('leaves the quick jobs on the default queue', function () {

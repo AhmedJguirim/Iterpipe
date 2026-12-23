@@ -13,6 +13,7 @@ use App\Models\InvoicePayment;
 use App\Models\OutboundEmail;
 use App\Models\OutboundEmailCc;
 use App\Models\Quote;
+use App\Models\RecurringInvoice;
 use App\Models\Segment;
 use App\Models\Task;
 use App\Services\ActivityExportWriter;
@@ -22,6 +23,7 @@ use App\Services\Exports\ExportCells;
 use App\Services\Exports\ExportFileWriter;
 use App\Services\InvoiceExportWriter;
 use App\Services\QuoteExportWriter;
+use App\Services\RecurringInvoiceExportWriter;
 use App\Services\TaskExportWriter;
 use App\Support\LocalTime;
 use App\Support\TemporaryFile;
@@ -39,11 +41,11 @@ use ZipArchive;
  *
  * The parts, always all written (header row only when empty): the read me, the contact, the contacts merged into it
  * (with what they held before the merge), its activities, tasks (deleted ones too), deals (as primary contact),
- * invoices (drafts too) and their payments, quotes (drafts too), the segments it is in and its sent-email ledger (as To or Cc). Every
- * query is scoped to the organization of the contact and to the contact and the contacts merged into it, never to
- * anything else. Formula safety, timestamps in the organization timezone and number cells are those of the writers
- * that already export each kind of record ({@see ExportCells}). Neither the read me nor the file names carry the
- * contact's name.
+ * invoices (drafts too) and their payments, quotes (drafts too), recurring invoices (paused and finished ones too), the
+ * segments it is in and its sent-email ledger (as To or Cc). Every query is scoped to the organization of the contact
+ * and to the contact and the contacts merged into it, never to anything else. Formula safety, timestamps in the
+ * organization timezone and number cells are those of the writers that already export each kind of record
+ * ({@see ExportCells}). Neither the read me nor the file names carry the contact's name.
  */
 class ContactDataExportWriter
 {
@@ -67,6 +69,7 @@ class ContactDataExportWriter
         'invoices' => ['Invoices', 'invoices.csv', 'the invoices billed to the contact, drafts included.'],
         'payments' => ['Payments', 'payments.csv', 'the payments and refunds of those invoices.'],
         'quotes' => ['Quotes', 'quotes.csv', 'the quotes made out to the contact, drafts included.'],
+        'recurring' => ['Recurring invoices', 'recurring-invoices.csv', 'the recurring invoices (monthly templates) made out to the contact, paused and finished ones included.'],
         'segments' => ['Segments', 'segments.csv', 'the segments the contact is in now.'],
         'emails' => ['Sent emails', 'sent-emails.csv', 'the emails sent to the contact through the app, as To or Cc.'],
     ];
@@ -139,6 +142,7 @@ class ContactDataExportWriter
         $dealWriter = new DealExportWriter($this->timezone, $this->homeCurrency);
         $invoiceWriter = new InvoiceExportWriter($this->timezone, $this->homeCurrency);
         $quoteWriter = new QuoteExportWriter($this->timezone);
+        $recurringWriter = new RecurringInvoiceExportWriter($this->timezone);
 
         return [
             'contact' => [
@@ -208,6 +212,11 @@ class ContactDataExportWriter
                 'headers' => $quoteWriter->headers($format),
                 'chunks' => fn (): array => [$this->quotes($organizationId, $ids)],
                 'row' => fn (Quote $row): array => $quoteWriter->row($row, $format),
+            ],
+            'recurring' => [
+                'headers' => $recurringWriter->headers($format),
+                'chunks' => fn (): array => [$this->recurringInvoices($organizationId, $ids)],
+                'row' => fn (RecurringInvoice $row): array => $recurringWriter->row($row, $format),
             ],
             'segments' => [
                 'headers' => ExportCells::headers(['id', 'name', "member since ({$this->timezone})"], $format),
@@ -306,6 +315,20 @@ class ContactDataExportWriter
         return Quote::query()
             ->forOrganization($organizationId)
             ->with(['contact', 'company', 'deal', 'creator', 'convertedInvoice'])
+            ->whereIn('contact_id', $contactIds)
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * @param  list<int>  $contactIds
+     * @return Collection<int, RecurringInvoice>
+     */
+    private function recurringInvoices(int $organizationId, array $contactIds): Collection
+    {
+        return RecurringInvoice::query()
+            ->forOrganization($organizationId)
+            ->with(['contact', 'company', 'deal', 'creator', 'lines'])
             ->whereIn('contact_id', $contactIds)
             ->orderBy('id')
             ->get();

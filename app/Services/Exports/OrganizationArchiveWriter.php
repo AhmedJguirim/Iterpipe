@@ -13,6 +13,7 @@ use App\Models\Deal;
 use App\Models\Invoice;
 use App\Models\InvoicePayment;
 use App\Models\Quote;
+use App\Models\RecurringInvoice;
 use App\Models\Task;
 use App\Services\ActivityExportWriter;
 use App\Services\CatalogItemExportWriter;
@@ -21,6 +22,7 @@ use App\Services\ContactExportWriter;
 use App\Services\DealExportWriter;
 use App\Services\InvoiceExportWriter;
 use App\Services\QuoteExportWriter;
+use App\Services\RecurringInvoiceExportWriter;
 use App\Services\TaskExportWriter;
 use App\Support\LocalTime;
 use App\Support\TemporaryFile;
@@ -31,13 +33,14 @@ use ZipArchive;
 
 /**
  * Writes every kind of record of one organization to one ZIP (FEAT-221): a `README.txt` and one file per kind
- * (`contacts`, `companies`, `deals`, `tasks`, `activities`, `invoices`, `payments`, `quotes`, `catalog-items`), all in the chosen format, in this
- * order. Each file has the columns of the list export of the same records, written by the same writers, so the contacts
- * and companies files can be imported again and a cell starting with `=`, `+`, `-` or `@` is neutralised the same way.
- * A file is written even when there is no record (header row only). Archived (soft-deleted) contacts, companies and tasks
- * are left out, like in the list exports; the invoices and quotes are every status, drafts included. The README names the
- * organization by its id only, never by its name. A `definitions/` folder then holds how the organization is set up (tags,
- * company types, custom fields, pipeline stages, lost reasons, segments, email templates), for reference only: see
+ * (`contacts`, `companies`, `deals`, `tasks`, `activities`, `invoices`, `payments`, `quotes`, `catalog-items`,
+ * `recurring-invoices`), all in the chosen format, in this order. Each file has the columns of the list export of the
+ * same records, written by the same writers, so the contacts and companies files can be imported again and a cell
+ * starting with `=`, `+`, `-` or `@` is neutralised the same way. A file is written even when there is no record (header
+ * row only). Archived (soft-deleted) contacts, companies and tasks are left out, like in the list exports; the invoices
+ * and quotes are every status, drafts included, and the recurring invoices every state. The README names the
+ * organization by its id only, never by its name. A `definitions/` folder then holds how the organization is set up
+ * (tags, company types, custom fields, pipeline stages, lost reasons, segments, email templates), for reference only: see
  * {@see OrganizationDefinitionsWriter}. Those files are not counted as records.
  */
 class OrganizationArchiveWriter
@@ -63,7 +66,7 @@ class OrganizationArchiveWriter
     /**
      * Writes the ZIP.
      *
-     * @return int The number of records written over the nine record files (the definition files are not counted).
+     * @return int The number of records written over the ten record files (the definition files are not counted).
      */
     public function write(string $zipPath, ExportFormat $format): int
     {
@@ -198,6 +201,9 @@ class OrganizationArchiveWriter
             'catalog-items' => fn (string $path): int => (new CatalogItemExportWriter($this->timezone, $this->homeCurrency))->write($path, $format, [
                 CatalogItem::query()->forOrganization($org)->lazyById(self::CHUNK_SIZE),
             ]),
+            'recurring-invoices' => fn (string $path): int => (new RecurringInvoiceExportWriter($this->timezone))->write($path, $format, [
+                RecurringInvoice::query()->forOrganization($org)->with(['contact', 'company', 'deal', 'creator', 'lines'])->lazyById(self::CHUNK_SIZE),
+            ]),
         ];
     }
 
@@ -221,6 +227,7 @@ class OrganizationArchiveWriter
             "payments.{$ext}: the payments and refunds of those invoices.",
             "quotes.{$ext}: the quotes, drafts included, with the invoice each one was converted to.",
             "catalog-items.{$ext}: the products and services of the catalog, with their price in {$this->homeCurrency}.",
+            "recurring-invoices.{$ext}: the recurring invoices (monthly templates), with the total of one invoice of each.",
             '',
             'The definitions folder shows how the organization is set up. Its files are for reference: they cannot be imported.',
             "definitions/tags.{$ext}: the tags.",

@@ -39,6 +39,7 @@ use App\Models\Task;
 use App\Models\User;
 use App\Services\ContactExportWriter;
 use App\Services\Exports\OrganizationArchiveWriter;
+use App\Services\RecurringInvoiceExportWriter;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Illuminate\Notifications\DatabaseNotification;
@@ -51,7 +52,7 @@ use Spatie\SimpleExcel\SimpleExcelReader;
  * FEAT-221: one ZIP with a file per kind of record and a README, for the owner.
  * FEAT-222: and a `definitions/` folder of reference files.
  */
-const EVERYTHING_RECORD_KINDS = ['contacts', 'companies', 'deals', 'tasks', 'activities', 'invoices', 'payments', 'quotes', 'catalog-items'];
+const EVERYTHING_RECORD_KINDS = ['contacts', 'companies', 'deals', 'tasks', 'activities', 'invoices', 'payments', 'quotes', 'catalog-items', 'recurring-invoices'];
 
 const EVERYTHING_DEFINITION_KINDS = ['tags', 'company-types', 'contact-custom-fields', 'company-custom-fields', 'pipeline-stages', 'lost-reasons', 'segments', 'email-templates'];
 
@@ -175,7 +176,7 @@ beforeEach(function () {
     $this->names = fn (array $rows, string $column): array => array_column($rows, $column);
 });
 
-it('gives the owner one ZIP with eighteen entries', function (string $format) {
+it('gives the owner one ZIP with nineteen entries', function (string $format) {
     ($this->export)($format)->assertHasNoActionErrors();
 
     $zip = new ZipArchive;
@@ -199,7 +200,7 @@ it('gives the owner one ZIP with eighteen entries', function (string $format) {
     expect($files)->toHaveCount(1)
         ->and($files[0])->toMatch('/^exports\/everything-o'.$this->acme->id.'-u'.$this->olga->id.'-[A-Za-z0-9]{40}\.zip$/')
         ->and($entries)->toBe($expected)
-        ->and($entries)->toHaveCount(18)
+        ->and($entries)->toHaveCount(19)
         ->and($notification->data['title'])->toBe('Export ready')
         ->and($notification->data['body'])->toBe('9 records')
         ->and((int) $query['expires'])->toBe(now()->addHours(24)->getTimestamp())
@@ -347,25 +348,26 @@ it('writes the README with the frozen time, the ids and no name', function () {
         ->and($lines[8])->toBe('payments.csv: the payments and refunds of those invoices.')
         ->and($lines[9])->toBe('quotes.csv: the quotes, drafts included, with the invoice each one was converted to.')
         ->and($lines[10])->toBe('catalog-items.csv: the products and services of the catalog, with their price in '.$this->acme->currencyCode().'.')
-        ->and($lines[11])->toBe('')
-        ->and($lines[12])->toBe('The definitions folder shows how the organization is set up. Its files are for reference: they cannot be imported.')
-        ->and($lines[13])->toBe('definitions/tags.csv: the tags.')
-        ->and($lines[14])->toBe('definitions/company-types.csv: the company types.')
-        ->and($lines[15])->toBe('definitions/contact-custom-fields.csv: the custom fields of contacts, with their type, options and whether they are required or unique.')
-        ->and($lines[16])->toBe('definitions/company-custom-fields.csv: the custom fields of companies, the same way.')
-        ->and($lines[17])->toBe('definitions/pipeline-stages.csv: the stages of the pipeline, in board order, with their win probability.')
-        ->and($lines[18])->toBe('definitions/lost-reasons.csv: the reasons a deal can be lost.')
-        ->and($lines[19])->toBe('definitions/segments.csv: the segments and their rules, written as sentences.')
-        ->and($lines[20])->toBe('definitions/email-templates.csv: the email templates, with their message as HTML.')
-        ->and($lines[21])->toBe('')
-        ->and($lines[22])->toBe('Archived (deleted) contacts, companies, tasks, catalog items, tags, company types, custom fields and lost reasons are not included.')
-        ->and($lines[23])->toBe('Timestamps are in the organization\'s timezone, named in each header. Calendar dates are not shifted.')
-        ->and($lines)->toHaveCount(25)
-        ->and($lines[24])->toBe('')
+        ->and($lines[11])->toBe('recurring-invoices.csv: the recurring invoices (monthly templates), with the total of one invoice of each.')
+        ->and($lines[12])->toBe('')
+        ->and($lines[13])->toBe('The definitions folder shows how the organization is set up. Its files are for reference: they cannot be imported.')
+        ->and($lines[14])->toBe('definitions/tags.csv: the tags.')
+        ->and($lines[15])->toBe('definitions/company-types.csv: the company types.')
+        ->and($lines[16])->toBe('definitions/contact-custom-fields.csv: the custom fields of contacts, with their type, options and whether they are required or unique.')
+        ->and($lines[17])->toBe('definitions/company-custom-fields.csv: the custom fields of companies, the same way.')
+        ->and($lines[18])->toBe('definitions/pipeline-stages.csv: the stages of the pipeline, in board order, with their win probability.')
+        ->and($lines[19])->toBe('definitions/lost-reasons.csv: the reasons a deal can be lost.')
+        ->and($lines[20])->toBe('definitions/segments.csv: the segments and their rules, written as sentences.')
+        ->and($lines[21])->toBe('definitions/email-templates.csv: the email templates, with their message as HTML.')
+        ->and($lines[22])->toBe('')
+        ->and($lines[23])->toBe('Archived (deleted) contacts, companies, tasks, catalog items, tags, company types, custom fields and lost reasons are not included.')
+        ->and($lines[24])->toBe('Timestamps are in the organization\'s timezone, named in each header. Calendar dates are not shifted.')
+        ->and($lines)->toHaveCount(26)
+        ->and($lines[25])->toBe('')
         ->and(($this->zipEntry)('README.txt'))->not->toContain('Acme')->not->toContain('Ada')->not->toContain('Olga');
 });
 
-it('writes eighteen entries with their header row only for an organization with nothing', function () {
+it('writes nineteen entries with their header row only for an organization with nothing', function () {
     $empty = Organization::factory()->create(['name' => 'Empty']);
     $empty->members()->attach($this->olga->id, ['role' => OrganizationRole::Owner->value]);
     Filament::setTenant($empty);
@@ -472,7 +474,7 @@ it('writes the quotes of the organization it is given, even when another tenant 
 it('names the quotes in the export modal', function () {
     Livewire::test(EditOrganization::class)
         ->mountAction('exportEverything')
-        ->assertMountedActionModalSee('invoices, payments, quotes and catalog items, one file each');
+        ->assertMountedActionModalSee('invoices, payments, quotes, catalog items and recurring invoices, one file each');
 });
 
 it('adds the catalog items of the organization, archived ones left out, right after the quotes', function () {
@@ -492,7 +494,7 @@ it('adds the catalog items of the organization, archived ones left out, right af
     $rows = ($this->zipRows)('catalog-items.csv');
     $lines = explode("\n", ($this->zipEntry)('README.txt'));
 
-    expect($entries)->toHaveCount(18)
+    expect($entries)->toHaveCount(19)
         ->and($entries[array_search('quotes.csv', $entries, true) + 1])->toBe('catalog-items.csv')
         ->and(($this->names)($rows, 'name'))->toBe(['Consulting day', 'Hosting month', 'Workshop'])
         ->and(array_unique(($this->names)($rows, 'currency')))->toBe(['EUR'])
@@ -500,7 +502,7 @@ it('adds the catalog items of the organization, archived ones left out, right af
         ->and(($this->zipEntry)('catalog-items.csv'))->not->toContain('Old audit')->not->toContain('Globex secret')
         ->and(DatabaseNotification::where('notifiable_id', $this->olga->id)->sole()->data['body'])->toBe('12 records')
         ->and($lines[10])->toBe('catalog-items.csv: the products and services of the catalog, with their price in EUR.')
-        ->and($lines[22])->toBe('Archived (deleted) contacts, companies, tasks, catalog items, tags, company types, custom fields and lost reasons are not included.');
+        ->and($lines[23])->toBe('Archived (deleted) contacts, companies, tasks, catalog items, tags, company types, custom fields and lost reasons are not included.');
 });
 
 it('writes the catalog items of the organization it is given, even when another tenant is the one in use', function () {
@@ -520,4 +522,65 @@ it('writes the catalog items of the organization it is given, even when another 
     expect($total)->toBe(10)
         ->and($catalog)->toContain('Acme item')
         ->and($catalog)->not->toContain('Globex secret');
+});
+
+it('adds every recurring invoice of the organization, paused ones too, right after the catalog items', function () {
+    $active = recurringTemplate($this->acme, ['contact_id' => $this->ada->id]);
+    $paused = recurringTemplate($this->acme, ['contact_id' => $this->ada->id, 'paused_at' => '2026-12-01 10:00:00']);
+    recurringTemplate($this->globex, [
+        'contact_id' => Contact::factory()->create(['organization_id' => $this->globex->id])->id,
+        'notes' => 'Globex notes',
+    ]);
+
+    ($this->export)('csv');
+
+    $zip = new ZipArchive;
+    $zip->open(($this->storedPath)());
+    $entries = array_map(fn (int $index): string => $zip->getNameIndex($index), range(0, $zip->numFiles - 1));
+    $zip->close();
+    $rows = ($this->zipRows)('recurring-invoices.csv');
+
+    expect($entries[array_search('catalog-items.csv', $entries, true) + 1])->toBe('recurring-invoices.csv')
+        ->and(($this->names)($rows, 'id'))->toBe([(string) $active->id, (string) $paused->id])
+        ->and(($this->names)($rows, 'state'))->toBe(['Active', 'Paused'])
+        ->and(array_keys($rows[0]))->toBe((new RecurringInvoiceExportWriter('Europe/Paris'))->headers(ExportFormat::Csv))
+        ->and(($this->zipEntry)('recurring-invoices.csv'))->not->toContain('Globex notes')
+        ->and(DatabaseNotification::where('notifiable_id', $this->olga->id)->sole()->data['body'])->toBe('11 records');
+});
+
+it('counts the recurring invoices and the catalog items in the security log', function () {
+    recurringTemplate($this->acme, ['contact_id' => $this->ada->id]);
+    CatalogItem::factory()->create(['organization_id' => $this->acme->id]);
+    recurringTemplate($this->globex, ['contact_id' => Contact::factory()->create(['organization_id' => $this->globex->id])->id]);
+    CatalogItem::factory()->create(['organization_id' => $this->globex->id]);
+    $log = fakeSecurityLog();
+
+    ($this->export)('csv');
+
+    $line = collect(securityLogEntries($log))->firstWhere('event', 'data.export_queued');
+
+    expect($line['context']['rows'])->toBe(11)
+        ->and(DatabaseNotification::where('notifiable_id', $this->olga->id)->sole()->data['body'])->toBe('11 records');
+});
+
+it('writes the recurring invoices of the organization it is given, even when another tenant is the one in use', function () {
+    recurringTemplate($this->acme, ['contact_id' => $this->ada->id, 'notes' => 'Acme notes']);
+    recurringTemplate($this->globex, [
+        'contact_id' => Contact::factory()->create(['organization_id' => $this->globex->id])->id,
+        'notes' => 'Globex notes',
+    ]);
+    Filament::setTenant($this->globex);
+    $zipPath = tempnam(sys_get_temp_dir(), 'archive').'.zip';
+
+    $total = (new OrganizationArchiveWriter($this->acme->id, 'Europe/Paris', 'USD'))->write($zipPath, ExportFormat::Csv);
+
+    $zip = new ZipArchive;
+    $zip->open($zipPath);
+    $recurring = (string) $zip->getFromName('recurring-invoices.csv');
+    $zip->close();
+    unlink($zipPath);
+
+    expect($total)->toBe(10)
+        ->and($recurring)->toContain('Acme notes')
+        ->and($recurring)->not->toContain('Globex notes');
 });

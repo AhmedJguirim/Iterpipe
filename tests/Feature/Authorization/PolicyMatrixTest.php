@@ -189,6 +189,7 @@ describe('policies', function () {
             ->and(Gate::forUser($user)->allows('export', Activity::class))->toBe($allowed)
             ->and(Gate::forUser($user)->allows('export', Invoice::class))->toBe($allowed)
             ->and(Gate::forUser($user)->allows('export', Quote::class))->toBe($allowed)
+            ->and(Gate::forUser($user)->allows('export', RecurringInvoice::class))->toBe($allowed)
             ->and(Gate::forUser($user)->allows('export', CatalogItem::class))->toBe($allowed)
             ->and(Gate::forUser($user)->allows('import', CatalogItem::class))->toBe($allowed)
             ->and(Gate::forUser($user)->allows('import', Deal::class))->toBe($allowed)

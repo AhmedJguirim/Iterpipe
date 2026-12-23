@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ActivityType;
+use App\Enums\ExportFormat;
 use App\Enums\InvoicePaymentKind;
 use App\Enums\InvoiceStatus;
 use App\Enums\OrganizationRole;
@@ -24,6 +25,7 @@ use App\Models\Segment;
 use App\Models\Tag;
 use App\Models\Task;
 use App\Models\User;
+use App\Services\Contacts\ContactDataExportWriter;
 use App\Services\Contacts\ContactMerger;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
@@ -152,7 +154,7 @@ it('exports the personal data of a contact as Excel for the owner and an admin',
     $sheets = SimpleExcelReader::create($path, 'xlsx')->getSheetNames();
     $contactRows = ($this->sheetRows)('Contact');
 
-    expect($sheets)->toBe(['Read me', 'Contact', 'Merged contacts', 'Activities', 'Tasks', 'Deals', 'Invoices', 'Payments', 'Quotes', 'Segments', 'Sent emails'])
+    expect($sheets)->toBe(['Read me', 'Contact', 'Merged contacts', 'Activities', 'Tasks', 'Deals', 'Invoices', 'Payments', 'Quotes', 'Recurring invoices', 'Segments', 'Sent emails'])
         ->and($contactRows)->toHaveCount(1)
         ->and($contactRows[0]['id'])->toBe($this->ada->id)
         ->and($contactRows[0]['name'])->toBe('Ada Lovelace')
@@ -206,7 +208,7 @@ it('exports the personal data of a contact as Excel for the owner and an admin',
         ->and(json_encode(securityLogEntries($log)))->not->toContain('Lovelace')->not->toContain('ada@example.test');
 })->with(['owner' => 'olga', 'admin' => 'ann']);
 
-it('exports a ZIP of eleven files for CSV and reads back the same contact row', function () {
+it('exports a ZIP of twelve files for CSV and reads back the same contact row', function () {
     ($this->export)($this->olga, $this->ada, 'csv')->assertHasNoActionErrors();
 
     $zip = new ZipArchive;
@@ -218,7 +220,7 @@ it('exports a ZIP of eleven files for CSV and reads back the same contact row', 
     $notification = DatabaseNotification::where('notifiable_id', $this->olga->id)->sole();
 
     expect(basename(($this->storedPath)()))->toEndWith('.zip')
-        ->and($entries)->toBe(['README.txt', 'activities.csv', 'contact.csv', 'deals.csv', 'invoices.csv', 'merged-contacts.csv', 'payments.csv', 'quotes.csv', 'segments.csv', 'sent-emails.csv', 'tasks.csv'])
+        ->and($entries)->toBe(['README.txt', 'activities.csv', 'contact.csv', 'deals.csv', 'invoices.csv', 'merged-contacts.csv', 'payments.csv', 'quotes.csv', 'recurring-invoices.csv', 'segments.csv', 'sent-emails.csv', 'tasks.csv'])
         ->and(($this->zipEntry)('README.txt'))->toStartWith("Personal data held about contact #{$this->ada->id}, exported ")
         ->and(($this->zipEntry)('README.txt'))->toContain('quotes.csv: the quotes made out to the contact, drafts included.')
         ->and(strpos(($this->zipEntry)('README.txt'), 'quotes.csv:'))->toBeLessThan(strpos(($this->zipEntry)('README.txt'), 'segments.csv:'))
@@ -320,7 +322,7 @@ it('neutralises a formula in the notes of a quote in a CSV export', function () 
 it('names the quotes in the export modal', function () {
     Livewire::test(ViewContact::class, ['record' => $this->ada->id])
         ->mountAction('exportData')
-        ->assertMountedActionModalSee('invoices and payments, quotes, segments and sent emails');
+        ->assertMountedActionModalSee('invoices and payments, quotes, recurring invoices, segments and sent emails');
 });
 
 it('writes every part with its header even when the contact has nothing linked', function () {
@@ -330,10 +332,10 @@ it('writes every part with its header even when the contact has nothing linked',
 
     $sheets = SimpleExcelReader::create(($this->storedPath)(), 'xlsx')->getSheetNames();
 
-    expect($sheets)->toHaveCount(11)
+    expect($sheets)->toHaveCount(12)
         ->and(($this->sheetRows)('Contact'))->toHaveCount(1);
 
-    foreach (['Merged contacts', 'Activities', 'Tasks', 'Deals', 'Invoices', 'Payments', 'Quotes', 'Segments', 'Sent emails'] as $sheet) {
+    foreach (['Merged contacts', 'Activities', 'Tasks', 'Deals', 'Invoices', 'Payments', 'Quotes', 'Recurring invoices', 'Segments', 'Sent emails'] as $sheet) {
         expect(($this->sheetRows)($sheet))->toBe([])
             ->and(SimpleExcelReader::create(($this->storedPath)(), 'xlsx')->fromSheetName($sheet)->noHeaderRow()->getRows()->all())->toHaveCount(1);
     }
@@ -351,4 +353,49 @@ it('sends the "Export failed" notification for a contact that is gone', function
 
     expect(DatabaseNotification::where('notifiable_id', $this->olga->id)->sole()->data['title'])->toBe('Export failed')
         ->and(Storage::disk('local')->files('exports'))->toBe([]);
+});
+
+it('exports the recurring invoices made out to the contact and to those merged into it, by id', function () {
+    $merged = Contact::factory()->mergedInto($this->ada)->create(['organization_id' => $this->acme->id, 'name' => 'Ada L.']);
+    $active = recurringTemplate($this->acme, ['contact_id' => $this->ada->id]);
+    $paused = recurringTemplate($this->acme, ['contact_id' => $this->ada->id, 'paused_at' => '2026-12-01 10:00:00']);
+    $stillOnMerged = recurringTemplate($this->acme, ['contact_id' => $merged->id]);
+    recurringTemplate($this->acme, ['contact_id' => $this->grace->id, 'notes' => 'Grace notes']);
+    recurringTemplate($this->acme, ['contact_id' => null, 'company_id' => Company::factory()->create(['organization_id' => $this->acme->id])->id, 'notes' => 'Company notes']);
+    recurringTemplate($this->globex, ['contact_id' => $this->ada->id, 'notes' => 'Forged notes']);
+
+    ($this->export)($this->olga, $this->ada)->assertHasNoActionErrors();
+
+    $sheets = SimpleExcelReader::create(($this->storedPath)(), 'xlsx')->getSheetNames();
+    $rows = ($this->sheetRows)('Recurring invoices');
+
+    expect(array_slice($sheets, array_search('Quotes', $sheets, true), 3))->toBe(['Quotes', 'Recurring invoices', 'Segments'])
+        ->and(array_column($rows, 'id'))->toBe([$active->id, $paused->id, $stillOnMerged->id])
+        ->and(array_column($rows, 'state'))->toBe(['Active', 'Paused', 'Needs attention'])
+        ->and(json_encode($rows))->not->toContain('Grace notes')->not->toContain('Company notes')->not->toContain('Forged notes');
+});
+
+it('puts the recurring invoices in the CSV ZIP with their line in the read me', function () {
+    recurringTemplate($this->acme, ['contact_id' => $this->ada->id, 'notes' => '=HYPERLINK("http://x.test")']);
+
+    ($this->export)($this->olga, $this->ada, 'csv')->assertHasNoActionErrors();
+
+    expect(($this->zipRows)('recurring-invoices.csv'))->toHaveCount(1)
+        ->and(($this->zipRows)('recurring-invoices.csv')[0]['notes'])->toBe('\'=HYPERLINK("http://x.test")')
+        ->and(($this->zipEntry)('README.txt'))->toContain('recurring-invoices.csv: the recurring invoices (monthly templates) made out to the contact, paused and finished ones included.');
+});
+
+it('names the organization of the contact in the recurring invoices query, whatever tenant is in use', function () {
+    $own = recurringTemplate($this->acme, ['contact_id' => $this->ada->id]);
+    recurringTemplate($this->globex, ['contact_id' => $this->ada->id, 'notes' => 'Forged notes']);
+    $contact = $this->ada->load(['tags', 'companies', 'owner']);
+    Filament::setTenant($this->globex);
+    $path = tempnam(sys_get_temp_dir(), 'contact-data').'.xlsx';
+
+    (new ContactDataExportWriter('Europe/Paris', 'USD', collect()))->write($path, ExportFormat::Xlsx, $contact);
+
+    $rows = SimpleExcelReader::create($path, 'xlsx')->fromSheetName('Recurring invoices')->getRows()->all();
+    unlink($path);
+
+    expect(array_column($rows, 'id'))->toBe([$own->id]);
 });
