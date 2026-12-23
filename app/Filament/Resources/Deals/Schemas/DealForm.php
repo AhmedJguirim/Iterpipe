@@ -124,8 +124,14 @@ class DealForm
                     ->relationship(
                         'contact',
                         'name',
-                        fn ($query) => $query->where('organization_id', CurrentOrganization::find()?->id)
+                        fn (Builder $query, ?Deal $record): Builder => $query
+                            ->withTrashed()
+                            ->where('contacts.organization_id', CurrentOrganization::find()?->id)
+                            ->where(fn (Builder $query): Builder => $query
+                                ->whereNull('contacts.deleted_at')
+                                ->when($record?->contact_id, fn (Builder $query, int $contactId): Builder => $query->orWhere('contacts.id', $contactId)))
                     )
+                    ->getOptionLabelFromRecordUsing(fn (Contact $contact): string => $contact->name.($contact->trashed() ? ' (deleted)' : ''))
                     ->searchable()
                     ->preload()
                     ->nullable()
@@ -136,8 +142,12 @@ class DealForm
                         }
                     })
                     ->rules([
-                        fn () => Rule::exists(Contact::class, 'id')->where(
-                            fn ($query) => $query->where('organization_id', CurrentOrganization::find()?->id)
+                        fn (?Deal $record) => Rule::exists(Contact::class, 'id')->where(
+                            fn ($query) => $query
+                                ->where('organization_id', CurrentOrganization::find()?->id)
+                                ->where(fn ($query) => $query
+                                    ->whereNull('deleted_at')
+                                    ->when($record?->contact_id, fn ($query, int $contactId) => $query->orWhere('id', $contactId)))
                         ),
                     ]),
 
