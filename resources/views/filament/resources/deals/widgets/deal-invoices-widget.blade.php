@@ -11,9 +11,9 @@
                         <tr class="border-b border-gray-100 text-left text-xs font-medium uppercase tracking-wide text-gray-400 dark:border-gray-700 dark:text-gray-500">
                             <th class="pb-2 pr-4">Invoice #</th>
                             <th class="pb-2 pr-4">Status</th>
-                            <th class="pb-2 pr-4 text-right">Amount</th>
-                            <th class="pb-2 pr-4">Issued</th>
-                            <th class="pb-2">Due</th>
+                            <th class="pb-2 pr-4 text-right max-sm:pr-0">Amount</th>
+                            <th class="pb-2 pr-4 max-sm:hidden">Issued</th>
+                            <th class="pb-2 max-sm:hidden">Due</th>
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-gray-50 dark:divide-gray-800">
@@ -22,23 +22,23 @@
                                 <td class="py-2 pr-4">
                                     <a
                                         href="{{ \App\Filament\Resources\Invoices\InvoiceResource::getUrl('view', ['record' => $invoice]) }}"
-                                        class="font-medium text-primary-600 hover:underline dark:text-primary-400"
+                                        class="font-medium text-primary-600 hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center dark:text-primary-400"
                                     >
                                         {{ $invoice->invoice_number }}
                                     </a>
                                 </td>
-                                <td class="py-2 pr-4">
+                                <td class="py-2 pr-4 max-sm:whitespace-nowrap">
                                     <x-filament::badge :color="$invoice->status->getColor()" :icon="$invoice->status->getIcon()">
                                         {{ $invoice->status->getLabel() }}
                                     </x-filament::badge>
                                 </td>
-                                <td class="py-2 pr-4 text-right font-semibold text-gray-900 dark:text-gray-100">
+                                <td class="py-2 pr-4 text-right font-semibold text-gray-900 max-sm:whitespace-nowrap max-sm:pr-0 dark:text-gray-100">
                                     {{ $invoice->formatMoney($invoice->amount) }}
                                 </td>
-                                <td class="py-2 pr-4 text-gray-600 dark:text-gray-400">
+                                <td class="py-2 pr-4 text-gray-600 max-sm:hidden dark:text-gray-400">
                                     {{ $invoice->issued_at?->format('M j, Y') ?? '—' }}
                                 </td>
-                                <td class="py-2 text-gray-600 dark:text-gray-400">
+                                <td class="py-2 text-gray-600 max-sm:hidden dark:text-gray-400">
                                     {{ $invoice->due_at?->format('M j, Y') ?? '—' }}
                                 </td>
                             </tr>

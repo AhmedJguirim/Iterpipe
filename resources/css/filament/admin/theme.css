@@ -161,30 +161,39 @@
     }
 }
 
-/* Phones: the Log Activity window fits the screen with its buttons always visible, and touch targets are at least 44px. */
+/* Phones: the Log Activity and Record payment windows fit the screen with their buttons always visible, and touch targets are at least 44px. */
 @media (width < 40rem) {
-    .log-activity-window {
+    :is(.log-activity-window, .record-payment-window) {
         max-height: calc(100dvh - 2rem);
         overflow-y: auto;
     }
 
-    .log-activity-window > .fi-modal-footer {
+    :is(.log-activity-window, .record-payment-window) > .fi-modal-footer {
         @apply sticky bottom-0 z-10 rounded-b-xl border-t border-gray-200 bg-white py-3 dark:border-white/10 dark:bg-gray-900;
     }
 
-    .log-activity-window .fi-btn,
-    .log-activity-window .fi-input,
-    .log-activity-window .fi-select-input,
-    .log-activity-window .fi-select-input-btn,
-    .log-activity-window .fi-fo-date-time-picker-trigger,
+    :is(.log-activity-window, .record-payment-window) .fi-btn,
+    :is(.log-activity-window, .record-payment-window) .fi-input,
+    :is(.log-activity-window, .record-payment-window) .fi-select-input,
+    :is(.log-activity-window, .record-payment-window) .fi-select-input-btn,
+    :is(.log-activity-window, .record-payment-window) .fi-fo-date-time-picker-trigger,
     .fi-header-actions-ctn .fi-btn,
+    .fi-ta-table-stacked-on-mobile .fi-ta-col-has-column-url,
     .fi-modal-slide-over .fi-modal-footer .fi-btn {
         min-height: 2.75rem;
     }
 
-    .log-activity-window .fi-modal-close-btn,
-    .log-activity-window .fi-input-wrp .fi-icon-btn {
+    :is(.log-activity-window, .record-payment-window) .fi-modal-close-btn,
+    :is(.log-activity-window, .record-payment-window) .fi-input-wrp .fi-icon-btn {
         min-width: 2.75rem;
         min-height: 2.75rem;
+    }
+
+    .fi-ta-table-stacked-on-mobile .fi-ta-col-has-column-url {
+        align-items: center;
+    }
+
+    .fi-ta-table-stacked-on-mobile .fi-ta-actions .fi-link {
+        padding-block: 0.75rem;
     }
 }

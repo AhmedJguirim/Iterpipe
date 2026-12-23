@@ -47,6 +47,7 @@ class InvoicesTable
     public static function configure(Table $table): Table
     {
         return $table
+            ->stackedOnMobile()
             ->columns([
                 TextColumn::make('invoice_number')
                     ->label('Invoice #')
@@ -56,6 +57,7 @@ class InvoicesTable
                 TextColumn::make('company.name')
                     ->label('Company')
                     ->placeholder('—')
+                    ->visibleFrom(fn (?Invoice $record): ?string => $record?->company_id === null ? 'sm' : null)
                     ->searchable()
                     ->formatStateUsing(fn (Invoice $record): ?string => $record->companyLabel())
                     ->url(fn (Invoice $record): ?string => $record->company
@@ -65,6 +67,7 @@ class InvoicesTable
                 TextColumn::make('contact.name')
                     ->label('Contact')
                     ->placeholder('—')
+                    ->visibleFrom(fn (?Invoice $record): ?string => $record?->company_id === null ? null : 'sm')
                     ->searchable()
                     ->formatStateUsing(fn (Invoice $record): ?string => $record->contactLabel())
                     ->url(fn (Invoice $record): ?string => $record->contact
@@ -75,6 +78,7 @@ class InvoicesTable
                 TextColumn::make('deal.title')
                     ->label('Deal')
                     ->placeholder('—')
+                    ->visibleFrom('sm')
                     ->formatStateUsing(function (?string $state, Invoice $record): string {
                         if (! $record->deal) {
                             return '—';
@@ -108,11 +112,13 @@ class InvoicesTable
                     ->badge()
                     ->color(fn (?string $state): string => $state === 'Created late' ? 'warning' : 'gray')
                     ->placeholder('—')
+                    ->visibleFrom('sm')
                     ->toggleable(),
 
                 TextColumn::make('issued_at')
                     ->label('Issued')
                     ->date()
+                    ->visibleFrom('sm')
                     ->sortable(),
 
                 TextColumn::make('due_at')
@@ -125,6 +131,7 @@ class InvoicesTable
                     ->label('Paid')
                     ->date()
                     ->placeholder('—')
+                    ->visibleFrom('sm')
                     ->toggleable(),
             ])
             ->filters([
@@ -308,6 +315,7 @@ class InvoicesTable
             ->color('success')
             ->visible(fn (Invoice $record): bool => in_array($record->status, [InvoiceStatus::Sent, InvoiceStatus::Partial, InvoiceStatus::Overdue], true))
             ->modalHeading('Record a payment')
+            ->extraModalWindowAttributes(['class' => 'record-payment-window'])
             ->modalSubmitActionLabel('Record payment')
             ->fillForm(fn (Invoice $record): array => self::ledgerFormDefaults(
                 number_format(max(0, InvoiceLedger::cents($record->amount) - InvoiceLedger::cents($record->amount_paid)) / 100, 2, '.', ''),

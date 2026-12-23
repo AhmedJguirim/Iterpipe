@@ -34,6 +34,7 @@ class OverdueInvoicesWidget extends TableWidget
         return $table
             ->query(fn (): Builder => Invoice::query()->overdue()->with(['contact', 'company'])->orderBy('due_at')->orderBy('id'))
             ->heading('Oldest overdue invoices')
+            ->stackedOnMobile()
             ->columns([
                 TextColumn::make('invoice_number')
                     ->label('Invoice')
@@ -44,12 +45,14 @@ class OverdueInvoicesWidget extends TableWidget
                 TextColumn::make('company.name')
                     ->label('Company')
                     ->formatStateUsing(fn (Invoice $record): ?string => $record->companyLabel())
-                    ->placeholder('—'),
+                    ->placeholder('—')
+                    ->visibleFrom(fn (?Invoice $record): ?string => $record?->company_id === null ? 'sm' : null),
 
                 TextColumn::make('contact.name')
                     ->label('Contact')
                     ->formatStateUsing(fn (Invoice $record): ?string => $record->contactLabel())
-                    ->placeholder('—'),
+                    ->placeholder('—')
+                    ->visibleFrom(fn (?Invoice $record): ?string => $record?->company_id === null ? null : 'sm'),
 
                 TextColumn::make('balance')
                     ->state(fn (Invoice $record): float => (float) $record->amount - (float) $record->amount_paid)
