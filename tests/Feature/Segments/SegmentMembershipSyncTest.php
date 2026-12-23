@@ -6,6 +6,7 @@ use App\Enums\ActivityType;
 use App\Enums\ContactAttribute;
 use App\Enums\ContactStatus;
 use App\Enums\DealStatus;
+use App\Enums\OrganizationRole;
 use App\Enums\SegmentConditionType;
 use App\Enums\SegmentOperator;
 use App\Jobs\Middleware\WithTenantContext;
@@ -115,6 +116,7 @@ describe('SyncSegmentMembership', function () {
 
     it('notifies the user who published the segment', function () {
         $user = User::factory()->create();
+        $this->org->members()->attach($user, ['role' => OrganizationRole::Admin->value]);
         Contact::factory()->for($this->org)->create(['status' => ContactStatus::Lead]);
         $segment = Segment::factory()->for($this->org)->published()->withRules([leadsRule()])->create();
 
@@ -549,6 +551,7 @@ describe('lock window', function () {
     it('discards the result and queues a new sync when the rules are published during the compute phase', function () {
         Queue::fake([SyncSegmentMembership::class]);
         $user = User::factory()->create();
+        $this->org->members()->attach($user, ['role' => OrganizationRole::Admin->value]);
         $alice = Contact::factory()->for($this->org)->create(['status' => ContactStatus::Lead]);
         $bob = Contact::factory()->for($this->org)->create(['status' => ContactStatus::Partner]);
         $segment = Segment::factory()->for($this->org)->published()->withRules([leadsRule()])->create(['is_syncing' => true]);

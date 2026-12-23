@@ -98,7 +98,7 @@ class SyncSegmentMembership implements ShouldBeUniqueUntilProcessing, ShouldQueu
         }
 
         if ($segment) {
-            $this->notify($segment);
+            rescue(fn () => $this->notify($segment));
         }
     }
 
@@ -162,25 +162,33 @@ class SyncSegmentMembership implements ShouldBeUniqueUntilProcessing, ShouldQueu
         Segment::query()->withoutGlobalScopes()->whereKey($this->segmentId)->update(['is_syncing' => false]);
     }
 
+    /**
+     * Tells the user who asked for the sync, if they are still a member of the organization. The membership is read
+     * after the count and the row is written at once, not queued, so the check can't go stale.
+     */
     private function notify(Segment $segment): void
     {
-        $user = $this->notifyUserId ? User::find($this->notifyUserId) : null;
-
-        if (! $user || $segment->organization === null) {
+        if ($this->notifyUserId === null) {
             return;
         }
 
         $count = $segment->contacts()->count();
+        $user = User::find($this->notifyUserId);
+        $organization = $segment->organization;
 
-        Notification::make()
+        if ($user === null || $organization === null || ! $organization->hasMember($user)) {
+            return;
+        }
+
+        $user->notifyNow(Notification::make()
             ->success()
             ->title('Segment setup complete')
             ->body(NotificationText::plain("'{$segment->name}' now has {$count} ".str('contact')->plural($count).'.'))
             ->actions([
                 Action::make('view')
                     ->label('View segment')
-                    ->url(SegmentResource::getUrl('view', ['record' => $segment], panel: 'admin', tenant: $segment->organization)),
+                    ->url(SegmentResource::getUrl('view', ['record' => $segment], panel: 'admin', tenant: $organization)),
             ])
-            ->sendToDatabase($user);
+            ->toDatabase());
     }
 }
