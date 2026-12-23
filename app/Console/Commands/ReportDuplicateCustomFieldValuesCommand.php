@@ -18,6 +18,7 @@ use Filament\Notifications\Notification;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 class ReportDuplicateCustomFieldValuesCommand extends Command
 {
@@ -41,63 +42,82 @@ class ReportDuplicateCustomFieldValuesCommand extends Command
      * Saving through the models refuses duplicates (see EnforcesUniqueCustomFieldValues), so what this finds comes from
      * before that check existed or from writes that skip it. Nothing is fixed here, and the values are not listed.
      *
-     * The recipient is the member with the Owner role, never `created_by`, read with the organization after the counts.
-     * The notifications are written at once, not queued, so that answer can't go stale before delivery.
+     * Each organization is handled on its own: when one fails, the exception is reported, the others are still handled
+     * and the exit code is 1.
      */
     public function handle(): int
     {
-        Organization::query()->each(function (Organization $organization): void {
-            $lines = app(TenantContext::class)->run($organization->getKey(), fn (): array => $this->duplicateLines());
-            $possibleKeyedLines = app(TenantContext::class)->run($organization->getKey(), fn (): array => $this->possibleDuplicateLines());
-            $possibleLines = array_values($possibleKeyedLines);
+        $failed = 0;
 
-            if ($lines !== []) {
-                $this->info("Organization #{$organization->getKey()}: ".implode('; ', $lines));
+        foreach (Organization::query()->lazyById() as $organization) {
+            try {
+                $this->reportOrganization($organization);
+            } catch (Throwable $exception) {
+                report($exception);
+                $this->error("Organization #{$organization->getKey()}: the duplicate report failed, see the log.");
+                $failed++;
             }
-
-            if ($possibleLines !== []) {
-                $this->info("Organization #{$organization->getKey()}: ".implode('; ', $possibleLines));
-            }
-
-            if ($lines === [] && $possibleLines === []) {
-                return;
-            }
-
-            $current = Organization::query()->find($organization->getKey());
-
-            if ($current === null) {
-                return;
-            }
-
-            $owner = $current->currentOwner();
-
-            if ($owner === null) {
-                $this->warn("Organization #{$organization->getKey()} has no owner to tell.");
-
-                return;
-            }
-
-            if ($lines !== []) {
-                $owner->notifyNow(Notification::make()
-                    ->warning()
-                    ->title('Duplicate values in unique fields')
-                    ->body(NotificationText::plain(implode("\n", $lines)))
-                    ->toDatabase());
-            }
-
-            if ($possibleLines !== []) {
-                $owner->notifyNow(Notification::make()
-                    ->warning()
-                    ->title('Possible duplicate contacts and companies')
-                    ->body(NotificationText::plain(implode("\n", [...$possibleLines, 'Open a contact or company to see its possible duplicates. Nothing was merged.'])))
-                    ->actions($this->possibleDuplicateActions($current, array_keys($possibleKeyedLines)))
-                    ->toDatabase());
-            }
-        });
+        }
 
         $this->info('Duplicate custom field values reported.');
 
-        return self::SUCCESS;
+        return $failed === 0 ? self::SUCCESS : self::FAILURE;
+    }
+
+    /**
+     * Print what one organization holds and tell its owner.
+     *
+     * The recipient is the member with the Owner role, never `created_by`, read with the organization after the counts.
+     * The notifications are written at once, not queued, so that answer can't go stale before delivery.
+     */
+    private function reportOrganization(Organization $organization): void
+    {
+        $lines = app(TenantContext::class)->run($organization->getKey(), fn (): array => $this->duplicateLines());
+        $possibleKeyedLines = app(TenantContext::class)->run($organization->getKey(), fn (): array => $this->possibleDuplicateLines());
+        $possibleLines = array_values($possibleKeyedLines);
+
+        if ($lines !== []) {
+            $this->info("Organization #{$organization->getKey()}: ".implode('; ', $lines));
+        }
+
+        if ($possibleLines !== []) {
+            $this->info("Organization #{$organization->getKey()}: ".implode('; ', $possibleLines));
+        }
+
+        if ($lines === [] && $possibleLines === []) {
+            return;
+        }
+
+        $current = Organization::query()->find($organization->getKey());
+
+        if ($current === null) {
+            return;
+        }
+
+        $owner = $current->currentOwner();
+
+        if ($owner === null) {
+            $this->warn("Organization #{$organization->getKey()} has no owner to tell.");
+
+            return;
+        }
+
+        if ($lines !== []) {
+            $owner->notifyNow(Notification::make()
+                ->warning()
+                ->title('Duplicate values in unique fields')
+                ->body(NotificationText::plain(implode("\n", $lines)))
+                ->toDatabase());
+        }
+
+        if ($possibleLines !== []) {
+            $owner->notifyNow(Notification::make()
+                ->warning()
+                ->title('Possible duplicate contacts and companies')
+                ->body(NotificationText::plain(implode("\n", [...$possibleLines, 'Open a contact or company to see its possible duplicates. Nothing was merged.'])))
+                ->actions($this->possibleDuplicateActions($current, array_keys($possibleKeyedLines)))
+                ->toDatabase());
+        }
     }
 
     /**
