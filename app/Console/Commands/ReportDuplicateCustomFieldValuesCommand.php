@@ -40,10 +40,13 @@ class ReportDuplicateCustomFieldValuesCommand extends Command
      *
      * Saving through the models refuses duplicates (see EnforcesUniqueCustomFieldValues), so what this finds comes from
      * before that check existed or from writes that skip it. Nothing is fixed here, and the values are not listed.
+     *
+     * The recipient is the member with the Owner role, never `created_by`, read with the organization after the counts.
+     * The notifications are written at once, not queued, so that answer can't go stale before delivery.
      */
     public function handle(): int
     {
-        Organization::query()->with('owner')->each(function (Organization $organization): void {
+        Organization::query()->each(function (Organization $organization): void {
             $lines = app(TenantContext::class)->run($organization->getKey(), fn (): array => $this->duplicateLines());
             $possibleKeyedLines = app(TenantContext::class)->run($organization->getKey(), fn (): array => $this->possibleDuplicateLines());
             $possibleLines = array_values($possibleKeyedLines);
@@ -60,27 +63,35 @@ class ReportDuplicateCustomFieldValuesCommand extends Command
                 return;
             }
 
-            if ($organization->owner === null) {
+            $current = Organization::query()->find($organization->getKey());
+
+            if ($current === null) {
+                return;
+            }
+
+            $owner = $current->currentOwner();
+
+            if ($owner === null) {
                 $this->warn("Organization #{$organization->getKey()} has no owner to tell.");
 
                 return;
             }
 
             if ($lines !== []) {
-                Notification::make()
+                $owner->notifyNow(Notification::make()
                     ->warning()
                     ->title('Duplicate values in unique fields')
                     ->body(NotificationText::plain(implode("\n", $lines)))
-                    ->sendToDatabase($organization->owner);
+                    ->toDatabase());
             }
 
             if ($possibleLines !== []) {
-                Notification::make()
+                $owner->notifyNow(Notification::make()
                     ->warning()
                     ->title('Possible duplicate contacts and companies')
                     ->body(NotificationText::plain(implode("\n", [...$possibleLines, 'Open a contact or company to see its possible duplicates. Nothing was merged.'])))
-                    ->actions($this->possibleDuplicateActions($organization, array_keys($possibleKeyedLines)))
-                    ->sendToDatabase($organization->owner);
+                    ->actions($this->possibleDuplicateActions($current, array_keys($possibleKeyedLines)))
+                    ->toDatabase());
             }
         });
 

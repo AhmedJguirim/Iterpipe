@@ -146,11 +146,23 @@ class Organization extends Model
     }
 
     /**
+     * The user who created the organization (created_by), not updated when the ownership is transferred. For the
+     * current owner use currentOwner().
+     *
      * @return BelongsTo<User, $this>
      */
     public function owner(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /**
+     * The member with the Owner role, read from the database at each call; null when nobody has it. Use this to tell or
+     * mail the owner, never owner().
+     */
+    public function currentOwner(): ?User
+    {
+        return $this->members()->wherePivot('role', OrganizationRole::Owner->value)->first();
     }
 
     /**

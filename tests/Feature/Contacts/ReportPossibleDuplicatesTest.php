@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\OrganizationRole;
 use App\Filament\Resources\Companies\CompanyResource;
 use App\Filament\Resources\Contacts\ContactResource;
 use App\Models\Company;
@@ -277,7 +278,10 @@ it('tells nobody when the organization has no owner left', function () {
     ($this->company)($this->acme, 'Initech');
     ($this->company)($this->acme, 'initech');
 
-    DB::table('organizations')->where('id', $this->acme->id)->update(['created_by' => null]);
+    DB::table('organization_user')
+        ->where('organization_id', $this->acme->id)
+        ->where('user_id', $this->acmeOwner->id)
+        ->update(['role' => OrganizationRole::Admin->value]);
 
     Artisan::call('custom-fields:report-duplicates');
 

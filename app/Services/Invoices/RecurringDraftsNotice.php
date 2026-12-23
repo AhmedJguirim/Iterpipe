@@ -3,7 +3,6 @@
 namespace App\Services\Invoices;
 
 use App\Enums\InvoiceStatus;
-use App\Enums\OrganizationRole;
 use App\Filament\Resources\Invoices\InvoiceResource;
 use App\Models\Invoice;
 use App\Models\Organization;
@@ -43,7 +42,7 @@ class RecurringDraftsNotice
                 return;
             }
 
-            $owner = $current->members()->wherePivot('role', OrganizationRole::Owner->value)->first();
+            $owner = $current->currentOwner();
 
             if ($owner === null || Gate::forUser($owner)->denies('viewAny', Invoice::class)) {
                 return;
