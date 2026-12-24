@@ -24,6 +24,21 @@ class EditTask extends EditRecord
 
     protected Width|string|null $maxContentWidth = Width::SevenExtraLarge;
 
+    /**
+     * The Deal field is hidden without a contact, and a hidden field is not saved: clearing the contact must also clear the deal.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        if (blank($data['contact_id'] ?? null) && filled($this->getRecord()->contact_id)) {
+            $data['deal_id'] = null;
+        }
+
+        return $data;
+    }
+
     protected function getHeaderActions(): array
     {
         return [
