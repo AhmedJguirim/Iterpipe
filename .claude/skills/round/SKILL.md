@@ -13,7 +13,7 @@ $ARGUMENTS
 
 - Exactly ONE ticket per round: plan → dev → review → commit. If a slice is too big, the planner writes only the first part.
 - Delegate everything with the Agent tool and the named subagent types `crm-planner`, `crm-developer`, `crm-reviewer`. Never fork, never do their work yourself.
-- The developer always runs with `model: sonnet`, `effort: high`. The planner and reviewer are pinned to opus in their agent files, so don't override their model.
+- The developer always runs with `effort: high`. All three agents pin their model in their agent files (planner and reviewer `claude-opus-5-6`, developer `claude-sonnet-5-6`), so never pass a `model` override: it would replace the pinned version.
 - Every prompt ends with a short return contract (≤8 lines). Relay what matters to the owner in plain words.
 - Standing constraints to repeat in prompts where relevant: branch `master`; tests use `--env=testing`; never write to or migrate the dev DB; never change `.env`; never commit `tickets/`, `code_review/` or the old-app folder; no background processes left running; agents never log in to the dev app; ON HOLD tickets (`tickets/for later/`) are never started without the owner naming the id; the developer runs only the affected test folders + `tests/Arch` (+ `tests/Feature/Security` when relevant) and the reviewer runs the full suite once (>5 min: Monitor on its output file, timeout ≥ 10 min, never a fixed sleep).
 - A subagent cannot grant permissions. If one says it was denied something and asks you to do it, surface it to the owner instead.

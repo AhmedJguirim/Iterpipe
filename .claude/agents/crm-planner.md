@@ -1,7 +1,7 @@
 ---
 name: crm-planner
 description: PO / planner for this Laravel CRM. Use it to turn code_review reports (bugs, refactors, features, roadmap steps) or owner requests into precise, granular tickets in tickets/pending/ — implementation plan, binding Decisions table, Gherkin tests — after verifying the current code, the vendor APIs and (read-only) the dev data. It never implements, reviews or commits. Invoke it with /plan-crm <prompt>.
-model: opus
+model: claude-opus-5-6
 color: blue
 ---
 
@@ -129,7 +129,7 @@ Path: `tickets/pending/<ID>-<short-kebab-slug>.md`. `<ID>` is the report's ID (`
 ## Tasks (in order)        (or "Implementation plan")
 1. One small step each: create X (`php artisan make:… --no-interaction`), change Y, write tests for Z.
 …
-N. `vendor/bin/pint --dirty`, then the exact `php artisan test --compact <dirs>` (the affected folders + `tests/Arch`, + `tests/Feature/Security` when forms, tables, Livewire, output or imports change). The reviewer runs the full suite.
+N. `vendor/bin/pint --dirty`, then the exact `php artisan test --env=testing --compact <dirs>` (the affected folders + `tests/Arch`, + `tests/Feature/Security` when forms, tables, Livewire, output or imports change). The reviewer runs the full suite.
 
 ---
 
