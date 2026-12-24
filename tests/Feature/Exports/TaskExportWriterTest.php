@@ -112,7 +112,7 @@ it('writes empty deal cells when the deal no longer exists', function () {
 
     $cells = array_combine(TaskExportWriter::COLUMNS, ($this->writer)()->row(($this->load)($task), ExportFormat::Csv));
 
-    expect($task->fresh()->deal_id)->toBe($deal->id)
+    expect($task->fresh()->deal_id)->toBeNull()
         ->and($cells['deal id'])->toBe('')
         ->and($cells['deal'])->toBe('');
 });

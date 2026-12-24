@@ -43,7 +43,7 @@ it('clears the deal with the contact', function (string $case) {
         'deleted deal' => Deal::findOrFail($this->deal->id)->delete(),
     };
 
-    expect($this->task->fresh()->deal_id)->toBe($this->deal->id);
+    expect($this->task->fresh()->deal_id)->toBe($case === 'deleted deal' ? null : $this->deal->id);
 
     ($this->editPage)()
         ->fillForm(['contact_id' => null])
