@@ -42,6 +42,7 @@ beforeEach(function () {
 
     $this->deleteAda = fn () => Contact::findOrFail($this->ada->id)->delete();
     $this->editPage = fn () => Livewire::test(EditTask::class, ['record' => $this->task->id]);
+    $this->contactField = fn ($page) => $page->instance()->form->getFlatFields()['contact_id'];
     $this->dealCount = fn (): int => Deal::withoutGlobalScopes()->count();
 });
 
@@ -64,6 +65,7 @@ it('refuses a contact that is not the one stored on the task', function (bool $a
         ->call('save');
 
     expect($page->errors()->get('data.contact_id'))->toBe(['The selected contact is invalid.'])
+        ->and(($this->contactField)($page)->getOptionLabel(withDefault: false))->toBeNull()
         ->and($this->task->fresh())
         ->title->toBe('Send the contract')
         ->contact_id->toBe($this->ada->id);
@@ -142,3 +144,16 @@ it('does not open the create deal window for a forged contact id', function (str
     'a deleted contact' => ['tom'],
     'a contact of another organization' => ['foreign'],
 ]);
+
+it('never lists a contact of another organization in the contact select', function () {
+    $ginaLocal = Contact::factory()->create(['organization_id' => $this->org->id, 'name' => 'Gina Local']);
+    $globex = Organization::factory()->create();
+    Contact::factory()->create(['organization_id' => $globex->id, 'name' => 'Gina Globex']);
+    Contact::factory()->create(['organization_id' => $globex->id, 'name' => 'Gina Gone', 'deleted_at' => now()]);
+    Filament::setTenant($this->org);
+
+    $field = ($this->contactField)(($this->editPage)());
+
+    expect($field->getOptions())->toEqual([$this->ada->id => 'Ada Lovelace', $ginaLocal->id => 'Gina Local'])
+        ->and($field->getSearchResults('Gina'))->toBe([$ginaLocal->id => 'Gina Local']);
+});

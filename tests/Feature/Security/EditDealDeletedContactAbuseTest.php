@@ -129,3 +129,16 @@ it('refuses the save of a page left open while the contact was merged', function
         ->title->toBe('Website redesign')
         ->contact_id->toBe($grace->id);
 });
+
+it('never lists a contact of another organization in the contact select', function () {
+    $ginaLocal = Contact::factory()->create(['organization_id' => $this->org->id, 'name' => 'Gina Local']);
+    $globex = Organization::factory()->create();
+    Contact::factory()->create(['organization_id' => $globex->id, 'name' => 'Gina Globex']);
+    Contact::factory()->create(['organization_id' => $globex->id, 'name' => 'Gina Gone', 'deleted_at' => now()]);
+    Filament::setTenant($this->org);
+
+    $field = ($this->contactField)(($this->editPage)());
+
+    expect($field->getOptions())->toEqual([$this->ada->id => 'Ada Lovelace', $ginaLocal->id => 'Gina Local'])
+        ->and($field->getSearchResults('Gina'))->toBe([$ginaLocal->id => 'Gina Local']);
+});
