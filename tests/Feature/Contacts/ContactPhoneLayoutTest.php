@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ContactStatus;
+use App\Filament\Resources\Contacts\Pages\CreateContact;
 use App\Filament\Resources\Contacts\Pages\ListContacts;
 use App\Filament\Resources\Contacts\Tables\ContactsTable;
 use App\Models\Contact;
@@ -56,4 +57,12 @@ test('a phone card keeps the contact name and at most four fields', function () 
         expect($visibleFrom($column, $this->filled))->toBeNull("{$column} is hidden on a filled card")
             ->and($visibleFrom($column, $this->blank))->toBe('sm', "{$column} is shown on a blank card");
     }
+});
+
+test('the create page carries the classes the phone theme rules target', function () {
+    Livewire::test(CreateContact::class)
+        ->assertSeeHtml('fi-resource-create-record-page fi-resource-contacts');
+
+    expect(file_get_contents(resource_path('css/filament/admin/theme.css')))
+        ->toContain('.fi-resource-create-record-page.fi-resource-contacts');
 });

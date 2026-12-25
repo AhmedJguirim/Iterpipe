@@ -203,3 +203,56 @@
         padding-block: 0.75rem;
     }
 }
+
+/* Phones: on the create contact page the buttons stay at the bottom of the screen, and touch targets are at least 44px. */
+@media (width < 40rem) {
+    .fi-resource-create-record-page.fi-resource-contacts {
+        & .fi-btn,
+        & .fi-input,
+        & .fi-select-input,
+        & .fi-select-input-btn,
+        & .fi-select-input-ctn-multiple .fi-select-input-value-ctn,
+        & .fi-fo-date-time-picker-trigger {
+            min-height: 2.75rem;
+        }
+
+        & .fi-modal-close-btn,
+        & .fi-input-wrp .fi-icon-btn {
+            min-width: 2.75rem;
+            min-height: 2.75rem;
+        }
+
+        & .fi-toggle::after {
+            content: '';
+            position: absolute;
+            inset: -0.75rem -2px;
+        }
+
+        & .fi-select-input-value-remove-btn {
+            width: 2.75rem;
+            height: 2.75rem;
+            mask-position: right center;
+            mask-size: 1rem;
+        }
+
+        & .fi-select-input-ctn-clearable .fi-select-input-btn:not(:disabled) {
+            padding-inline-end: 4.75rem;
+        }
+
+        & .fi-page-content .fi-sc-form > .fi-sc:last-child {
+            @apply sticky bottom-0 z-10 -mx-4 border-t border-gray-200 bg-white px-4 py-3 dark:border-white/10 dark:bg-gray-900;
+
+            & .fi-ac {
+                gap: 0.5rem;
+            }
+
+            & .fi-btn {
+                padding-inline: 0.5rem;
+            }
+        }
+
+        & .fi-page-content .fi-sc-form :is(input, select, textarea, button) {
+            scroll-margin-bottom: 8rem;
+        }
+    }
+}

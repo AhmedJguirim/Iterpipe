@@ -15,7 +15,7 @@
                         @else
                             <span class="size-5 rounded-full border-2 border-gray-300 dark:border-gray-600"></span>
                             @if ($step['url'])
-                                <a href="{{ $step['url'] }}" class="text-primary-600 hover:underline dark:text-primary-400">{{ $step['label'] }}</a>
+                                <a href="{{ $step['url'] }}" class="text-primary-600 hover:underline dark:text-primary-400 max-sm:flex max-sm:min-h-11 max-sm:flex-1 max-sm:items-center">{{ $step['label'] }}</a>
                             @else
                                 <span>{{ $step['label'] }}</span>
                             @endif
