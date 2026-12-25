@@ -11,7 +11,6 @@ use App\Filament\Resources\Deals\Pages\ViewDeal;
 use App\Filament\Resources\Invoices\Pages\CreateInvoice;
 use App\Filament\Resources\Tasks\Pages\CreateTask;
 use App\Filament\Support\StateCasts\RecordKeyIsReadable;
-use App\Livewire\Filament\QuickTaskFloatingButton;
 use App\Models\Activity;
 use App\Models\Company;
 use App\Models\CompanyType;
@@ -134,12 +133,6 @@ test('forged ids in action modals are refused', function (string $action, array 
     $tasksBefore = Task::query()->count();
 
     match ($action) {
-        'floating' => Livewire::test(QuickTaskFloatingButton::class)
-            ->mountAction('quickTask')
-            ->set('mountedActions.0.data.title', $data['title'])
-            ->set('mountedActions.0.data.contact_id', $data['contact_id'])
-            ->callMountedAction()
-            ->assertHasActionErrors([$errorKey => RecordKeyIsReadable::class]),
         'contact' => Livewire::test(ViewContact::class, ['record' => $this->jane->id])
             ->mountAction('quickTask')
             ->set('mountedActions.0.data.title', $data['title'])
@@ -157,7 +150,6 @@ test('forged ids in action modals are refused', function (string $action, array 
     expect(Task::query()->count())->toBe($tasksBefore)
         ->and(Activity::query()->count())->toBe(0);
 })->with([
-    'floating quick task' => ['floating', ['title' => 'Forged', 'contact_id' => 'abc'], 'contact_id'],
     'locked contact quick task' => ['contact', ['title' => 'Forged', 'contact_id' => 'abc'], 'contact_id'],
     'log activity' => ['log', ['deal_id' => 'abc'], 'deal_id'],
 ]);

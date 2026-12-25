@@ -5,7 +5,6 @@ use App\Enums\OrganizationRole;
 use App\Enums\TaskType;
 use App\Filament\Resources\Contacts\Pages\ListContacts;
 use App\Filament\Resources\Contacts\Pages\ViewContact;
-use App\Livewire\Filament\QuickTaskFloatingButton;
 use App\Models\Activity;
 use App\Models\Contact;
 use App\Models\Task;
@@ -68,17 +67,6 @@ it('refuses a deleted contact id forged in the Quick Task window of a live conta
         ->callMountedAction();
 
     expect($page->errors()->get('mountedActions.0.data.contact_id'))->toBe(['The selected contact id is invalid.']);
-    ($this->nothingWritten)();
-});
-
-it('refuses a deleted contact id forged in the global Quick Task window', function () {
-    $page = Livewire::test(QuickTaskFloatingButton::class)
-        ->mountAction('quickTask')
-        ->set('mountedActions.0.data.title', 'Call back')
-        ->set('mountedActions.0.data.contact_id', $this->tom->id)
-        ->callMountedAction();
-
-    expect($page->errors()->get('mountedActions.0.data.contact_id'))->toBe(['The selected contact is invalid.']);
     ($this->nothingWritten)();
 });
 

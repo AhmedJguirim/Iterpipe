@@ -15,6 +15,7 @@ use App\Filament\Resources\Companies\Pages\CreateCompany;
 use App\Filament\Resources\Companies\Pages\EditCompany;
 use App\Filament\Resources\Companies\Pages\ListCompanies;
 use App\Filament\Resources\Companies\RelationManagers\ContactsRelationManager;
+use App\Filament\Resources\Contacts\Pages\ViewContact;
 use App\Filament\Resources\CustomFields\CustomFieldResource;
 use App\Filament\Resources\CustomFields\Pages\ListCustomFields;
 use App\Filament\Resources\Deals\Pages\DealPipeline;
@@ -26,7 +27,6 @@ use App\Filament\Resources\Tags\Pages\ListTags;
 use App\Filament\Resources\Tasks\Pages\EditTask;
 use App\Filament\Resources\Tasks\Pages\ListTasks;
 use App\Filament\Resources\Tasks\TaskResource;
-use App\Livewire\Filament\QuickTaskFloatingButton;
 use App\Models\Company;
 use App\Models\CompanyType;
 use App\Models\Contact;
@@ -395,10 +395,14 @@ describe('tasks', function () {
 });
 
 describe('quick tasks', function () {
+    beforeEach(function () {
+        $this->contact = Contact::factory()->create(['organization_id' => $this->org->id]);
+    });
+
     it('are not offered to a viewer, and calling the action creates nothing', function () {
         ($this->actAs)(OrganizationRole::Viewer);
 
-        $page = Livewire::test(QuickTaskFloatingButton::class)
+        $page = Livewire::test(ViewContact::class, ['record' => $this->contact->getRouteKey()])
             ->assertActionHidden('quickTask')
             ->assertDontSee('Quick Task');
         ($this->refused)($page, 'quickTask');
@@ -409,7 +413,7 @@ describe('quick tasks', function () {
     it('are offered to a member', function () {
         ($this->actAs)(OrganizationRole::Member);
 
-        Livewire::test(QuickTaskFloatingButton::class)
+        Livewire::test(ViewContact::class, ['record' => $this->contact->getRouteKey()])
             ->assertActionVisible('quickTask')
             ->assertSee('Quick Task');
     });

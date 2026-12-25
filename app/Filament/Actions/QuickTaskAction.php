@@ -26,26 +26,12 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Utilities\Get;
-use Filament\Schemas\Components\Utilities\Set;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 
 class QuickTaskAction
 {
-    public static function makeGlobal(string $name = 'quickTask'): Action
-    {
-        return Action::make($name)
-            ->label('Quick Task')
-            ->icon(Heroicon::OutlinedPlus)
-            ->color('primary')
-            ->modalHeading('Quick Task')
-            ->modalSubmitActionLabel('Create Task')
-            ->authorize(AbilityCheck::for('create', Task::class))
-            ->schema(self::getBaseSchema())
-            ->action(fn (array $data): Task => self::createTask($data));
-    }
-
     public static function makeForContact(Contact $contact, string $name = 'quickTask'): Action
     {
         return Action::make($name)
@@ -119,52 +105,6 @@ class QuickTaskAction
         return [
             'due_at' => now()->addDays(3),
             'type' => TaskType::FollowUp,
-        ];
-    }
-
-    /**
-     * @return array<int, Component>
-     */
-    private static function getBaseSchema(): array
-    {
-        return [
-            TextInput::make('title')
-                ->required()
-                ->maxLength(255),
-
-            DateTimePicker::make('due_at')
-                ->label('Due Date')
-                ->validationAttribute('Due Date')
-                ->default(now()->addDays(3))
-                ->native(false)
-                ->nullable(),
-
-            RecordKeyField::select('contact_id')
-                ->label('Contact')
-                ->options(fn (): array => Contact::query()
-                    ->where('organization_id', CurrentOrganization::find()?->id)
-                    ->orderBy('name')
-                    ->pluck('name', 'id')
-                    ->all())
-                ->searchable()
-                ->preload()
-                ->nullable()
-                ->rules([
-                    fn () => Rule::exists(Contact::class, 'id')->where(
-                        fn ($query) => $query->where('organization_id', CurrentOrganization::find()?->id)
-                    )->withoutTrashed(),
-                ])
-                ->live()
-                ->afterStateUpdated(function (Set $set): void {
-                    $set('deal_id', null);
-                }),
-
-            self::dealSelect(),
-
-            Select::make('type')
-                ->options(TaskType::class)
-                ->default(TaskType::FollowUp)
-                ->required(),
         ];
     }
 

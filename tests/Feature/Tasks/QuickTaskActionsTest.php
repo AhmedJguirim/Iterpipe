@@ -8,7 +8,6 @@ use App\Filament\Resources\Contacts\Pages\ViewContact;
 use App\Filament\Resources\Deals\Pages\ViewDeal;
 use App\Filament\Resources\Tasks\Pages\EditTask;
 use App\Filament\Resources\Tasks\Pages\ListTasks;
-use App\Livewire\Filament\QuickTaskFloatingButton;
 use App\Models\Contact;
 use App\Models\Deal;
 use App\Models\Task;
@@ -27,37 +26,6 @@ beforeEach(function () {
 
 afterEach(function () {
     Carbon::setTestNow();
-});
-
-test('global floating quick task action creates task with minimal data', function () {
-    $contact = Contact::factory()->create(['organization_id' => $this->org->id]);
-    $deal = Deal::factory()->create([
-        'organization_id' => $this->org->id,
-        'contact_id' => $contact->id,
-        'created_by' => $this->user->id,
-    ]);
-
-    Livewire::test(QuickTaskFloatingButton::class)
-        ->mountAction('quickTask')
-        ->set('mountedActions.0.data.title', 'Global quick follow-up')
-        ->set('mountedActions.0.data.contact_id', $contact->id)
-        ->set('mountedActions.0.data.deal_id', $deal->id)
-        ->set('mountedActions.0.data.type', TaskType::FollowUp->value)
-        ->callMountedAction()
-        ->assertHasNoErrors()
-        ->assertNotified();
-
-    $task = Task::query()->latest('id')->first();
-
-    expect($task)->not->toBeNull()
-        ->and($task->title)->toBe('Global quick follow-up')
-        ->and($task->status)->toBe(TaskStatus::Pending)
-        ->and($task->organization_id)->toBe($this->org->id)
-        ->and($task->created_by)->toBe($this->user->id)
-        ->and($task->contact_id)->toBe($contact->id)
-        ->and($task->deal_id)->toBe($deal->id)
-        ->and($task->type)->toBe(TaskType::FollowUp)
-        ->and($task->due_at?->isSameDay(now()->addDays(3)))->toBeTrue();
 });
 
 test('contact detail quick task action creates task locked to the viewed contact', function () {
@@ -85,7 +53,9 @@ test('contact detail quick task action creates task locked to the viewed contact
         ->and($task->title)->toBe('Contact detail quick task')
         ->and($task->contact_id)->toBe($contact->id)
         ->and($task->deal_id)->toBe($deal->id)
-        ->and($task->status)->toBe(TaskStatus::Pending);
+        ->and($task->status)->toBe(TaskStatus::Pending)
+        ->and($task->organization_id)->toBe($this->org->id)
+        ->and($task->created_by)->toBe($this->user->id);
 });
 
 test('contacts table add task action creates task locked to row contact', function () {
@@ -394,18 +364,6 @@ test('clearing the custom snooze date in the task list keeps the label as shown'
 
     expect($page->errors()->get('mountedActions.0.data.due_at'))->toBe(['The New Due Date field is required.'])
         ->and($task->fresh()->due_at->format('Y-m-d H:i:s'))->toBe('2030-03-02 11:30:00');
-});
-
-test('an impossible due date in the global quick task keeps the label as shown', function () {
-    $page = Livewire::test(QuickTaskFloatingButton::class)
-        ->mountAction('quickTask')
-        ->set('mountedActions.0.data.title', 'Quick impossible')
-        ->set('mountedActions.0.data.type', TaskType::FollowUp->value)
-        ->set('mountedActions.0.data.due_at', '2026-04-31 10:00:00')
-        ->callMountedAction();
-
-    expect($page->errors()->get('mountedActions.0.data.due_at'))->toBe(['The Due Date field must be a valid date.'])
-        ->and(Task::query()->where('title', 'Quick impossible')->exists())->toBeFalse();
 });
 
 test('an impossible due date in the contact page quick task keeps the label as shown', function () {

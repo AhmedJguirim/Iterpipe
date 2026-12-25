@@ -3,12 +3,12 @@
 use App\Enums\OrganizationRole;
 use App\Enums\TaskStatus;
 use App\Enums\TaskType;
+use App\Filament\Resources\Contacts\Pages\ViewContact;
 use App\Filament\Resources\Deals\Pages\DealPipeline;
 use App\Filament\Resources\Tasks\Pages\CreateTask;
 use App\Filament\Resources\Tasks\Pages\EditTask;
 use App\Filament\Resources\Tasks\Pages\ListTasks;
 use App\Filament\Resources\Tasks\TaskResource;
-use App\Livewire\Filament\QuickTaskFloatingButton;
 use App\Models\Contact;
 use App\Models\Deal;
 use App\Models\Organization;
@@ -169,10 +169,9 @@ test('quick tasks are assigned to their creator', function () {
         'position' => '1000.0000000000',
     ]);
 
-    Livewire::test(QuickTaskFloatingButton::class)
+    Livewire::test(ViewContact::class, ['record' => $contact->id])
         ->mountAction('quickTask')
         ->set('mountedActions.0.data.title', 'Quick one')
-        ->set('mountedActions.0.data.contact_id', $contact->id)
         ->set('mountedActions.0.data.type', TaskType::FollowUp->value)
         ->callMountedAction()
         ->assertHasNoErrors();

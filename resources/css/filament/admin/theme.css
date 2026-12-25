@@ -3,7 +3,6 @@
 @source '../../../../app/Filament/**/*';
 @source '../../../../app/Livewire/**/*';
 @source '../../../../resources/views/filament/**/*';
-@source '../../../../resources/views/livewire/**/*';
 @source '../../../../vendor/relaticle/flowforge/resources/views/**/*.blade.php';
 @source '../../../../resources/views/vendor/**/*.blade.php';
 
