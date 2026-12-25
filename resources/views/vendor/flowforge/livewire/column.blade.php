@@ -107,6 +107,9 @@
         @if($this->getBoard()->getPositionIdentifierAttribute())
             x-sortable
         x-sortable-group="cards"
+        {{-- Phones: the board is read-only (FEAT-268). A browser convenience, not a permission: DealPipeline::moveDealCard() decides who may move a deal. --}}
+        x-init="$nextTick(() => $el.sortable?.option('disabled', window.matchMedia('(width < 40rem)').matches))"
+        x-on:resize.window="$el.sortable?.option('disabled', window.matchMedia('(width < 40rem)').matches)"
         @dragenter="dragOverColumn = @js($columnId)"
         @end.stop="dragOverColumn = null; handleSortableEnd($event)"
         @endif

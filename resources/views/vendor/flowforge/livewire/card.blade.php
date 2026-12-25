@@ -42,7 +42,7 @@
         'cursor-pointer' => $hasActions || $hasCardAction,
         'cursor-pointer transition-all duration-100 ease-in-out hover:shadow-lg hover:border-gray-400 active:shadow-md' => $hasCardAction,
         'cursor-grab hover:cursor-grabbing' => $canDragCards && ! $mountsCardAction,
-        'active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500' => $mountsCardAction,
+        'sm:active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500' => $mountsCardAction,
         'cursor-default' => !$hasActions && !$hasCardAction && !$canDragCards,
     ]) }}
     x-sortable-item="{{ $record['id'] }}"
