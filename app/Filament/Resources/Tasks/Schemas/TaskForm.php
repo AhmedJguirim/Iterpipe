@@ -26,6 +26,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
 
@@ -70,7 +71,7 @@ class TaskForm
                         'contact',
                         'name',
                         fn (Builder $query, ?Task $record): Builder => $query
-                            ->withTrashed()
+                            ->withoutGlobalScopes([SoftDeletingScope::class])
                             ->where('contacts.organization_id', CurrentOrganization::find()?->id)
                             ->where(fn (Builder $query): Builder => $query
                                 ->whereNull('contacts.deleted_at')
