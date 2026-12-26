@@ -207,6 +207,7 @@ class QuickTaskAction
                     ->rows(3)
                     ->nullable(),
             ])
+            ->createOptionAction(fn (Action $action): Action => $action->extraModalWindowAttributes(['class' => 'new-deal-window']))
             ->createOptionUsing(function (array $data, Get $get): int {
                 return Deal::create([
                     'organization_id' => CurrentOrganization::find()?->id,

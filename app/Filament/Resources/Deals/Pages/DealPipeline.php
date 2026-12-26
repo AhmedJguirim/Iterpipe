@@ -24,6 +24,7 @@ use App\Support\Livewire\ForgedPayload;
 use App\Support\NotificationText;
 use App\Support\Tenancy\CurrentOrganization;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\CreateAction;
 use Filament\Facades\Filament;
 use Filament\Infolists\Components\TextEntry;
@@ -129,29 +130,66 @@ class DealPipeline extends BoardResourcePage
                     ->schema(fn (Schema $schema): Schema => DealDrawerInfolist::configure($schema))
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('Close')
-                    ->extraModalFooterActions([
-                        $this->moveStageAction(),
-                        LogActivityAction::forDeal()
-                            ->after(fn (Action $action) => $this->refreshDrawerDeal($action)),
-                        QuickTaskAction::makeForDeal()
-                            ->after(fn (Action $action) => $this->refreshDrawerDeal($action)),
-                        $this->editDealAction(),
-                        Action::make('createQuote')
-                            ->authorize(AbilityCheck::for('create', Quote::class))
-                            ->label('Create Quote')
-                            ->icon(Heroicon::OutlinedDocumentDuplicate)
-                            ->color('gray')
-                            ->url(fn (?Deal $record): ?string => $record === null ? null : QuoteResource::getUrl('create', ['deal' => $record->getKey()])),
-                        Action::make('openFullPage')
-                            ->label('Open full page')
-                            ->icon(Heroicon::OutlinedArrowTopRightOnSquare)
-                            ->color('gray')
-                            ->url(fn (?Deal $record): ?string => $record === null ? null : DealResource::getUrl('view', ['record' => $record])),
-                    ]),
+                    ->modalCancelAction(fn (Action $action): Action => $action->extraAttributes(['class' => 'max-sm:hidden']))
+                    ->extraModalFooterActions(fn (?Deal $record): array => $this->drawerFooterActions($record)),
 
                 $this->lostReasonAction(),
             ])
             ->cardAction('openDeal');
+    }
+
+    /**
+     * The drawer's footer. On a phone it shows Log Activity, Add Task and a "More actions" menu; from 640 px up, every button.
+     * The menu must stay first: Filament takes the last footer action with a given name, and only the separate button may be that one,
+     * otherwise a forged deal key acts on the open deal instead of being refused.
+     *
+     * @return array<int, Action|ActionGroup>
+     */
+    protected function drawerFooterActions(?Deal $record): array
+    {
+        $hasMenu = $this->canOnDrawerDeal('update', $record);
+        $hiddenOnPhone = ['class' => 'max-sm:hidden'];
+
+        return [
+            ActionGroup::make([
+                $this->moveStageAction(),
+                $this->editDealAction(),
+                $this->createQuoteAction(),
+                $this->openFullPageAction(),
+            ])
+                ->label('More actions')
+                ->color('gray')
+                ->visible($hasMenu)
+                ->dropdownPlacement('top-end')
+                ->extraDropdownAttributes(['class' => 'order-last sm:hidden']),
+            $this->moveStageAction()->extraAttributes($hiddenOnPhone),
+            LogActivityAction::forDeal()
+                ->after(fn (Action $action) => $this->refreshDrawerDeal($action)),
+            QuickTaskAction::makeForDeal()
+                ->after(fn (Action $action) => $this->refreshDrawerDeal($action)),
+            $this->editDealAction()->extraAttributes($hiddenOnPhone),
+            $this->createQuoteAction()->extraAttributes($hiddenOnPhone),
+            $this->openFullPageAction()->extraAttributes($hasMenu ? $hiddenOnPhone : []),
+        ];
+    }
+
+    protected function createQuoteAction(): Action
+    {
+        return Action::make('createQuote')
+            ->authorize(AbilityCheck::for('create', Quote::class))
+            ->label('Create Quote')
+            ->icon(Heroicon::OutlinedDocumentDuplicate)
+            ->color('gray')
+            ->url(fn (?Deal $record): ?string => $record === null ? null : QuoteResource::getUrl('create', ['deal' => $record->getKey()]));
+    }
+
+    protected function openFullPageAction(): Action
+    {
+        return Action::make('openFullPage')
+            ->label('Open full page')
+            ->icon(Heroicon::OutlinedArrowTopRightOnSquare)
+            ->color('gray')
+            ->url(fn (?Deal $record): ?string => $record === null ? null : DealResource::getUrl('view', ['record' => $record]));
     }
 
     /**

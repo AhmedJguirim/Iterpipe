@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\Deals\DealStageMover;
 use App\Support\MoneyLimit;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Carbon;
@@ -147,13 +148,16 @@ test('who sees which quick action', function (OrganizationRole $role, bool $visi
     [OrganizationRole::Viewer, false],
 ]);
 
-test('the footer lists the quick actions in order, the full page link last', function () {
-    $extra = collect(($this->openDrawer)()->instance()->getMountedAction()->getExtraModalFooterActions())
-        ->map(fn (Action $action): string => $action->getName())
-        ->values()
-        ->all();
+test('the footer has the phone menu first, then the desktop buttons in order, the full page link last', function () {
+    $extra = ($this->openDrawer)()->instance()->getMountedAction()->getExtraModalFooterActions();
 
-    expect($extra)->toBe(['moveStage', 'logActivity', 'addTask', 'editDeal', 'createQuote', 'openFullPage']);
+    $group = $extra[0];
+    $buttons = array_map(fn (Action $action): string => $action->getName(), array_values(array_slice($extra, 1)));
+
+    expect($group)->toBeInstanceOf(ActionGroup::class)
+        ->and($group->getLabel())->toBe('More actions')
+        ->and(array_keys($group->getFlatActions()))->toBe(['moveStage', 'editDeal', 'createQuote', 'openFullPage'])
+        ->and($buttons)->toBe(['moveStage', 'logActivity', 'addTask', 'editDeal', 'createQuote', 'openFullPage']);
 });
 
 test('Create Quote in the drawer opens the quote form prefilled with the deal', function () {

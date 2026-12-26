@@ -283,6 +283,7 @@ final class LogActivityAction
                     ->rows(3)
                     ->nullable(),
             ])
+            ->createOptionAction(fn (Action $action): Action => $action->extraModalWindowAttributes(['class' => 'new-deal-window']))
             ->createOptionUsing(fn (array $data): int => Deal::create([
                 'organization_id' => $organizationId,
                 'contact_id' => $contactId,

@@ -160,22 +160,22 @@
     }
 }
 
-/* Phones: the Log Activity, Record payment and Quick Task windows fit the screen with their buttons always visible, and touch targets are at least 44px. */
+/* Phones: the Log Activity, Record payment, Quick Task and new deal windows fit the screen with their buttons always visible, and touch targets are at least 44px. */
 @media (width < 40rem) {
-    :is(.log-activity-window, .record-payment-window, .quick-task-window) {
+    :is(.log-activity-window, .record-payment-window, .quick-task-window, .new-deal-window) {
         max-height: calc(100dvh - 2rem);
         overflow-y: auto;
     }
 
-    :is(.log-activity-window, .record-payment-window, .quick-task-window) > .fi-modal-footer {
+    :is(.log-activity-window, .record-payment-window, .quick-task-window, .new-deal-window) > .fi-modal-footer {
         @apply sticky bottom-0 z-10 rounded-b-xl border-t border-gray-200 bg-white py-3 dark:border-white/10 dark:bg-gray-900;
     }
 
-    :is(.log-activity-window, .record-payment-window, .quick-task-window) .fi-btn,
-    :is(.log-activity-window, .record-payment-window, .quick-task-window) .fi-input,
-    :is(.log-activity-window, .record-payment-window, .quick-task-window) .fi-select-input,
-    :is(.log-activity-window, .record-payment-window, .quick-task-window) .fi-select-input-btn,
-    :is(.log-activity-window, .record-payment-window, .quick-task-window) .fi-fo-date-time-picker-trigger,
+    :is(.log-activity-window, .record-payment-window, .quick-task-window, .new-deal-window) .fi-btn,
+    :is(.log-activity-window, .record-payment-window, .quick-task-window, .new-deal-window) .fi-input,
+    :is(.log-activity-window, .record-payment-window, .quick-task-window, .new-deal-window) .fi-select-input,
+    :is(.log-activity-window, .record-payment-window, .quick-task-window, .new-deal-window) .fi-select-input-btn,
+    :is(.log-activity-window, .record-payment-window, .quick-task-window, .new-deal-window) .fi-fo-date-time-picker-trigger,
     .fi-header-actions-ctn .fi-btn,
     .fi-ta-table-stacked-on-mobile .fi-ta-col-has-column-url,
     .fi-ta-table-stacked-on-mobile .fi-ta-cell-name a.fi-ta-col,
@@ -183,8 +183,26 @@
         min-height: 2.75rem;
     }
 
-    :is(.log-activity-window, .record-payment-window, .quick-task-window) .fi-modal-close-btn,
-    :is(.log-activity-window, .record-payment-window, .quick-task-window) .fi-input-wrp .fi-icon-btn {
+    .fi-modal-slide-over .fi-modal-close-btn,
+    .fi-modal-slide-over .fi-modal-footer .fi-icon-btn {
+        min-width: 2.75rem;
+        min-height: 2.75rem;
+    }
+
+    .fi-modal-slide-over .fi-modal-footer .fi-icon-btn {
+        margin: 0;
+    }
+
+    .fi-modal-slide-over .fi-modal-footer .fi-modal-footer-actions {
+        gap: 0.5rem;
+    }
+
+    .fi-modal-slide-over .fi-modal-footer .fi-dropdown-list-item {
+        min-height: 2.75rem;
+    }
+
+    :is(.log-activity-window, .record-payment-window, .quick-task-window, .new-deal-window) .fi-modal-close-btn,
+    :is(.log-activity-window, .record-payment-window, .quick-task-window, .new-deal-window) .fi-input-wrp .fi-icon-btn {
         min-width: 2.75rem;
         min-height: 2.75rem;
     }
@@ -252,6 +270,41 @@
 
         & .fi-page-content .fi-sc-form :is(input, select, textarea, button) {
             scroll-margin-bottom: 8rem;
+        }
+    }
+}
+
+/* Phones: entries of the open lists, and the calendar of the Log Activity and Quick Task windows, are at least 44px high. */
+@media (width < 40rem) {
+    :is(.log-activity-window, .record-payment-window, .quick-task-window, .new-deal-window, .fi-resource-create-record-page.fi-resource-contacts) .fi-select-input-option {
+        min-height: 2.75rem;
+    }
+
+    :is(.log-activity-window, .quick-task-window) .fi-fo-date-time-picker-panel {
+        padding: 0.5rem;
+
+        & .fi-fo-date-time-picker-panel-header {
+            margin-bottom: 0;
+        }
+
+        & :is(.fi-fo-date-time-picker-calendar-header, .fi-fo-date-time-picker-calendar, .fi-fo-date-time-picker-calendar-week) {
+            gap: 0;
+        }
+
+        & .fi-fo-date-time-picker-calendar-week {
+            grid-template-columns: repeat(7, minmax(min(2.5rem, (100vw - 5rem) / 7), 1fr));
+        }
+
+        & :is(.fi-fo-date-time-picker-month-select, .fi-fo-date-time-picker-year-input, .fi-fo-date-time-picker-time-inputs input) {
+            min-height: 2.75rem;
+        }
+
+        & .fi-fo-date-time-picker-calendar-day {
+            line-height: 2.75rem;
+        }
+
+        & .fi-fo-date-time-picker-time-inputs input {
+            width: 2.75rem;
         }
     }
 }
