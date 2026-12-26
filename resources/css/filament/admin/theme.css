@@ -308,3 +308,13 @@
         }
     }
 }
+
+/* Short phones: the calendar of the Log Activity and Quick Task windows sits at the bottom of the screen, always whole. */
+@media (width < 40rem) and (height < 40rem) {
+    :is(.log-activity-window, .quick-task-window) .fi-fo-date-time-picker-panel {
+        position: fixed;
+        inset: auto 1.5rem 1.5rem !important;
+        max-height: calc(100dvh - 3rem);
+        overflow-y: auto;
+    }
+}
