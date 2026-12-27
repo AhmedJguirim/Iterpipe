@@ -125,6 +125,7 @@ class DealPipeline extends BoardResourcePage
                     ->authorize(fn (?Deal $record): bool => $this->canOnDrawerDeal('view', $record))
                     ->slideOver()
                     ->modalWidth(Width::Large)
+                    ->extraModalWindowAttributes(['class' => 'deal-drawer-window'])
                     ->modalHeading(fn (?Deal $record): string => (string) $record?->title)
                     ->modalDescription(fn (?Deal $record): ?string => $record === null ? null : $this->cardSubtitle($record))
                     ->schema(fn (Schema $schema): Schema => DealDrawerInfolist::configure($schema))

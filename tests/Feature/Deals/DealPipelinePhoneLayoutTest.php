@@ -108,3 +108,10 @@ test('the new deal window carries the class the phone theme rules target', funct
         ->and($component->instance()->getMountedAction()->getExtraModalWindowAttributes()['class'] ?? null)->toBe('new-deal-window')
         ->and(file_get_contents(resource_path('css/filament/admin/theme.css')))->toContain('.new-deal-window');
 })->with(['logActivity', 'addTask']);
+
+test('the deal drawer carries the class the theme rules target', function () {
+    $drawer = ($this->openDrawer)()->instance()->getMountedAction();
+
+    expect($drawer->getExtraModalWindowAttributes()['class'] ?? null)->toBe('deal-drawer-window')
+        ->and(file_get_contents(resource_path('css/filament/admin/theme.css')))->toContain('.deal-drawer-window');
+});
