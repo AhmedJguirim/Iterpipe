@@ -2,6 +2,8 @@
 
 use App\Enums\TaskStatus;
 use App\Filament\Resources\Tasks\Pages\EditTask;
+use App\Filament\Resources\Tasks\Pages\ListTasks;
+use App\Filament\Widgets\MyTasksWidget;
 use App\Models\Task;
 use App\Models\User;
 use Filament\Facades\Filament;
@@ -99,3 +101,16 @@ test('clearing the custom snooze date keeps the label as shown in the required m
     expect($page->errors()->get('mountedActions.0.data.due_at'))->toBe(['The New Due Date field is required.'])
         ->and($this->task->fresh()->due_at->utc()->format('Y-m-d H:i:s'))->toBe('2026-10-15 00:00:00');
 });
+
+test('the snooze window carries the class the phone theme rules target', function (string $place) {
+    $this->task->update(['due_at' => '2026-10-10 00:00:00']);
+
+    $component = match ($place) {
+        'edit task page' => Livewire::test(EditTask::class, ['record' => $this->task->id])->mountAction('snoozeCustom'),
+        'tasks list' => Livewire::test(ListTasks::class)->mountTableAction('snoozeCustom', $this->task),
+        'dashboard widget' => Livewire::test(MyTasksWidget::class)->mountTableAction('snoozeCustom', $this->task),
+    };
+
+    expect($component->instance()->getMountedAction()->getExtraModalWindowAttributes()['class'] ?? null)->toBe('snooze-window')
+        ->and(file_get_contents(resource_path('css/filament/admin/theme.css')))->toContain('.snooze-window');
+})->with(['edit task page', 'tasks list', 'dashboard widget']);

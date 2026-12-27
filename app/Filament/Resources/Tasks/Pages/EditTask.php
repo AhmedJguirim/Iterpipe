@@ -68,6 +68,7 @@ class EditTask extends EditRecord
                     ->authorize('update')
                     ->label('Custom')
                     ->schema([TaskForm::snoozeDueAtPicker()])
+                    ->extraModalWindowAttributes(['class' => 'snooze-window'])
                     ->action(function (array $data): void {
                         $this->getRecord()->update([
                             'due_at' => $data['due_at'],

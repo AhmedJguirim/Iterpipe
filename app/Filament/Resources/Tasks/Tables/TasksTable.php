@@ -205,6 +205,7 @@ class TasksTable
                 ->authorize('update')
                 ->label('Custom')
                 ->schema([TaskForm::snoozeDueAtPicker()])
+                ->extraModalWindowAttributes(['class' => 'snooze-window'])
                 ->action(function (Task $record, array $data): void {
                     $record->update([
                         'due_at' => $data['due_at'],
