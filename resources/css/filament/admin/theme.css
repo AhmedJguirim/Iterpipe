@@ -160,13 +160,14 @@
     }
 }
 
-/* The deal drawer: a long title breaks and stays clear of the close cross, at every screen width. */
-.deal-drawer-window > .fi-modal-header {
+/* Every window: a long name in the heading or in the line under it breaks instead of leaving the window. */
+.fi-modal-header {
     overflow-wrap: anywhere;
+}
 
-    & .fi-modal-heading {
-        margin-inline-end: 2.75rem;
-    }
+/* The deal drawer: the title stays clear of the close cross, at every screen width. */
+.deal-drawer-window > .fi-modal-header .fi-modal-heading {
+    margin-inline-end: 2.75rem;
 }
 
 /* Phones: the Log Activity, Record payment, Quick Task and new deal windows fit the screen with their buttons always visible, and touch targets are at least 44px. */
@@ -214,6 +215,11 @@
     :is(.log-activity-window, .record-payment-window, .quick-task-window, .new-deal-window) .fi-input-wrp .fi-icon-btn {
         min-width: 2.75rem;
         min-height: 2.75rem;
+    }
+
+    /* The 44px cross needs more room than Filament keeps beside the heading. */
+    .log-activity-window .fi-modal-heading {
+        margin-inline-end: 2.25rem;
     }
 
     .fi-ta-table-stacked-on-mobile .fi-ta-col-has-column-url,

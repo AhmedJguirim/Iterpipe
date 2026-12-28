@@ -97,6 +97,13 @@ test('the window carries the class the phone theme rules target', function (stri
         ->and(file_get_contents(resource_path('css/filament/admin/theme.css')))->toContain('.log-activity-window');
 })->with('log activity pages');
 
+test('the theme keeps long names inside the windows', function () {
+    expect(file_get_contents(resource_path('css/filament/admin/theme.css')))
+        ->toMatch('/^\.fi-modal-header \{\s+overflow-wrap: anywhere;/m')
+        ->toMatch('/\.log-activity-window \.fi-modal-heading \{\s+margin-inline-end: 2\.25rem;/')
+        ->toMatch('/^@media \(width < 40rem\) \{(?:(?!^\}).)*\.log-activity-window \.fi-modal-heading \{/ms');
+});
+
 test('the deal modal names the contact', function () {
     Livewire::test(ViewDeal::class, ['record' => $this->deal->id])
         ->mountAction('logActivity')
