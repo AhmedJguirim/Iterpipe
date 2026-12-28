@@ -283,21 +283,6 @@
     }
 }
 
-/* The calendars that get the phone sizes: in the Log Activity and Quick Task windows on any phone, everywhere on a short phone. */
-@custom-variant phone-calendar {
-    @media (width < 40rem) {
-        :is(.log-activity-window, .quick-task-window) & {
-            @slot;
-        }
-    }
-
-    @media (width < 40rem) and (height < 40rem) {
-        & {
-            @slot;
-        }
-    }
-}
-
 /* Phones: entries of the open lists are at least 44px high. */
 @media (width < 40rem) {
     :is(.log-activity-window, .record-payment-window, .quick-task-window, .new-deal-window, .fi-resource-create-record-page.fi-resource-contacts) .fi-select-input-option {
@@ -305,9 +290,14 @@
     }
 }
 
-/* Phones: everything in the calendar is at least 44px high. */
-.fi-fo-date-time-picker-panel {
-    @variant phone-calendar {
+/* Phones: every calendar sits at the bottom of the screen, always whole, above the top bar, and everything in it is at least 44px high. */
+@media (width < 40rem) {
+    .fi-fo-date-time-picker-panel {
+        position: fixed;
+        inset: auto 1.5rem 1.5rem !important;
+        z-index: 40;
+        max-height: calc(100dvh - 3rem);
+        overflow-y: auto;
         padding: 0.5rem;
 
         & .fi-fo-date-time-picker-panel-header {
@@ -333,17 +323,6 @@
         & .fi-fo-date-time-picker-time-inputs input {
             width: 2.75rem;
         }
-    }
-}
-
-/* Short phones: every calendar sits at the bottom of the screen, always whole, above the top bar. */
-@media (width < 40rem) and (height < 40rem) {
-    .fi-fo-date-time-picker-panel {
-        position: fixed;
-        inset: auto 1.5rem 1.5rem !important;
-        z-index: 40;
-        max-height: calc(100dvh - 3rem);
-        overflow-y: auto;
     }
 
     /* The Custom snooze window is small: it moves to the top, so the calendar never covers all of it. */
