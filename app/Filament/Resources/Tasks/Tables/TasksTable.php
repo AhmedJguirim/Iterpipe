@@ -6,6 +6,7 @@ use App\Enums\TaskStatus;
 use App\Filament\Actions\ExportTasksAction;
 use App\Filament\Resources\Contacts\ContactResource;
 use App\Filament\Resources\Tasks\Schemas\TaskForm;
+use App\Filament\Support\CompletedTask;
 use App\Filament\Support\Filters\OptionSelectFilter;
 use App\Filament\Support\Filters\RecordKeySelectFilter;
 use App\Filament\Support\NullsLastSort;
@@ -234,17 +235,7 @@ class TasksTable
             ->icon(Heroicon::OutlinedCheck)
             ->color('success')
             ->visible(fn (Task $record): bool => $record->status !== TaskStatus::Done)
-            ->action(function (Task $record): void {
-                $record->update([
-                    'status' => TaskStatus::Done,
-                    'completed_at' => now(),
-                ]);
-
-                Notification::make()
-                    ->title('Task marked as done')
-                    ->success()
-                    ->send();
-            });
+            ->action(fn (Task $record) => CompletedTask::complete($record));
     }
 
     private static function snoozeTask(Task $record, int $days, string $message): void

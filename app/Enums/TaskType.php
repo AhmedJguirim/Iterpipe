@@ -53,4 +53,17 @@ enum TaskType: string implements HasColor, HasIcon, HasLabel
             self::Other => Heroicon::OutlinedEllipsisHorizontalCircle,
         };
     }
+
+    /**
+     * The activity type to suggest when logging what happened on a task of this type; null when none fits.
+     */
+    public function activityType(): ?ActivityType
+    {
+        return match ($this) {
+            self::Call => ActivityType::Call,
+            self::Email => ActivityType::Email,
+            self::Meeting => ActivityType::Meeting,
+            self::FollowUp, self::Invoice, self::Other => null,
+        };
+    }
 }

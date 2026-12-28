@@ -5,6 +5,8 @@ namespace App\Filament\Resources\Tasks\Pages;
 use App\Enums\TaskStatus;
 use App\Filament\Resources\Tasks\Schemas\TaskForm;
 use App\Filament\Resources\Tasks\TaskResource;
+use App\Filament\Support\CompletedTask;
+use App\Filament\Support\Concerns\ContinuesCompletedTasks;
 use App\Models\Task;
 use App\Support\NotificationText;
 use Filament\Actions\Action;
@@ -20,6 +22,8 @@ use Filament\Support\Icons\Heroicon;
  */
 class EditTask extends EditRecord
 {
+    use ContinuesCompletedTasks;
+
     protected static string $resource = TaskResource::class;
 
     protected Width|string|null $maxContentWidth = Width::SevenExtraLarge;
@@ -94,17 +98,9 @@ class EditTask extends EditRecord
                 ->color('success')
                 ->visible(fn (): bool => $this->getRecord()->status !== TaskStatus::Done)
                 ->action(function (): void {
-                    $this->getRecord()->update([
-                        'status' => TaskStatus::Done,
-                        'completed_at' => now(),
-                    ]);
+                    CompletedTask::complete($this->getRecord());
 
                     $this->refreshFormData(['status']);
-
-                    Notification::make()
-                        ->title('Task marked as done')
-                        ->success()
-                        ->send();
                 }),
 
             DeleteAction::make()

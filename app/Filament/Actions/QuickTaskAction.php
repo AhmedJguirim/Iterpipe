@@ -7,6 +7,7 @@ use App\Enums\TaskStatus;
 use App\Enums\TaskType;
 use App\Filament\Resources\Deals\Schemas\DealForm;
 use App\Filament\Support\AbilityCheck;
+use App\Filament\Support\CompletedTask;
 use App\Filament\Support\RecordKeyField;
 use App\Models\Contact;
 use App\Models\Deal;
@@ -96,6 +97,38 @@ class QuickTaskAction
     }
 
     /**
+     * Creates the task that follows a completed one (id in the `task` argument), for the same contact and deal.
+     */
+    public static function makeAfterCompletedTask(string $name = 'scheduleNextTask'): Action
+    {
+        return Action::make($name)
+            ->label('Schedule next task')
+            ->icon(Heroicon::OutlinedPlus)
+            ->color('gray')
+            ->modalHeading('Schedule next task')
+            ->extraModalWindowAttributes(['class' => 'quick-task-window'])
+            ->modalSubmitActionLabel('Create Task')
+            ->authorize(AbilityCheck::for('create', Task::class))
+            ->visible(fn (array $arguments): bool => CompletedTask::canScheduleNext(CompletedTask::find($arguments['task'] ?? null)))
+            ->fillForm(function (array $arguments): array {
+                $task = CompletedTask::find($arguments['task'] ?? null);
+                $contact = $task?->contact;
+
+                return [
+                    ...self::defaultFormData(),
+                    'type' => $task?->type ?? TaskType::FollowUp,
+                    'contact_id' => $contact?->getKey(),
+                    'contact_name' => filled($contact?->name) ? $contact->name : $contact?->email,
+                    'deal_id' => $contact !== null && $task->deal?->contact_id === $contact->getKey() ? $task->deal_id : null,
+                ];
+            })
+            ->schema(fn (array $arguments): array => CompletedTask::find($arguments['task'] ?? null)?->contact === null
+                ? self::getContactlessSchema()
+                : self::getLockedContactSchema())
+            ->action(fn (array $data): Task => self::createTask($data));
+    }
+
+    /**
      * The values a quick task form starts with, because fillForm() replaces the field defaults.
      *
      * @return array{due_at: CarbonImmutable, type: TaskType}
@@ -114,16 +147,9 @@ class QuickTaskAction
     private static function getLockedContactSchema(): array
     {
         return [
-            TextInput::make('title')
-                ->required()
-                ->maxLength(255),
+            self::titleInput(),
 
-            DateTimePicker::make('due_at')
-                ->label('Due Date')
-                ->validationAttribute('Due Date')
-                ->default(now()->addDays(3))
-                ->native(false)
-                ->nullable(),
+            self::dueAtPicker(),
 
             TextInput::make('contact_name')
                 ->label('Contact')
@@ -140,11 +166,45 @@ class QuickTaskAction
 
             self::dealSelect(),
 
-            Select::make('type')
-                ->options(TaskType::class)
-                ->default(TaskType::FollowUp)
-                ->required(),
+            self::typeSelect(),
         ];
+    }
+
+    /**
+     * @return array<int, Component>
+     */
+    private static function getContactlessSchema(): array
+    {
+        return [
+            self::titleInput(),
+            self::dueAtPicker(),
+            self::typeSelect(),
+        ];
+    }
+
+    private static function titleInput(): TextInput
+    {
+        return TextInput::make('title')
+            ->required()
+            ->maxLength(255);
+    }
+
+    private static function dueAtPicker(): DateTimePicker
+    {
+        return DateTimePicker::make('due_at')
+            ->label('Due Date')
+            ->validationAttribute('Due Date')
+            ->default(now()->addDays(3))
+            ->native(false)
+            ->nullable();
+    }
+
+    private static function typeSelect(): Select
+    {
+        return Select::make('type')
+            ->options(TaskType::class)
+            ->default(TaskType::FollowUp)
+            ->required();
     }
 
     /**

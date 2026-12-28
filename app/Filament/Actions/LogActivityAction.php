@@ -6,11 +6,13 @@ use App\Enums\ActivityOutcome;
 use App\Enums\ActivityType;
 use App\Filament\Resources\Deals\Schemas\DealForm;
 use App\Filament\Support\AbilityCheck;
+use App\Filament\Support\CompletedTask;
 use App\Filament\Support\RecordKeyField;
 use App\Models\Activity;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Deal;
+use App\Models\Task;
 use App\Services\Deals\DealCompany;
 use App\Services\Deals\DealStageMover;
 use App\Services\Deals\DefaultPipeline;
@@ -126,6 +128,76 @@ final class LogActivityAction
         return self::forContactRecord($name, true)
             ->label('Log')
             ->color('gray');
+    }
+
+    /**
+     * Logs what happened on a completed task (id in the `task` argument): on its live contact, otherwise on its deal only.
+     */
+    public static function forCompletedTask(string $name = 'logTaskActivity'): Action
+    {
+        return self::base($name)
+            ->label('Log what happened')
+            ->visible(fn (array $arguments): bool => CompletedTask::canLogActivity(CompletedTask::find($arguments['task'] ?? null)))
+            ->modalHeading('Log what happened')
+            ->modalDescription(function (array $arguments): ?string {
+                $task = CompletedTask::find($arguments['task'] ?? null);
+
+                return match (true) {
+                    $task === null => null,
+                    $task->contact !== null => "Contact: {$task->contact->name}",
+                    default => 'No contact',
+                };
+            })
+            ->fillForm(function (array $arguments): array {
+                $task = CompletedTask::find($arguments['task'] ?? null);
+
+                return [
+                    'occurred_at' => now(),
+                    'type' => $task?->type->activityType() ?? self::rememberedType(),
+                    'subject' => $task?->title,
+                    'deal_id' => self::completedTaskDealId($task),
+                ];
+            })
+            ->schema(function (array $arguments): array {
+                $task = CompletedTask::find($arguments['task'] ?? null);
+
+                if (! CompletedTask::canLogActivity($task)) {
+                    return [];
+                }
+
+                if ($task->contact === null) {
+                    return self::fields(
+                        self::dealSelect(fn (): array => [$task->deal->getKey() => $task->deal->title])->required(),
+                        false,
+                    );
+                }
+
+                return self::fields(
+                    self::inlineDealCreate(
+                        self::dealSelect(self::contactDeals($task->organization_id, $task->contact->getKey()))->nullable(),
+                        $task->organization_id,
+                        $task->contact->getKey(),
+                    ),
+                    false,
+                );
+            })
+            ->action(function (array $data, array $arguments, Component $livewire): void {
+                $task = CompletedTask::find($arguments['task'] ?? null);
+
+                self::store($data, $task->contact?->getKey(), $data['deal_id'] ?? null, null, $livewire, $task);
+            });
+    }
+
+    /**
+     * The task's deal, unless the deal was since moved to another contact than the task's live one.
+     */
+    private static function completedTaskDealId(?Task $task): ?int
+    {
+        if ($task?->deal === null) {
+            return null;
+        }
+
+        return $task->contact === null || $task->deal->contact_id === $task->contact_id ? $task->deal_id : null;
     }
 
     private static function forContactRecord(string $name, bool $compact): Action
@@ -300,7 +372,7 @@ final class LogActivityAction
     /**
      * @param  array<string, mixed>  $data
      */
-    private static function store(array $data, ?int $contactId, ?int $dealId, ?int $companyId, Component $livewire): void
+    private static function store(array $data, ?int $contactId, ?int $dealId, ?int $companyId, Component $livewire, ?Task $completedTask = null): void
     {
         Activity::create([
             'contact_id' => $contactId,
@@ -315,9 +387,13 @@ final class LogActivityAction
             'outcome' => $data['outcome'] ?? null,
         ]);
 
+        $canContinue = CompletedTask::canScheduleNext($completedTask);
+
         Notification::make()
             ->title('Activity logged')
             ->success()
+            ->seconds($canContinue ? 10 : 6)
+            ->actions($canContinue ? [CompletedTask::scheduleNextOffer($completedTask)] : [])
             ->send();
 
         $livewire->dispatch('activityLogged');

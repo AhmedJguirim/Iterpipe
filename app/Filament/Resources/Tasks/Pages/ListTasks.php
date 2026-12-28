@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Tasks\Pages;
 
 use App\Filament\Actions\ExportTasksAction;
 use App\Filament\Resources\Tasks\TaskResource;
+use App\Filament\Support\Concerns\ContinuesCompletedTasks;
 use App\Filament\Support\Concerns\ResolvesReadableTableRecordKeys;
 use App\Filament\Support\Concerns\SanitizesTableSearch;
 use Filament\Actions\CreateAction;
@@ -14,6 +15,7 @@ use Illuminate\Support\Facades\Auth;
 
 class ListTasks extends ListRecords
 {
+    use ContinuesCompletedTasks;
     use ResolvesReadableTableRecordKeys;
     use SanitizesTableSearch;
 

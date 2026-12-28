@@ -5,6 +5,7 @@ namespace App\Filament\Widgets;
 use App\Enums\TaskStatus;
 use App\Filament\Resources\Tasks\Tables\TasksTable;
 use App\Filament\Resources\Tasks\TaskResource;
+use App\Filament\Support\Concerns\ContinuesCompletedTasks;
 use App\Filament\Support\Concerns\ResolvesReadableTableRecordKeys;
 use App\Filament\Support\Concerns\SanitizesTableSearch;
 use App\Models\Task;
@@ -25,6 +26,7 @@ use Illuminate\Support\Facades\Auth;
  */
 class MyTasksWidget extends TableWidget
 {
+    use ContinuesCompletedTasks;
     use ResolvesReadableTableRecordKeys;
     use SanitizesTableSearch;
 

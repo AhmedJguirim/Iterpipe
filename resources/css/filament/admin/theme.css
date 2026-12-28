@@ -187,6 +187,7 @@
     :is(.log-activity-window, .record-payment-window, .quick-task-window, .new-deal-window) .fi-select-input-btn,
     :is(.log-activity-window, .record-payment-window, .quick-task-window, .new-deal-window) .fi-fo-date-time-picker-trigger,
     .fi-header-actions-ctn .fi-btn,
+    .fi-no-notification .fi-btn,
     .fi-ta-table-stacked-on-mobile .fi-ta-col-has-column-url,
     .fi-ta-table-stacked-on-mobile .fi-ta-cell-name a.fi-ta-col,
     .fi-modal-slide-over .fi-modal-footer .fi-btn {
