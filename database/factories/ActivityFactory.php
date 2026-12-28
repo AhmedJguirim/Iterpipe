@@ -4,6 +4,7 @@ namespace Database\Factories;
 
 use App\Enums\ActivityOutcome;
 use App\Enums\ActivityType;
+use App\Enums\CallResult;
 use App\Models\Activity;
 use App\Models\Company;
 use App\Models\Contact;
@@ -31,6 +32,7 @@ class ActivityFactory extends Factory
             'subject' => fake()->optional(0.6)->sentence(4),
             'notes' => fake()->optional(0.7)->paragraph(),
             'outcome' => fake()->optional(0.5)->randomElement(ActivityOutcome::cases()),
+            'call_result' => null,
         ];
     }
 
@@ -45,6 +47,11 @@ class ActivityFactory extends Factory
     public function withOutcome(ActivityOutcome $outcome): static
     {
         return $this->state(fn (): array => ['outcome' => $outcome]);
+    }
+
+    public function withCallResult(CallResult $result): static
+    {
+        return $this->type(ActivityType::Call)->state(fn (): array => ['call_result' => $result]);
     }
 
     public function onlyOnDeal(Deal $deal): static

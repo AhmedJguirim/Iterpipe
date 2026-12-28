@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\ActivityOutcome;
 use App\Enums\ActivityType;
+use App\Enums\CallResult;
 use App\Models\Concerns\BelongsToOrganization;
 use App\Observers\ActivityObserver;
 use Database\Factories\ActivityFactory;
@@ -32,6 +33,7 @@ class Activity extends Model
         'subject',
         'notes',
         'outcome',
+        'call_result',
         'deal_id',
         'company_id',
     ];
@@ -41,6 +43,7 @@ class Activity extends Model
         return [
             'type' => ActivityType::class,
             'outcome' => ActivityOutcome::class,
+            'call_result' => CallResult::class,
             'occurred_at' => 'datetime',
             'duration_minutes' => 'integer',
         ];

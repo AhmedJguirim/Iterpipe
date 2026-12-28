@@ -2,6 +2,7 @@
 
 use App\Enums\ActivityOutcome;
 use App\Enums\ActivityType;
+use App\Enums\CallResult;
 use App\Enums\ExportFormat;
 use App\Models\Activity;
 use App\Models\Company;
@@ -56,10 +57,10 @@ beforeEach(function () {
 
 it('names the timezone on the three timestamps only', function () {
     expect(($this->writer)()->headers())->toBe([
-        'id', 'type', 'occurred at (Pacific/Auckland)', 'duration (minutes)', 'subject', 'outcome', 'notes', 'logged by',
+        'id', 'type', 'occurred at (Pacific/Auckland)', 'duration (minutes)', 'subject', 'outcome', 'call result', 'notes', 'logged by',
         'contact id', 'contact', 'contact email', 'deal id', 'deal', 'company id', 'company',
         'created at (Pacific/Auckland)', 'updated at (Pacific/Auckland)',
-    ])->and(($this->writer)()->headers())->toHaveCount(17);
+    ])->and(($this->writer)()->headers())->toHaveCount(18);
 });
 
 it('writes a call linked to a contact, a deal and a company, in the organization timezone', function () {
@@ -71,6 +72,7 @@ it('writes a call linked to a contact, a deal and a company, in the organization
         'duration_minutes' => 25,
         'subject' => 'Kick-off call',
         'outcome' => ActivityOutcome::Positive,
+        'call_result' => CallResult::Connected,
         'notes' => 'Sent the agenda',
         'user_id' => $olga->id,
         'deal_id' => $deal->id,
@@ -81,7 +83,7 @@ it('writes a call linked to a contact, a deal and a company, in the organization
     ]);
 
     expect(($this->writer)()->row(($this->load)($activity), ExportFormat::Csv))->toBe([
-        $activity->id, 'Call', '02-07-2026 10:30', 25, 'Kick-off call', 'Positive', 'Sent the agenda', 'olga@example.com',
+        $activity->id, 'Call', '02-07-2026 10:30', 25, 'Kick-off call', 'Positive', 'Connected', 'Sent the agenda', 'olga@example.com',
         $this->contact->id, 'Ann Lee', 'ann@example.com', $deal->id, 'Website redesign', $company->id, 'Acme Studio',
         '29-03-2026 12:30', '02-07-2026 10:30',
     ]);

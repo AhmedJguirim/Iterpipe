@@ -2,6 +2,7 @@
 
 use App\Data\Segments\SegmentConditionData;
 use App\Data\Segments\SegmentRuleData;
+use App\Enums\CallResult;
 use App\Enums\ContactStatus;
 use App\Enums\InvoiceStatus;
 use App\Enums\LeadSource;
@@ -163,6 +164,16 @@ it('erases the contact for the owner and an admin', function (string $who) {
     expect($notification->last()->getTitle())->toBe('Contact erased')
         ->and($notification->last()->getBody())->toBe("The personal data of contact #{$this->ada->id} was erased.");
 })->with(['owner' => 'olga', 'admin' => 'ann']);
+
+it('keeps the call result of an erased contact', function () {
+    $call = Activity::factory()->withCallResult(CallResult::NoAnswer)->create(['organization_id' => $this->acme->id, 'contact_id' => $this->ada->id, 'subject' => 'S', 'notes' => 'N']);
+
+    ($this->erase)($this->olga, $this->ada)->assertHasNoActionErrors();
+
+    expect($call->fresh()->subject)->toBeNull()
+        ->and($call->fresh()->notes)->toBeNull()
+        ->and($call->fresh()->call_result)->toBe(CallResult::NoAnswer);
+});
 
 it('leaves none of the name, email, phone or custom value in any row of the contact', function () {
     ($this->erase)($this->olga, $this->ada)->assertHasNoActionErrors();

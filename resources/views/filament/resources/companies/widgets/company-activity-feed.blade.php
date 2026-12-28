@@ -64,6 +64,12 @@
                                         {{ $activity->type->getLabel() }}
                                     </x-filament::badge>
 
+                                    @if ($activity->call_result)
+                                        <x-filament::badge :color="$activity->call_result->getColor()">
+                                            {{ $activity->call_result->getLabel() }}
+                                        </x-filament::badge>
+                                    @endif
+
                                     @if ($activity->outcome)
                                         <x-filament::badge :color="$activity->outcome->getColor()">
                                             {{ $activity->outcome->getLabel() }}

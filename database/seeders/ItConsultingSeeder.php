@@ -6,6 +6,7 @@ use App\Data\Segments\SegmentConditionData;
 use App\Data\Segments\SegmentRuleData;
 use App\Enums\ActivityOutcome;
 use App\Enums\ActivityType;
+use App\Enums\CallResult;
 use App\Enums\CompanyIndustry;
 use App\Enums\ContactAttribute;
 use App\Enums\ContactStatus;
@@ -676,6 +677,7 @@ class ItConsultingSeeder extends Seeder
                     'subject' => $actData['subject'] ?? null,
                     'notes' => $actData['notes'] ?? null,
                     'outcome' => $actData['outcome'] ?? null,
+                    'call_result' => $actData['type'] === ActivityType::Call ? CallResult::Connected : null,
                 ]
             );
         }
@@ -698,6 +700,7 @@ class ItConsultingSeeder extends Seeder
                     'duration_minutes' => $duration,
                     'notes' => $activityNotes,
                     'outcome' => $outcome,
+                    'call_result' => $type === ActivityType::Call ? CallResult::Connected : null,
                 ]
             );
         }
@@ -941,6 +944,7 @@ class ItConsultingSeeder extends Seeder
                     'duration_minutes' => $duration,
                     'notes' => $notes,
                     'outcome' => $outcome,
+                    'call_result' => $type === ActivityType::Call ? CallResult::Connected : null,
                 ]
             );
         }

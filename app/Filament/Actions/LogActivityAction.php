@@ -4,6 +4,7 @@ namespace App\Filament\Actions;
 
 use App\Enums\ActivityOutcome;
 use App\Enums\ActivityType;
+use App\Enums\CallResult;
 use App\Filament\Resources\Deals\Schemas\DealForm;
 use App\Filament\Support\AbilityCheck;
 use App\Filament\Support\CompletedTask;
@@ -121,7 +122,7 @@ final class LogActivityAction
     }
 
     /**
-     * Logs an activity from a contacts table row with the compact form: type, date, notes and deal.
+     * Logs an activity from a contacts table row with the compact form: type, date, call result, notes and deal.
      */
     public static function forContactRow(string $name = 'logActivity'): Action
     {
@@ -273,9 +274,16 @@ final class LogActivityAction
                 ->native(false),
         ]);
 
+        $callResult = Select::make('call_result')
+            ->label('Call result')
+            ->options(CallResult::class)
+            ->live()
+            ->visible(fn (Get $get): bool => $get('type') === ActivityType::Call);
+
         if ($compact) {
             return [
                 $typeAndDate,
+                $callResult,
                 Textarea::make('notes')->rows(3),
                 $dealSelect,
             ];
@@ -283,6 +291,8 @@ final class LogActivityAction
 
         return [
             $typeAndDate,
+
+            $callResult,
 
             TextInput::make('duration_minutes')
                 ->label('Duration (minutes)')
@@ -307,7 +317,9 @@ final class LogActivityAction
                 ->rows(3),
 
             Select::make('outcome')
-                ->options(ActivityOutcome::class),
+                ->options(ActivityOutcome::class)
+                ->visible(fn (Get $get): bool => $get('type') !== ActivityType::Call
+                    || in_array($get('call_result'), [null, CallResult::Connected], true)),
 
             $dealSelect,
         ];
@@ -385,6 +397,7 @@ final class LogActivityAction
             'subject' => $data['subject'] ?? null,
             'notes' => $data['notes'] ?? null,
             'outcome' => $data['outcome'] ?? null,
+            'call_result' => $data['call_result'] ?? null,
         ]);
 
         $canContinue = CompletedTask::canScheduleNext($completedTask);

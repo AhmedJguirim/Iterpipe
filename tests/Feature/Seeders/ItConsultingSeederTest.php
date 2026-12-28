@@ -2,6 +2,7 @@
 
 use App\Enums\ActivityOutcome;
 use App\Enums\ActivityType;
+use App\Enums\CallResult;
 use App\Enums\CompanyIndustry;
 use App\Enums\ContactStatus;
 use App\Enums\Currency;
@@ -791,6 +792,10 @@ test('it consulting seeder keeps the exact values of a recent activity and a lat
         ->and($activity->occurred_at->utc()->toDateTimeString())->toBe('2026-10-19 09:30:00')
         ->and($activity->duration_minutes)->toBe(30)
         ->and($activity->outcome)->toBe(ActivityOutcome::Positive)
+        ->and($activity->call_result)->toBe(CallResult::Connected)
+        ->and(Activity::query()->withoutGlobalScope('organization')->where('type', ActivityType::Call)->count())->toBe(15)
+        ->and(Activity::query()->withoutGlobalScope('organization')->where('type', ActivityType::Call)->where('call_result', CallResult::Connected)->count())->toBe(15)
+        ->and(Activity::query()->withoutGlobalScope('organization')->whereNot('type', ActivityType::Call)->whereNotNull('call_result')->count())->toBe(0)
         ->and($activity->organization_id)->toBe($organization->id)
         ->and($task->contact->name)->toBe('Priya Nair')
         ->and(Task::query()->where('title', 'Call NordicSec about the extension')->sole()->contact->name)->toBe('Ingrid Svensson')
