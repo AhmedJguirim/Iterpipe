@@ -177,6 +177,11 @@ class AdminPanelProvider extends PanelProvider
                 'danger' => Color::Red,
                 'info' => Color::Sky,
                 'orange' => Color::Orange,
+                'blue' => Color::Blue,
+                'sky' => Color::Sky,
+                'purple' => Color::Purple,
+                'pink' => Color::Pink,
+                'emerald' => Color::Emerald,
             ])
             ->font('Inter')
             ->viteTheme('resources/css/filament/admin/theme.css')
