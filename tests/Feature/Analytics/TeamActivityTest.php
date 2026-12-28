@@ -4,6 +4,8 @@ use App\Enums\ActivityType;
 use App\Enums\DealStatus;
 use App\Enums\OrganizationRole;
 use App\Enums\ReportPeriodPreset;
+use App\Enums\TaskStatus;
+use App\Filament\Resources\Tasks\Pages\EditTask;
 use App\Models\Activity;
 use App\Models\Company;
 use App\Models\Task;
@@ -13,6 +15,7 @@ use App\Services\Reports\TeamActivity;
 use App\Support\Reports\ReportPeriod;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
 use Tests\Feature\Analytics\TeamActivityFixture;
 
 beforeEach(function () {
@@ -203,4 +206,16 @@ test('another organization is never counted', function () {
 
     expect(array_keys($globex))->toBe(["user-{$this->team->carol->id}", 'total'])
         ->and($globex['total'])->toMatchArray(['won_value' => 9000.0, 'activities' => 1, 'deals_won' => 1]);
+});
+
+test('a task completed from the edit form is counted as completed', function () {
+    $task = Task::query()->where('owner_id', $this->team->alice->id)->where('status', TaskStatus::Pending)->orderBy('id')->firstOrFail();
+    $this->travelTo('2026-10-21 10:00:00');
+
+    Livewire::test(EditTask::class, ['record' => $task->id])
+        ->fillForm(['status' => TaskStatus::Done])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect(TeamActivity::forPeriod(($this->thisMonth)(), null)["user-{$this->team->alice->id}"]['tasks_completed'])->toBe(2);
 });

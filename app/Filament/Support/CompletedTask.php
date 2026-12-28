@@ -20,10 +20,7 @@ final class CompletedTask
 {
     public static function complete(Task $task): void
     {
-        $task->update([
-            'status' => TaskStatus::Done,
-            'completed_at' => now(),
-        ]);
+        $task->update(['status' => TaskStatus::Done]);
 
         $offers = array_values(array_filter([
             self::canLogActivity($task) ? self::logActivityOffer($task) : null,
