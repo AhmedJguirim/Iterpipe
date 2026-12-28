@@ -379,3 +379,9 @@ test('an impossible due date in the contact page quick task keeps the label as s
     expect($page->errors()->get('mountedActions.0.data.due_at'))->toBe(['The Due Date field must be a valid date.'])
         ->and(Task::query()->where('title', 'Quick impossible')->exists())->toBeFalse();
 });
+
+test('the theme keeps every calendar whole on a phone held upright or sideways', function () {
+    expect(file_get_contents(resource_path('css/filament/admin/theme.css')))
+        ->toMatch('/^@media \(width < 40rem\) \{\s+\.fi-fo-date-time-picker-panel \{\s+position: fixed;/m')
+        ->toMatch('/^@media \(width >= 40rem\) and \(height < 30rem\) \{\s+\.fi-fo-date-time-picker-panel \{\s+position: fixed;/m');
+});

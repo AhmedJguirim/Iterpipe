@@ -336,3 +336,44 @@
         grid-template-rows: 1rem auto 1fr;
     }
 }
+
+/* Phones held sideways, and any very short window: every calendar sits at the bottom right of the screen, always whole, and its days are as high as the screen allows. */
+@media (width >= 40rem) and (height < 30rem) {
+    .fi-fo-date-time-picker-panel {
+        position: fixed;
+        inset: auto 1.5rem 0.5rem auto !important;
+        z-index: 40;
+        width: 20rem;
+        max-height: calc(100dvh - 1rem);
+        overflow-y: auto;
+        padding: 0.5rem;
+
+        & .fi-fo-date-time-picker-panel-header {
+            margin-bottom: 0;
+        }
+
+        & :is(.fi-fo-date-time-picker-calendar-header, .fi-fo-date-time-picker-calendar, .fi-fo-date-time-picker-calendar-week) {
+            gap: 0;
+        }
+
+        & .fi-fo-date-time-picker-calendar-header {
+            margin-bottom: 0;
+        }
+
+        & .fi-fo-date-time-picker-time-inputs {
+            margin-top: 0;
+        }
+
+        & :is(.fi-fo-date-time-picker-month-select, .fi-fo-date-time-picker-year-input, .fi-fo-date-time-picker-time-inputs input) {
+            min-height: 2rem;
+        }
+
+        & .fi-fo-date-time-picker-calendar-day {
+            line-height: clamp(1.75rem, (100dvh - 7rem) / 6, 2.75rem);
+        }
+
+        & .fi-fo-date-time-picker-time-inputs input {
+            width: 2.75rem;
+        }
+    }
+}
