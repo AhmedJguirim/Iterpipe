@@ -7,9 +7,9 @@
         "dev": "vite"
     },
     "dependencies": {
-        "@inertiajs/react": "^3.7.1",
-        "react": "^19.3.0",
-        "react-dom": "^19.3.0"
+        "@inertiajs/react": "^3.12.0",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1"
     },
     "optionalDependencies": {
         "@rollup/rollup-linux-x64-gnu": "4.9.5",
@@ -17,9 +17,9 @@
         "lightningcss-linux-x64-gnu": "^1.29.1"
     },
     "devDependencies": {
-        "@tailwindcss/vite": "^4.1.18",
+        "@tailwindcss/vite": "^4.3.5",
         "@vitejs/plugin-react": "^5.2.0",
-        "autoprefixer": "^10.4.20",
+        "autoprefixer": "^10.7.1",
         "concurrently": "^9.0.1",
         "laravel-vite-plugin": "^2.0",
         "tailwindcss": "^4.1.18",
