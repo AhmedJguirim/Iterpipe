@@ -97,7 +97,7 @@ trait QueuesExports
         Notification::make()
             ->success()
             ->title('Export queued')
-            ->body('Your file is being built. You will receive a notification when it is ready.')
+            ->body('Your file is being built. You will receive a notification when it is ready, with a download link valid for 24 hours.')
             ->send();
     }
 }

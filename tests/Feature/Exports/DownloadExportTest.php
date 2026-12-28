@@ -14,6 +14,8 @@ use App\Models\Quote;
 use App\Models\RecurringInvoice;
 use App\Models\Task;
 use App\Models\User;
+use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
@@ -34,7 +36,7 @@ beforeEach(function () {
 
     $this->link = fn (array $query, ?int $userId = null): string => URL::temporarySignedRoute(
         'exports.download',
-        now()->addDays(7),
+        now()->addHours(24),
         ['user' => $userId ?? $this->ann->id, 'organization' => $this->ann->personalOrganization()->id, ...$query],
     );
 });
@@ -105,15 +107,74 @@ it('refuses the link to someone else, or one whose user was changed', function (
     $this->actingAs($this->bob)->get(preg_replace('/user=\d+/', 'user='.$this->bob->id, $url))->assertForbidden();
 });
 
-it('refuses an unsigned or expired link', function () {
+it('refuses an unsigned link', function () {
     $file = ($this->stored)();
 
     $this->actingAs($this->ann)->get(route('exports.download', ['file' => $file, 'user' => $this->ann->id]))->assertForbidden();
+});
 
+it('serves a link at exactly 24 hours and sends the user to the panel one second later', function () {
+    $this->freezeSecond();
+    $file = ($this->stored)('xlsx', 'xlsx bytes');
     $url = ($this->link)(['file' => $file]);
+
+    $this->travelTo(now()->addHours(24));
+
+    $response = $this->actingAs($this->ann)->get($url)->assertOk()->assertDownload($file);
+    expect($response->streamedContent())->toBe('xlsx bytes');
+    Notification::assertNotNotified('This download link has expired.');
+
+    $this->travelTo(now()->addSecond());
+
+    $this->actingAs($this->ann)->get($url)
+        ->assertRedirect(Filament::getPanel('admin')->getUrl())
+        ->assertHeaderMissing('Content-Disposition');
+
+    Notification::assertNotified(
+        Notification::make()
+            ->warning()
+            ->title('This download link has expired.')
+            ->body('Export files can be downloaded for 24 hours. Export again to get a new file.'),
+    );
+});
+
+it('gives a forged expired link no friendly page', function (Closure $forge) {
+    $this->freezeSecond();
+    $file = ($this->stored)();
+    $url = ($this->link)(['file' => $file]);
+
+    $this->travelTo(now()->addHours(25));
+
+    $this->actingAs($this->ann)->get($forge($url, $this->bob))->assertForbidden();
+
+    Notification::assertNotNotified('This download link has expired.');
+})->with([
+    'expires moved to the future' => [fn (string $url): string => preg_replace('/expires=\d+/', 'expires='.now()->addHour()->getTimestamp(), $url)],
+    'expires still in the past' => [fn (string $url): string => preg_replace('/expires=\d+/', 'expires='.now()->subMinute()->getTimestamp(), $url)],
+    'organization changed' => [fn (string $url): string => preg_replace('/organization=\d+/', 'organization=999999', $url)],
+    'no signature' => [fn (string $url): string => preg_replace('/&signature=[a-f0-9]+/', '', $url)],
+    'another signature' => [fn (string $url): string => preg_replace('/signature=[a-f0-9]+/', 'signature='.str_repeat('a', 64), $url)],
+    'signature as an array' => [fn (string $url): string => str_replace('signature=', 'signature[]=', $url)],
+    'expires as an array' => [fn (string $url): string => str_replace('expires=', 'expires[]=', $url)],
+]);
+
+it('sends a guest with an expired link to the login page, with no message', function () {
+    $file = ($this->stored)();
+    $url = ($this->link)(['file' => $file]);
+    $this->travel(25)->hours();
+
+    $this->get($url)->assertRedirect(route('login'));
+
+    Notification::assertNotNotified('This download link has expired.');
+});
+
+it('keeps the 403 page for an expired link of the failed import rows', function () {
+    $url = URL::temporarySignedRoute('contacts.import.failed-rows', now()->addDays(7), ['file' => 'x.csv', 'user' => $this->ann->id]);
     $this->travel(8)->days();
 
     $this->actingAs($this->ann)->get($url)->assertForbidden();
+
+    Notification::assertNotNotified('This download link has expired.');
 });
 
 it('sends a guest to the login page', function () {

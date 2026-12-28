@@ -12,7 +12,6 @@ use App\Support\TemporaryFile;
 use App\Support\Tenancy\ImportExportLimits;
 use App\Support\Tenancy\TenantContext;
 use App\Support\UserFiles;
-use Carbon\CarbonInterface;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Gate;
@@ -28,7 +27,7 @@ use Throwable;
  * "Export failed" one. The signed link carries the user and the organization, so the download can check that the user
  * may still export from that organization. The job using it must have the `$organizationId`, `$userId`, `$format` (a value of
  * {@see ExportFormat}) and `$downloadName` properties, call `prepareExportQueue()` in its constructor and implement
- * the three hooks below (`exportFileExtension()` and `exportLinkExpiresAt()`, 7 days by default, are optional).
+ * the three hooks below (`exportFileExtension()` is optional).
  *
  * The export holds one slot of {@see ImportExportLimits} from the moment it is queued until it ends. The file is kept
  * and announced only while the user may still export from the organization: checked after the file is written, a user
@@ -71,14 +70,6 @@ trait DeliversExport
     protected function exportFileExtension(ExportFormat $format): string
     {
         return $format->value;
-    }
-
-    /**
-     * When the signed download link stops working; an export that keeps its link shorter overrides it.
-     */
-    protected function exportLinkExpiresAt(): CarbonInterface
-    {
-        return now()->addDays(7);
     }
 
     protected function prepareExportQueue(): void
@@ -129,7 +120,7 @@ trait DeliversExport
                     ->label('Download')
                     ->url(URL::temporarySignedRoute(
                         'exports.download',
-                        $this->exportLinkExpiresAt(),
+                        now()->addHours(UserFiles::EXPORT_LIFETIME_HOURS),
                         [
                             'file' => basename($path),
                             'user' => $this->userId,

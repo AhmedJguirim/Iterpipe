@@ -8,7 +8,6 @@ use App\Jobs\Concerns\DeliversExport;
 use App\Jobs\Contracts\HasImportExportSlot;
 use App\Models\Organization;
 use App\Services\Exports\OrganizationArchiveWriter;
-use Carbon\CarbonInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -52,11 +51,6 @@ class ExportEverythingJob implements HasImportExportSlot, ShouldQueue
     protected function exportFileExtension(ExportFormat $format): string
     {
         return 'zip';
-    }
-
-    protected function exportLinkExpiresAt(): CarbonInterface
-    {
-        return now()->addHours(24);
     }
 
     protected function writeExport(string $temporaryPath, ExportFormat $format): int

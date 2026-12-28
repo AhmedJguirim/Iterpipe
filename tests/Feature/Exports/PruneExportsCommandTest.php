@@ -9,41 +9,30 @@ beforeEach(function () {
 
     Storage::fake('local');
 
-    $this->exportModifiedDaysAgo = function (string $name, int $days): void {
+    $this->exportModifiedHoursAgo = function (string $name, int $hours, int $seconds = 0): void {
         Storage::disk('local')->put("exports/{$name}", 'x');
-        touch(Storage::disk('local')->path("exports/{$name}"), now()->subDays($days)->getTimestamp());
+        touch(Storage::disk('local')->path("exports/{$name}"), now()->subHours($hours)->subSeconds($seconds)->getTimestamp());
     };
 });
 
-it('deletes the export files more than 7 days old and keeps the others', function () {
-    ($this->exportModifiedDaysAgo)('old.xlsx', 8);
-    ($this->exportModifiedDaysAgo)('recent.csv', 1);
+it('keeps an export file as long as its link and deletes it after', function (int $hours, int $seconds, bool $kept) {
+    ($this->exportModifiedHoursAgo)('edge.xlsx', $hours, $seconds);
 
-    $this->artisan('exports:prune')->expectsOutputToContain('Deleted 1 export file.')->assertSuccessful();
+    $this->artisan('exports:prune')
+        ->expectsOutputToContain($kept ? 'Deleted 0 export files.' : 'Deleted 1 export file.')
+        ->assertSuccessful();
 
-    expect(Storage::disk('local')->files('exports'))->toBe(['exports/recent.csv']);
-});
-
-it('keeps a file that is exactly 7 days old, as the link lasts 7 days', function () {
-    ($this->exportModifiedDaysAgo)('edge.xlsx', 7);
-
-    $this->artisan('exports:prune')->expectsOutputToContain('Deleted 0 export files.')->assertSuccessful();
-
-    expect(Storage::disk('local')->exists('exports/edge.xlsx'))->toBeTrue();
-});
-
-it('deletes a file that is 7 days and 1 second old', function () {
-    Storage::disk('local')->put('exports/edge.xlsx', 'x');
-    touch(Storage::disk('local')->path('exports/edge.xlsx'), now()->subDays(7)->subSecond()->getTimestamp());
-
-    $this->artisan('exports:prune')->expectsOutputToContain('Deleted 1 export file.')->assertSuccessful();
-
-    expect(Storage::disk('local')->exists('exports/edge.xlsx'))->toBeFalse();
-});
+    expect(Storage::disk('local')->exists('exports/edge.xlsx'))->toBe($kept);
+})->with([
+    '1 hour' => [1, 0, true],
+    'exactly 24 hours' => [24, 0, true],
+    '24 hours and 1 second' => [24, 1, false],
+    '8 days' => [192, 0, false],
+]);
 
 it('pluralizes and leaves other folders alone', function () {
-    ($this->exportModifiedDaysAgo)('a.xlsx', 9);
-    ($this->exportModifiedDaysAgo)('b.csv', 30);
+    ($this->exportModifiedHoursAgo)('a.xlsx', 216);
+    ($this->exportModifiedHoursAgo)('b.csv', 720);
     Storage::disk('local')->put('contact-imports/failed-old.csv', 'x');
     touch(Storage::disk('local')->path('contact-imports/failed-old.csv'), now()->subDays(30)->getTimestamp());
 

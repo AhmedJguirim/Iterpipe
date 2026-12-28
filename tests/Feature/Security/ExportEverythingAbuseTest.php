@@ -164,7 +164,7 @@ it('refuses the link to another user, a changed organization and an expired link
     $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/zip');
 
     $this->travelTo(now()->addMinutes(2));
-    $this->get($url)->assertForbidden();
+    $this->get($url)->assertRedirect(Filament::getPanel('admin')->getUrl());
 });
 
 it('refuses a third export while two are held, and queues nothing more', function () {

@@ -10,6 +10,7 @@ use App\Models\Tag;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Queue;
 use Livewire\Livewire;
 
@@ -66,6 +67,17 @@ describe('an admin', function () {
             ->and($jobs[0]['organization'])->toBe($this->org->id)
             ->and($jobs[0]['user'])->toBe($this->admin->id)
             ->and($jobs[0]['format'])->toBe('xlsx');
+    });
+
+    it('says that the download link is valid for 24 hours', function () {
+        Livewire::test(ListContacts::class)
+            ->callAction('exportContacts', ['format' => ExportFormat::Xlsx->value])
+            ->assertNotified(
+                Notification::make()
+                    ->success()
+                    ->title('Export queued')
+                    ->body('Your file is being built. You will receive a notification when it is ready, with a download link valid for 24 hours.'),
+            );
     });
 
     it('applies the filters of the list', function () {

@@ -11,6 +11,9 @@ use Illuminate\Support\Str;
  */
 final class UserFiles
 {
+    /** How long an export can be downloaded: the life of its signed link, and how long its file is kept. */
+    public const EXPORT_LIFETIME_HOURS = 24;
+
     public const EXPORT_NAME_PATTERN = '/^([a-z]+)-o[1-9][0-9]*-u[1-9][0-9]*-[A-Za-z0-9]{40}\.(xlsx|csv|zip)\z/';
 
     public const FAILED_ROWS_NAME_PATTERN = '/^failed-o[1-9][0-9]*-u[1-9][0-9]*-[A-Za-z0-9]{40}\.csv\z/';

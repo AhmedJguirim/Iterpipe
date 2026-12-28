@@ -2,23 +2,21 @@
 
 namespace App\Console\Commands;
 
+use App\Support\UserFiles;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class PruneExportsCommand extends Command
 {
-    /** How long a file stays available, as long as the signed download link. */
-    private const KEEP_DAYS = 7;
-
     protected $signature = 'exports:prune';
 
-    protected $description = 'Delete the export files that are more than 7 days old';
+    protected $description = 'Delete the export files that are more than 24 hours old';
 
     public function handle(): int
     {
         $disk = Storage::disk('local');
-        $limit = now()->subDays(self::KEEP_DAYS)->getTimestamp();
+        $limit = now()->subHours(UserFiles::EXPORT_LIFETIME_HOURS)->getTimestamp();
         $deleted = 0;
 
         foreach ($disk->files('exports') as $file) {

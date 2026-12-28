@@ -16,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Routing\Exceptions\InvalidSignatureException;
 use Illuminate\Session\Middleware\AuthenticateSession;
+use Illuminate\Support\Facades\URL;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -56,6 +57,16 @@ return Application::configure(basePath: dirname(__DIR__))
                 Notification::make()->danger()->title('This link has expired or is not valid. Ask for a new one below.')->send();
 
                 return redirect()->to(Filament::getPanel('admin')->getProfileUrl());
+            }
+
+            if ($request->routeIs('exports.download') && URL::hasCorrectSignature($request) && ! URL::signatureHasNotExpired($request)) {
+                Notification::make()
+                    ->warning()
+                    ->title('This download link has expired.')
+                    ->body('Export files can be downloaded for 24 hours. Export again to get a new file.')
+                    ->send();
+
+                return redirect()->to(Filament::getPanel('admin')->getUrl());
             }
 
             if (! $request->routeIs('filament.admin.auth.email-verification.verify')) {

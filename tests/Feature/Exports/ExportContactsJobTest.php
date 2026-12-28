@@ -128,7 +128,7 @@ it('tells the user the export is ready with a signed download link', function ()
     $this->actingAs($this->user)->get($url)->assertOk()->assertDownload('contacts-2026-10-06.xlsx');
 });
 
-it('makes the download link valid for exactly 7 days', function () {
+it('makes the download link valid for exactly 24 hours', function () {
     $this->travelTo(CarbonImmutable::parse('2026-10-07 10:00:00'));
 
     ($this->exportNames)([($this->contact)('Ann')->id]);
@@ -136,7 +136,7 @@ it('makes the download link valid for exactly 7 days', function () {
     $url = DatabaseNotification::where('notifiable_id', $this->user->id)->sole()->data['actions'][0]['url'];
     parse_str(parse_url($url, PHP_URL_QUERY), $query);
 
-    expect((int) $query['expires'])->toBe(CarbonImmutable::parse('2026-10-14 10:00:00')->getTimestamp());
+    expect((int) $query['expires'])->toBe(CarbonImmutable::parse('2026-10-08 10:00:00')->getTimestamp());
 });
 
 it('says "1 contact" for a single contact', function () {

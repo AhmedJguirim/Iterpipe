@@ -437,13 +437,13 @@ it('logs the queued archive with the real row count and no name', function () {
         ->and(json_encode($line['context']))->not->toContain('Acme')->not->toContain('Ada');
 });
 
-it('keeps the 7 days of link life for the other exports', function () {
+it('gives the other exports the same 24 hours of link life', function () {
     ExportContactsJob::dispatchSync([$this->ada->id], $this->acme->id, $this->olga->id, 'csv', 'contacts-2026-12-08.csv');
 
     $url = DatabaseNotification::where('notifiable_id', $this->olga->id)->sole()->data['actions'][0]['url'];
     parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
 
-    expect((int) $query['expires'])->toBe(now()->addDays(7)->getTimestamp());
+    expect((int) $query['expires'])->toBe(now()->addHours(24)->getTimestamp());
 });
 
 it('builds the URL of the download for the file of the owner', function () {
