@@ -36,6 +36,7 @@ class ContactActivityFeed extends Widget
         $activities = $contact
             ? $this->applyFeedFilters($contact->activities()->getQuery()->with('user'))
                 ->orderByDesc('occurred_at')
+                ->orderByDesc('id')
                 ->paginate($this->perPage)
             : collect();
 

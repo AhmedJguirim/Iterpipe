@@ -34,6 +34,7 @@ class DealActivityFeed extends Widget
             ->where('deal_id', $this->record?->getKey() ?? 0)
             ->with('user'))
             ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
             ->paginate($this->perPage);
 
         return [
