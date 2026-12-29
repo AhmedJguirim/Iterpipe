@@ -9,6 +9,7 @@ use App\Filament\Actions\ExportContactsAction;
 use App\Filament\Actions\LogActivityAction;
 use App\Filament\Actions\MergeContactsAction;
 use App\Filament\Actions\QuickTaskAction;
+use App\Filament\Actions\RemoveContactTagsBulkAction;
 use App\Filament\Support\Filters\CreatedDateFilter;
 use App\Filament\Support\Filters\OptionSelectFilter;
 use App\Filament\Support\Filters\RecordKeySelectFilter;
@@ -221,6 +222,8 @@ class ContactsTable
                                 ->send();
                         })
                         ->deselectRecordsAfterCompletion(),
+
+                    RemoveContactTagsBulkAction::make(),
 
                     AssignOwnerBulkAction::make('contact', 'Contact owner'),
 
