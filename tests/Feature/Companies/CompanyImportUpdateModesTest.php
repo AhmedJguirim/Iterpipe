@@ -428,3 +428,84 @@ it('writes the cell of a text within the maximum, even when only line breaks or 
     'outer spaces dropped' => ["  ab \n", 'ab', 'ab'],
     'exactly 10,000 characters' => [str_repeat('a', 9998)."\r\n", str_repeat('a', 9998), str_repeat('a', 9998)],
 ]);
+
+it('fails only the row with a too long short value, without repeating it', function (string $type, string $before, string $max) {
+    $field = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Short', 'type' => $type, 'unique' => false, 'order' => 2]);
+    $this->initech->update(['phone' => '+33 1 11', 'custom_field_values' => [...$this->initech->custom_field_values, $field->key => $before]]);
+    $tooLong = $max.mb_substr($max, -1);
+
+    $notification = ($this->update)("name,website,phone,Short\nInitech,initech.com,+33 9 99,{$tooLong}\nPlain Co,,+33 8 88,{$max}\n");
+
+    expect($notification->data['body'])->toStartWith('Created: 0 | Updated: 1 | Failed: 1')
+        ->toContain("Row 1: The value of 'Short' can't be longer than ".mb_strlen($max).' characters.')
+        ->not->toContain(mb_substr($max, -3))
+        ->and(($this->fresh)($this->initech)->phone)->toBe('+33 1 11')
+        ->and(($this->fresh)($this->initech)->custom_field_values[$field->key])->toBe($before)
+        ->and(($this->fresh)($this->plain)->phone)->toBe('+33 8 88')
+        ->and(($this->fresh)($this->plain)->custom_field_values[$field->key])->toBe($max);
+})->with([
+    'a text field' => ['text', 'before', str_repeat('é', 255)],
+    'a url field' => ['url', 'https://before.test', 'https://example.com/'.str_repeat('a', 235)],
+    'a phone field' => ['phone', '123', str_repeat('1', 50)],
+]);
+
+it('applies the maximum of a short value to both kinds of row in create and update', function () {
+    $field = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Short', 'type' => 'text', 'unique' => false, 'order' => 2]);
+    $this->initech->update(['custom_field_values' => [...$this->initech->custom_field_values, $field->key => 'before']]);
+    $tooLong = str_repeat('é', 256);
+
+    $notification = ($this->upsert)("name,website,Short\nInitech,initech.com,{$tooLong}\nNova,nova.io,{$tooLong}\n");
+
+    expect($notification->data['body'])->toStartWith('Created: 0 | Updated: 0 | Failed: 2')
+        ->and(($this->fresh)($this->initech)->custom_field_values[$field->key])->toBe('before')
+        ->and(($this->count)())->toBe(3);
+});
+
+it('imports a longer stored short value again and leaves it as it is', function (string $type, string $stored, string $cell) {
+    $field = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Short', 'type' => $type, 'unique' => false, 'order' => 2]);
+    $this->initech->update(['custom_field_values' => [...$this->initech->custom_field_values, $field->key => $stored]]);
+
+    $notification = ($this->update)("name,website,phone,Short\nInitech,initech.com,+33 9 99,\"{$cell}\"\n");
+
+    expect($notification->data['body'])->toBe('Created: 0 | Updated: 1 | Failed: 0')
+        ->and(($this->fresh)($this->initech)->phone)->toBe('+33 9 99')
+        ->and(($this->fresh)($this->initech)->custom_field_values[$field->key])->toBe($stored);
+})->with([
+    'a text with outer spaces' => ['text', '  '.str_repeat('a', 300).' ', str_repeat('a', 300)],
+    'a phone sent with spaces' => ['phone', str_repeat('1', 51), implode(' ', str_split(str_repeat('1', 51)))],
+    'a url' => ['url', 'https://example.com/'.str_repeat('a', 300), 'https://example.com/'.str_repeat('a', 300)],
+]);
+
+it('fails a row that edits a longer stored short value', function (string $type, string $stored, string $cell, int $max) {
+    $field = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Short', 'type' => $type, 'unique' => false, 'order' => 2]);
+    $this->initech->update(['phone' => '+33 1 11', 'custom_field_values' => [...$this->initech->custom_field_values, $field->key => $stored]]);
+
+    $notification = ($this->update)("name,website,phone,Short\nInitech,initech.com,+33 9 99,{$cell}\n");
+
+    expect($notification->data['body'])->toContain("Row 1: The value of 'Short' can't be longer than {$max} characters.")
+        ->and(($this->fresh)($this->initech)->phone)->toBe('+33 1 11')
+        ->and(($this->fresh)($this->initech)->custom_field_values[$field->key])->toBe($stored);
+})->with([
+    'a shorter text' => ['text', str_repeat('a', 300), str_repeat('a', 299), 255],
+    'a longer phone' => ['phone', str_repeat('1', 51), str_repeat('1', 52), 50],
+]);
+
+it('writes the cell of a short text within the maximum that only lost a space', function () {
+    $field = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Short', 'type' => 'text', 'unique' => false, 'order' => 2]);
+    $this->initech->update(['custom_field_values' => [...$this->initech->custom_field_values, $field->key => ' ab ']]);
+
+    $notification = ($this->update)("name,website,Short\nInitech,initech.com,ab\n");
+
+    expect($notification->data['body'])->toBe('Created: 0 | Updated: 1 | Failed: 0')
+        ->and(($this->fresh)($this->initech)->custom_field_values[$field->key])->toBe('ab');
+});
+
+it('measures the digits of a phone cell for a company with no stored value', function () {
+    $field = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Short', 'type' => 'phone', 'unique' => false, 'order' => 2]);
+    $cell = implode(' ', str_split(str_repeat('1', 50)));
+
+    $notification = ($this->update)("name,website,Short\nPlain Co,,{$cell}\n");
+
+    expect($notification->data['body'])->toBe('Created: 0 | Updated: 1 | Failed: 0')
+        ->and(($this->fresh)($this->plain)->custom_field_values[$field->key])->toBe(str_repeat('1', 50));
+});

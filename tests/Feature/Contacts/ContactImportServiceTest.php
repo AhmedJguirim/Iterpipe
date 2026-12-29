@@ -552,18 +552,18 @@ test('a multi-select option whose value is zero is kept', function () {
 });
 
 // Values longer than their column
-test('a name, a phone or a tag name over 255 characters fails the row with a shortened value', function (string $column, string $letter) {
+test('a name, a phone or a tag name over its maximum fails the row without the whole value', function (string $column, string $letter, string $error) {
     $row = ['name' => 'Long', 'email' => 'long@example.test', 'phone' => '', 'tags' => ''];
-    $row[$column === 'tags' ? 'tags' : $column] = $column === 'tags' ? 'Newtag;'.str_repeat($letter, 300) : str_repeat($letter, 300);
+    $row[$column] = $column === 'tags' ? 'Newtag;'.str_repeat($letter, 300) : str_repeat($letter, 300);
 
     $result = $this->service->processRow($row, []);
 
-    expect($result)->toBe(['success' => false, 'error' => "Invalid value for field '{$column}': ".str_repeat($letter, 50).'...'])
+    expect($result)->toBe(['success' => false, 'error' => $error])
         ->and(Contact::where('email', 'long@example.test')->exists())->toBeFalse();
 })->with([
-    'name' => ['name', 'n'],
-    'phone' => ['phone', '1'],
-    'tag name' => ['tags', 't'],
+    'name' => ['name', 'n', "Invalid value for field 'name': ".str_repeat('n', 50).'...'],
+    'phone' => ['phone', '1', "The value of 'phone' can't be longer than 50 characters."],
+    'tag name' => ['tags', 't', "Invalid value for field 'tags': ".str_repeat('t', 50).'...'],
 ]);
 
 test('a failed tag cell creates no tag at all', function () {
@@ -572,11 +572,11 @@ test('a failed tag cell creates no tag at all', function () {
     expect(Tag::withTrashed()->count())->toBe(0);
 });
 
-test('a name, a phone and a tag name of exactly 255 characters are accepted, one more is not', function () {
+test('a name and a tag name of 255 characters and a phone of 50 are accepted, a longer name is not', function () {
     $result = $this->service->processRow([
         'name' => str_repeat('é', 255),
         'email' => 'limit@example.test',
-        'phone' => str_repeat('1', 255),
+        'phone' => str_repeat('1', 50),
         'tags' => str_repeat('t', 255),
     ], []);
 
@@ -584,7 +584,7 @@ test('a name, a phone and a tag name of exactly 255 characters are accepted, one
 
     expect($result['success'])->toBeTrue()
         ->and($contact->name)->toBe(str_repeat('é', 255))
-        ->and($contact->phone)->toBe(str_repeat('1', 255))
+        ->and($contact->phone)->toBe(str_repeat('1', 50))
         ->and(Tag::where('name', str_repeat('t', 255))->exists())->toBeTrue()
         ->and($this->service->processRow(['name' => str_repeat('n', 256), 'email' => 'over@example.test'], [])['success'])->toBeFalse();
 });
@@ -611,4 +611,42 @@ it('takes a long text of exactly 10,000 characters and fails the row at 10,001',
     expect($fits)->toBe(['success' => true, 'error' => null])
         ->and($emails())->toBe(['fits@example.test'])
         ->and(Contact::query()->sole()->custom_field_values)->toBe([$background->key => str_repeat('é', 10000)]);
+});
+
+it('takes a short value at its maximum and fails the row at one more', function (string $column, ?string $type, string $max) {
+    $fields = $type === null ? [] : [$column => CustomField::factory()->create(['organization_id' => $this->org->id, 'name' => $column, 'type' => $type, 'unique' => false, 'required' => false])];
+    $row = fn (string $email, string $value): array => ['name' => 'Jane', 'email' => $email, $column => $value];
+
+    $tooLong = $this->service->processRow($row('long@example.test', $max.mb_substr($max, -1)), $fields);
+
+    expect($tooLong)->toBe(['success' => false, 'error' => "The value of '{$column}' can't be longer than ".mb_strlen($max).' characters.'])
+        ->and(Contact::query()->count())->toBe(0);
+
+    $fits = $this->service->processRow($row('fits@example.test', $max), $fields);
+    $contact = Contact::query()->sole();
+
+    expect($fits)->toBe(['success' => true, 'error' => null])
+        ->and($type === null ? $contact->phone : $contact->custom_field_values[$fields[$column]->key])->toBe($max);
+})->with([
+    'a text field' => ['Nickname', 'text', str_repeat('é', 255)],
+    'a url field' => ['Link', 'url', 'https://example.com/'.str_repeat('a', 235)],
+    'a phone field' => ['Mobile', 'phone', str_repeat('1', 50)],
+    'the contact phone' => ['phone', null, str_repeat('1', 50)],
+]);
+
+it('measures what would be stored of a short value, not the cell', function () {
+    $mobile = CustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Mobile', 'type' => 'phone', 'unique' => false, 'required' => false]);
+    $nickname = CustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Nickname', 'type' => 'text', 'unique' => false, 'required' => false]);
+
+    $result = $this->service->processRow([
+        'name' => 'Jane',
+        'email' => 'stored@example.test',
+        'phone' => '  '.str_repeat('2', 50).'  ',
+        'Mobile' => implode(' ', str_split(str_repeat('1', 50))),
+        'Nickname' => '  '.str_repeat('é', 255).'  ',
+    ], ['Mobile' => $mobile, 'Nickname' => $nickname]);
+
+    expect($result)->toBe(['success' => true, 'error' => null])
+        ->and(Contact::query()->sole()->phone)->toBe(str_repeat('2', 50))
+        ->and(Contact::query()->sole()->custom_field_values)->toEqual([$mobile->key => str_repeat('1', 50), $nickname->key => str_repeat('é', 255)]);
 });

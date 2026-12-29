@@ -8,6 +8,7 @@ use App\Jobs\ProcessContactImportJob;
 use App\Jobs\SyncSegmentMembership;
 use App\Models\Address;
 use App\Models\Company;
+use App\Models\CompanyCustomField;
 use App\Models\Contact;
 use App\Models\CustomField;
 use App\Models\Organization;
@@ -527,21 +528,21 @@ it('tells in update modes that rows were kept when the import crashes', function
 });
 
 describe('values longer than their column', function () {
-    it('fails the row in update only and leaves the contact untouched, whatever the column', function (string $header, string $cells, string $column, string $letter) {
+    it('fails the row in update only and leaves the contact untouched, whatever the column', function (string $header, string $cells, string $letter, string $error) {
         $before = ($this->untouched)(($this->fresh)($this->ann));
         $csv = "{$header}\n".str_replace(['{A}', '{LONG}'], [(string) $this->ann->id, str_repeat($letter, 300)], $cells)."\n";
 
         $notification = ($this->update)($csv);
 
         expect($notification->data['body'])->toStartWith('Created: 0 | Updated: 0 | Failed: 1')
-            ->and($notification->data['body'])->toContain("Invalid value for field '{$column}': ".str_repeat($letter, 50).'...')
+            ->and($notification->data['body'])->toContain($error)
             ->and(($this->untouched)(($this->fresh)($this->ann)))->toBe($before)
             ->and(($this->tagNames)($this->ann))->toBe(['VIP']);
     })->with([
-        'name by email' => ['name,email', '{LONG},ann@example.test', 'name', 'n'],
-        'phone by email' => ['email,phone', 'ann@example.test,{LONG}', 'phone', '1'],
-        'tags by email' => ['email,tags', 'ann@example.test,{LONG}', 'tags', 't'],
-        'name by id' => ['id,name', '{A},{LONG}', 'name', 'n'],
+        'name by email' => ['name,email', '{LONG},ann@example.test', 'n', "Invalid value for field 'name': ".str_repeat('n', 50).'...'],
+        'phone by email' => ['email,phone', 'ann@example.test,{LONG}', '1', "The value of 'phone' can't be longer than 50 characters."],
+        'tags by email' => ['email,tags', 'ann@example.test,{LONG}', 't', "Invalid value for field 'tags': ".str_repeat('t', 50).'...'],
+        'name by id' => ['id,name', '{A},{LONG}', 'n', "Invalid value for field 'name': ".str_repeat('n', 50).'...'],
     ]);
 
     it('creates no tag when a tag cell of an update is too long', function () {
@@ -786,4 +787,188 @@ it('writes the cell of a text within the maximum, even when only line breaks or 
     'another line break' => ["a\r\nb", "a\nb", "a\nb"],
     'outer spaces dropped' => ["  ab \n", 'ab', 'ab'],
     'exactly 10,000 characters' => [str_repeat('a', 9998)."\r\n", str_repeat('a', 9998), str_repeat('a', 9998)],
+]);
+
+it('fails only the row with a too long short value, without repeating it', function (string $type, string $before, string $max) {
+    $field = CustomField::factory()->for($this->org)->create(['name' => 'Short', 'type' => $type, 'unique' => false]);
+    $this->ann->update(['custom_field_values' => [...$this->ann->custom_field_values, $field->key => $before]]);
+    $tooLong = $max.mb_substr($max, -1);
+
+    $notification = ($this->update)("name,email,phone,Short\n,ann@example.test,+33 9 99,{$tooLong}\n,bob@example.test,+33 8 88,{$max}\n");
+
+    expect($notification->data['body'])->toStartWith('Created: 0 | Updated: 1 | Failed: 1')
+        ->toContain("Row 1: The value of 'Short' can't be longer than ".mb_strlen($max).' characters.')
+        ->not->toContain(mb_substr($max, -3))
+        ->and(($this->fresh)($this->ann)->phone)->toBe('+33 1 11')
+        ->and(($this->fresh)($this->ann)->custom_field_values[$field->key])->toBe($before)
+        ->and(($this->fresh)($this->bob)->phone)->toBe('+33 8 88')
+        ->and(($this->fresh)($this->bob)->custom_field_values[$field->key])->toBe($max);
+})->with([
+    'a text field' => ['text', 'before', str_repeat('é', 255)],
+    'a url field' => ['url', 'https://before.test', 'https://example.com/'.str_repeat('a', 235)],
+    'a phone field' => ['phone', '123', str_repeat('1', 50)],
+]);
+
+it('fails only the row with a too long contact phone, without repeating it', function () {
+    $tooLong = str_repeat('1', 51);
+    $max = str_repeat('2', 50);
+
+    $notification = ($this->update)("name,email,phone\nAnn New,ann@example.test,{$tooLong}\nBob New,bob@example.test,{$max}\n");
+
+    expect($notification->data['body'])->toStartWith('Created: 0 | Updated: 1 | Failed: 1')
+        ->toContain("Row 1: The value of 'phone' can't be longer than 50 characters.")
+        ->not->toContain('111')
+        ->and(($this->fresh)($this->ann)->only(['name', 'phone']))->toBe(['name' => 'Ann Old', 'phone' => '+33 1 11'])
+        ->and(($this->fresh)($this->bob)->only(['name', 'phone']))->toBe(['name' => 'Bob New', 'phone' => $max]);
+});
+
+it('applies the maximum of a short value to both kinds of row in create and update', function (string $column, string $max) {
+    CustomField::factory()->for($this->org)->create(['name' => 'Short', 'type' => 'text', 'unique' => false]);
+    $tooLong = $max.mb_substr($max, -1);
+    $before = ($this->untouched)($this->ann);
+
+    $notification = ($this->upsert)("name,email,{$column}\nAnn New,ann@example.test,{$tooLong}\nNew,new@example.test,{$tooLong}\n");
+
+    expect($notification->data['body'])->toStartWith('Created: 0 | Updated: 0 | Failed: 2')
+        ->and(($this->untouched)(($this->fresh)($this->ann)))->toEqual($before)
+        ->and(($this->count)())->toBe(2);
+})->with([
+    'a text field' => ['Short', str_repeat('é', 255)],
+    'the contact phone' => ['phone', str_repeat('1', 50)],
+]);
+
+it('applies the maximum to the company fields of an existing contact that names a new company', function () {
+    $field = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Code', 'type' => 'text', 'unique' => false, 'order' => 1]);
+    $nova = fn (): ?Company => Company::forOrganization($this->org->id)->where('name', 'Nova')->first();
+    $before = ($this->untouched)($this->ann);
+    $row = fn (string $value): string => "name,email,company,company: Code\nAnn New,ann@example.test,Nova,{$value}\n";
+
+    $notification = ($this->update)($row(str_repeat('é', 256)));
+
+    expect($notification->data['body'])->toStartWith('Created: 0 | Updated: 0 | Failed: 1')
+        ->toContain("Row 1: The value of 'company: Code' can't be longer than 255 characters.")
+        ->and($nova())->toBeNull()
+        ->and(($this->untouched)(($this->fresh)($this->ann)))->toEqual($before)
+        ->and(($this->companyNames)($this->ann))->toBe([]);
+
+    ($this->update)($row(str_repeat('é', 255)));
+
+    expect($nova()->custom_field_values)->toBe([$field->key => str_repeat('é', 255)])
+        ->and(($this->companyNames)($this->ann))->toBe(['Nova']);
+});
+
+it('imports a longer stored short value again and leaves it as it is', function (string $type, string $stored, string $cell) {
+    $field = CustomField::factory()->for($this->org)->create(['name' => 'Short', 'type' => $type, 'unique' => false]);
+    $this->ann->update(['custom_field_values' => [...$this->ann->custom_field_values, $field->key => $stored]]);
+
+    $notification = ($this->update)("name,email,phone,Short\n,ann@example.test,+33 9 99,\"{$cell}\"\n");
+
+    expect($notification->data['body'])->toBe('Created: 0 | Updated: 1 | Failed: 0')
+        ->and(($this->fresh)($this->ann)->phone)->toBe('+33 9 99')
+        ->and(($this->fresh)($this->ann)->custom_field_values[$field->key])->toBe($stored);
+})->with([
+    'a text with outer spaces' => ['text', '  '.str_repeat('a', 300).' ', str_repeat('a', 300)],
+    'a phone sent with spaces' => ['phone', str_repeat('1', 51), implode(' ', str_split(str_repeat('1', 51)))],
+    'a url' => ['url', 'https://example.com/'.str_repeat('a', 300), 'https://example.com/'.str_repeat('a', 300)],
+]);
+
+it('fails a row that edits a longer stored short value', function (string $type, string $stored, string $cell, int $max) {
+    $field = CustomField::factory()->for($this->org)->create(['name' => 'Short', 'type' => $type, 'unique' => false]);
+    $this->ann->update(['custom_field_values' => [...$this->ann->custom_field_values, $field->key => $stored]]);
+
+    $notification = ($this->update)("name,email,phone,Short\n,ann@example.test,+33 9 99,{$cell}\n");
+
+    expect($notification->data['body'])->toContain("Row 1: The value of 'Short' can't be longer than {$max} characters.")
+        ->and(($this->fresh)($this->ann)->phone)->toBe('+33 1 11')
+        ->and(($this->fresh)($this->ann)->custom_field_values[$field->key])->toBe($stored);
+})->with([
+    'a shorter text' => ['text', str_repeat('a', 300), str_repeat('a', 299), 255],
+    'a longer phone' => ['phone', str_repeat('1', 51), str_repeat('1', 52), 50],
+]);
+
+it('writes the cell of a short text within the maximum that only lost a space', function () {
+    $field = CustomField::factory()->for($this->org)->create(['name' => 'Short', 'type' => 'text', 'unique' => false]);
+    $this->ann->update(['custom_field_values' => [...$this->ann->custom_field_values, $field->key => ' ab ']]);
+
+    $notification = ($this->update)("name,email,Short\n,ann@example.test,ab\n");
+
+    expect($notification->data['body'])->toBe('Created: 0 | Updated: 1 | Failed: 0')
+        ->and(($this->fresh)($this->ann)->custom_field_values[$field->key])->toBe('ab');
+});
+
+it('measures the digits of a phone cell for a contact with no stored value', function () {
+    $field = CustomField::factory()->for($this->org)->create(['name' => 'Short', 'type' => 'phone', 'unique' => false]);
+    $cell = implode(' ', str_split(str_repeat('1', 50)));
+
+    $notification = ($this->update)("name,email,Short\n,bob@example.test,{$cell}\n");
+
+    expect($notification->data['body'])->toBe('Created: 0 | Updated: 1 | Failed: 0')
+        ->and(($this->fresh)($this->bob)->custom_field_values[$field->key])->toBe(str_repeat('1', 50));
+});
+
+it('imports a longer stored contact phone again and keeps its spaces', function () {
+    $stored = ' '.str_repeat('1', 51).' ';
+    $this->ann->update(['phone' => $stored]);
+
+    expect(($this->fresh)($this->ann)->phone)->toBe($stored);
+
+    $notification = ($this->update)("name,email,phone\nAnn New,ann@example.test,".str_repeat('1', 51)."\n");
+
+    expect($notification->data['body'])->toBe('Created: 0 | Updated: 1 | Failed: 0')
+        ->and(($this->fresh)($this->ann)->only(['name', 'phone']))->toBe(['name' => 'Ann New', 'phone' => $stored]);
+});
+
+it('fails a row that edits a longer stored contact phone', function () {
+    $stored = str_repeat('1', 51);
+    $this->ann->update(['phone' => $stored]);
+
+    $notification = ($this->update)("name,email,phone\nAnn New,ann@example.test,".str_repeat('1', 52)."\n");
+
+    expect($notification->data['body'])->toContain("Row 1: The value of 'phone' can't be longer than 50 characters.")
+        ->and(($this->fresh)($this->ann)->only(['name', 'phone']))->toBe(['name' => 'Ann Old', 'phone' => $stored]);
+});
+
+it('writes a contact phone within the maximum that only lost a space', function () {
+    $this->ann->update(['phone' => ' +33 1 11']);
+
+    expect(($this->fresh)($this->ann)->phone)->toBe(' +33 1 11');
+
+    ($this->update)("name,email,phone\n,ann@example.test,+33 1 11\n");
+
+    expect(($this->fresh)($this->ann)->phone)->toBe('+33 1 11');
+});
+
+it('clears a longer stored contact phone with a dash', function () {
+    $this->ann->update(['phone' => str_repeat('1', 51)]);
+
+    $notification = ($this->update)("name,email,phone\n,ann@example.test,-\n");
+
+    expect($notification->data['body'])->toBe('Created: 0 | Updated: 1 | Failed: 0')
+        ->and(($this->fresh)($this->ann)->phone)->toBeNull();
+});
+
+it('takes back an exported file holding longer short values', function (ExportFormat $format) {
+    $text = CustomField::factory()->for($this->org)->create(['name' => 'Life, so far', 'type' => 'text', 'unique' => false]);
+    $url = CustomField::factory()->for($this->org)->create(['name' => 'Home page', 'type' => 'url', 'unique' => false]);
+    $phone = CustomField::factory()->for($this->org)->create(['name' => 'Other phone', 'type' => 'phone', 'unique' => false]);
+    $values = [
+        $text->key => ($format === ExportFormat::Xlsx ? '=' : '').str_repeat('é', 300),
+        $url->key => 'https://example.com/'.str_repeat('a', 300),
+        $phone->key => str_repeat('1', 51),
+    ];
+    $this->ann->update(['phone' => str_repeat('2', 51), 'custom_field_values' => $values]);
+    $path = 'contact-imports/round-trip-short.'.$format->value;
+    Storage::disk('local')->makeDirectory('contact-imports');
+    app(TenantContext::class)->run($this->org->id, fn (): int => (new ContactExportWriter(collect([$text, $url, $phone])))
+        ->write(Storage::disk('local')->path($path), $format, [[$this->ann->fresh()->load(['tags', 'companies', 'owner'])]]));
+    DatabaseNotification::query()->delete();
+
+    ProcessContactImportJob::dispatchSync($path, $this->org->id, $this->user->id, ImportMode::UpdateOnly);
+
+    expect(DatabaseNotification::where('notifiable_id', $this->user->id)->sole()->data['body'])->toStartWith('Created: 0 | Updated: 1 | Failed: 0')
+        ->and(($this->fresh)($this->ann)->phone)->toBe(str_repeat('2', 51))
+        ->and(($this->fresh)($this->ann)->custom_field_values)->toEqual($values);
+})->with([
+    'a CSV file' => [ExportFormat::Csv],
+    'an xlsx file' => [ExportFormat::Xlsx],
 ]);

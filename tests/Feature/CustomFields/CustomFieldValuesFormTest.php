@@ -13,7 +13,7 @@ use App\Models\Contact;
 use App\Models\CustomField;
 use App\Models\Organization;
 use App\Models\User;
-use App\Support\CustomFields\LongTextLimit;
+use App\Support\TextLengthLimit;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Field;
@@ -995,10 +995,140 @@ test('a text within the maximum is stored as sent, even when only line breaks or
 
 test('the long text limit leaves an edited value and the other field types alone', function () {
     $tooLong = str_repeat('a', 10001);
-    $text = CustomField::factory()->make(['type' => 'text']);
+    $select = CustomField::factory()->make(['type' => 'select']);
+    $max = TextLengthLimit::LONG_TEXT;
 
-    expect(LongTextLimit::keptValue($tooLong, 'old'))->toBe($tooLong)
-        ->and(LongTextLimit::keptValue($tooLong, null))->toBe($tooLong)
-        ->and(LongTextLimit::keptValue(['seo'], ['ads']))->toBe(['seo'])
-        ->and(LongTextLimit::importError($text, 'Nickname', $tooLong))->toBeNull();
+    expect(TextLengthLimit::keptValue($tooLong, $max, 'old'))->toBe($tooLong)
+        ->and(TextLengthLimit::keptValue($tooLong, $max, null))->toBe($tooLong)
+        ->and(TextLengthLimit::keptValue(['seo'], $max, ['ads']))->toBe(['seo'])
+        ->and(TextLengthLimit::importError('Nickname', $tooLong, TextLengthLimit::forField($select)))->toBeNull();
 });
+
+test('the maximum of each custom field type', function (string $model, string $type, ?int $max) {
+    expect(TextLengthLimit::forField($model::factory()->make(['type' => $type])))->toBe($max);
+})->with(['contact field' => CustomField::class, 'company field' => CompanyCustomField::class])->with([
+    'text' => ['text', 255],
+    'url' => ['url', 255],
+    'phone' => ['phone', 50],
+    'textarea' => ['textarea', 10000],
+    'email' => ['email', null],
+    'number' => ['number', null],
+    'date' => ['date', null],
+    'select' => ['select', null],
+    'multiselect' => ['multiselect', null],
+    'boolean' => ['boolean', null],
+    'money' => ['money', null],
+]);
+
+dataset('short custom field maximums', [
+    'text' => ['text', str_repeat('é', 255)],
+    'url' => ['url', 'https://example.com/'.str_repeat('a', 235)],
+    'phone' => ['phone', str_repeat('1', 50)],
+]);
+
+test('a short value takes its exact maximum and refuses one more', function (string $owner, string $type, string $max) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Nickname', 'type' => $type]);
+    $tooLong = $max.mb_substr($max, -1);
+    $create = fn (string $value): Testable => addCustomFieldsToForm(Livewire::test($owner->createPage)->fillForm($owner->formData()), [$field->key])
+        ->fillForm([...$owner->formData(), ...customFieldValuesFormState([$field->key => $value])])
+        ->call('create');
+
+    $create($max)->assertHasNoFormErrors();
+
+    expect($owner->latestRecord()->custom_field_values)->toBe([$field->key => $max]);
+
+    $before = DB::table($owner->table)->count();
+    $page = $create($tooLong)->assertSet("data.custom_field_values.{$field->key}", $tooLong);
+
+    expect($page->errors()->getMessages())->toBe(["data.custom_field_values.{$field->key}" => ['The Nickname field must not be greater than '.mb_strlen($max).' characters.']])
+        ->and(DB::table($owner->table)->count())->toBe($before);
+})->with('owners')->with('short custom field maximums');
+
+test('a short value has no maxlength attribute, so the browser cuts nothing', function (string $owner) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $maxLengths = ['text' => null, 'url' => null, 'phone' => null, 'email' => 255];
+    $fields = collect($maxLengths)->map(fn (?int $maxLength, string $type): CustomField|CompanyCustomField => $owner->field(['name' => ucfirst($type), 'type' => $type]));
+    $record = $owner->record($fields->mapWithKeys(fn (CustomField|CompanyCustomField $field): array => [$field->key => 'x'])->all());
+    $page = Livewire::test($owner->editPage, ['record' => $record->getKey()]);
+
+    foreach ($maxLengths as $type => $maxLength) {
+        $page->assertFormFieldExists("custom_field_values.{$fields[$type]->key}", fn (TextInput $component): bool => $component->getMaxLength() === $maxLength);
+    }
+})->with('owners');
+
+test('a longer stored short value left alone does not block the record', function (string $owner, string $type, string $max) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Nickname', 'type' => $type]);
+    $stored = $max.mb_substr($max, -1);
+    $record = $owner->record([$field->key => $stored]);
+
+    Livewire::test($owner->editPage, ['record' => $record->getKey()])
+        ->fillForm(['name' => 'Renamed'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($record->fresh()->name)->toBe('Renamed')
+        ->and($record->fresh()->custom_field_values)->toBe([$field->key => $stored]);
+})->with('owners')->with('short custom field maximums');
+
+test('a longer stored short text sent back without its outer spaces keeps its bytes', function (string $owner) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Nickname']);
+    $stored = '  '.str_repeat('a', 300).' ';
+    $record = $owner->record([$field->key => $stored]);
+
+    Livewire::test($owner->editPage, ['record' => $record->getKey()])
+        ->fillForm(customFieldValuesFormState([$field->key => str_repeat('a', 300)]))
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($record->fresh()->custom_field_values)->toBe([$field->key => $stored]);
+})->with('owners');
+
+test('a longer stored short text that is edited must fit the maximum', function (string $owner) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Nickname']);
+    $stored = str_repeat('a', 300);
+    $record = $owner->record([$field->key => $stored]);
+
+    $page = Livewire::test($owner->editPage, ['record' => $record->getKey()])
+        ->fillForm(customFieldValuesFormState([$field->key => str_repeat('a', 299)]))
+        ->call('save');
+
+    expect($page->errors()->get("data.custom_field_values.{$field->key}"))->toBe(['The Nickname field must not be greater than 255 characters.'])
+        ->and($record->fresh()->custom_field_values)->toBe([$field->key => $stored]);
+})->with('owners');
+
+test('a longer stored short text can be shortened or cleared', function (string $owner, ?string $sent, array $expected) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Nickname']);
+    $record = $owner->record([$field->key => str_repeat('a', 300)]);
+
+    Livewire::test($owner->editPage, ['record' => $record->getKey()])
+        ->fillForm(customFieldValuesFormState([$field->key => $sent]))
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect(array_values($record->fresh()->custom_field_values))->toBe($expected);
+})->with('owners')->with([
+    'shortened' => ['short', ['short']],
+    'cleared' => [null, []],
+]);
+
+test('a short text within the maximum that only gains or loses a space is saved as sent', function (string $owner, string $stored, string $sent) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Nickname']);
+    $record = $owner->record([$field->key => $stored]);
+
+    Livewire::test($owner->editPage, ['record' => $record->getKey()])
+        ->fillForm(customFieldValuesFormState([$field->key => $sent]))
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($record->fresh()->custom_field_values)->toBe([$field->key => $sent]);
+})->with('owners')->with([
+    'gains a space' => ['ab', 'ab '],
+    'loses a space' => [' ab', 'ab'],
+    'gains a space up to the maximum' => [str_repeat('a', 254), str_repeat('a', 254).' '],
+]);

@@ -2,13 +2,14 @@
 
 namespace App\Filament\Support\CustomFields;
 
+use App\Filament\Support\LimitedLength;
 use App\Models\Company;
 use App\Models\CompanyCustomField;
 use App\Models\Contact;
 use App\Models\CustomField;
-use App\Support\CustomFields\LongTextLimit;
 use App\Support\MoneyLimit;
 use App\Support\Tenancy\CurrentOrganization;
+use App\Support\TextLengthLimit;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
@@ -176,13 +177,10 @@ class CustomFieldValuesSection
     {
         $component = match ($field->type) {
             'email' => TextInput::make($field->key)->email()->maxLength(255),
-            'url' => TextInput::make($field->key)->url()->maxLength(255),
-            'phone' => TextInput::make($field->key)->tel()->maxLength(50),
+            'url' => TextInput::make($field->key)->url(),
+            'phone' => TextInput::make($field->key)->tel(),
             'number' => TextInput::make($field->key)->numeric(),
-            'textarea' => Textarea::make($field->key)
-                ->rows(3)
-                ->rules([static::longTextRule($field)])
-                ->dehydrateStateUsing(fn (mixed $state, ?Model $record): mixed => LongTextLimit::keptValue($state, static::storedValue($record, $field))),
+            'textarea' => Textarea::make($field->key)->rows(3),
             'date' => DatePicker::make($field->key),
             'select' => Select::make($field->key)
                 ->options(fn (?Model $record): array => static::optionsWithRemovedValues($field, $record)),
@@ -203,8 +201,14 @@ class CustomFieldValuesSection
                     'max' => "The amount can't be more than 99,999,999.99.",
                 ])
                 ->dehydrateStateUsing(fn (mixed $state): ?string => blank($state) ? null : number_format((float) $state, 2, '.', '')),
-            default => TextInput::make($field->key)->maxLength(255),
+            default => TextInput::make($field->key),
         };
+
+        $maxLength = TextLengthLimit::forField($field);
+
+        if ($maxLength !== null) {
+            LimitedLength::apply($component, $maxLength, fn (?Model $record): mixed => static::storedValue($record, $field));
+        }
 
         $component
             ->label($field->name)
@@ -256,18 +260,6 @@ class CustomFieldValuesSection
                 )));
                 $set($field->key, null);
             });
-    }
-
-    /**
-     * Refuses a value above the maximum of a long text, unless it is the longer value the edited record already stores.
-     */
-    protected static function longTextRule(CustomField|CompanyCustomField $field): Closure
-    {
-        return fn (?Model $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($field, $record): void {
-            if (LongTextLimit::isExceeded($value, static::storedValue($record, $field))) {
-                $fail('The :attribute field must not be greater than '.number_format(LongTextLimit::MAX_CHARACTERS).' characters.');
-            }
-        };
     }
 
     protected static function storedValue(?Model $record, CustomField|CompanyCustomField $field): mixed

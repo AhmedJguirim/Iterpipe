@@ -144,3 +144,17 @@ it('applies the maximum of a long text in the modal', function (string $page) {
     'from the create page' => [CreateContact::class],
     'from the edit page of a contact storing a longer value under the same key' => [EditContact::class],
 ]);
+
+it('applies the maximum of a short value to a required company field', function () {
+    $code = CompanyCustomField::factory()->required()->create(['organization_id' => $this->org->id, 'name' => 'Code', 'type' => 'text', 'unique' => false, 'order' => 3]);
+    $data = fn (string $value): array => ['name' => 'Nova Ltd', 'custom_field_values' => [$this->tier->key => 'opt1', $code->key => $value]];
+
+    $page = ($this->createOption)($data(str_repeat('é', 256)))->assertHasActionErrors(['custom_field_values.'.$code->key]);
+
+    expect($page->errors()->get('mountedActions.0.data.custom_field_values.'.$code->key))->toBe(['The Code field must not be greater than 255 characters.'])
+        ->and(($this->novaCount)())->toBe(0);
+
+    ($this->createOption)($data(str_repeat('é', 255)))->assertHasNoActionErrors();
+
+    expect(($this->nova)()->custom_field_values)->toEqual([$this->tier->key => 'opt1', $code->key => str_repeat('é', 255)]);
+});

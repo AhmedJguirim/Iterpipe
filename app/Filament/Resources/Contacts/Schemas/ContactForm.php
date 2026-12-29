@@ -11,6 +11,7 @@ use App\Filament\Resources\Companies\Schemas\CompanyForm;
 use App\Filament\Resources\CompanyTypes\Schemas\CompanyTypeForm;
 use App\Filament\Support\AbilityCheck;
 use App\Filament\Support\CustomFields\CustomFieldValuesSection;
+use App\Filament\Support\LimitedLength;
 use App\Filament\Support\RecordKeyField;
 use App\Models\Company;
 use App\Models\CompanyType;
@@ -21,6 +22,7 @@ use App\Services\Owners\OwnerOptions;
 use App\Support\MergedRecordText;
 use App\Support\NotificationText;
 use App\Support\Tenancy\CurrentOrganization;
+use App\Support\TextLengthLimit;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -31,6 +33,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 
@@ -69,8 +72,7 @@ class ContactForm
                     ->default(ContactStatus::Lead)
                     ->placeholder('Select status...'),
 
-                TextInput::make('phone')
-                    ->maxLength(50)
+                LimitedLength::apply(TextInput::make('phone'), TextLengthLimit::PHONE, fn (?Model $record): ?string => $record instanceof Contact ? $record->phone : null)
                     ->nullable()
                     ->live(onBlur: true)
                     ->hint(fn (Get $get, ?Contact $record): ?string => static::samePhoneHint($get, $record))

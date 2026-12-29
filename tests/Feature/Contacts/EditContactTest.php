@@ -9,6 +9,7 @@ use App\Models\Tag;
 use App\Models\User;
 use Filament\Actions\DeleteAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\TextInput;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -274,4 +275,56 @@ test('editing a contact keeps its own email without a merged contact error', fun
         ->fillForm(['email' => 'ada@example.test'])
         ->call('save')
         ->assertHasNoFormErrors();
+});
+
+test('a longer stored contact phone passes only while it is unchanged', function () {
+    $stored = ' '.str_repeat('1', 51).' ';
+    $contact = Contact::factory()->create(['organization_id' => $this->org->id, 'name' => 'Alice', 'phone' => $stored]);
+    $save = fn (array $data) => Livewire::test(EditContact::class, ['record' => $contact->id])
+        ->fillForm($data)
+        ->call('save');
+
+    expect($contact->fresh()->phone)->toBe($stored);
+
+    $save(['name' => 'Renamed'])->assertHasNoFormErrors();
+
+    expect($contact->fresh()->only(['name', 'phone']))->toBe(['name' => 'Renamed', 'phone' => $stored]);
+
+    $save(['phone' => str_repeat('1', 51)])->assertHasNoFormErrors();
+
+    expect($contact->fresh()->phone)->toBe($stored);
+
+    $page = $save(['phone' => str_repeat('1', 52)]);
+
+    expect($page->errors()->getMessages())->toBe(['data.phone' => ['The phone field must not be greater than 50 characters.']])
+        ->and($contact->fresh()->phone)->toBe($stored);
+});
+
+test('a contact phone within the maximum that only gains a space is saved as sent', function () {
+    $contact = Contact::factory()->create(['organization_id' => $this->org->id, 'phone' => '+33 1 11']);
+
+    Livewire::test(EditContact::class, ['record' => $contact->id])
+        ->fillForm(['phone' => '+33 1 11 '])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($contact->fresh()->phone)->toBe('+33 1 11 ');
+});
+
+test('the contact phone input has no maxlength attribute on the edit form', function () {
+    $contact = Contact::factory()->create(['organization_id' => $this->org->id]);
+
+    Livewire::test(EditContact::class, ['record' => $contact->id])
+        ->assertFormFieldExists('phone', fn (TextInput $component): bool => $component->getMaxLength() === null);
+});
+
+test('a forged list sent as the contact phone is refused and the stored phone stays', function () {
+    $contact = Contact::factory()->create(['organization_id' => $this->org->id, 'phone' => '+33 1 11']);
+
+    Livewire::test(EditContact::class, ['record' => $contact->id])
+        ->set('data.phone', [str_repeat('1', 60)])
+        ->call('save')
+        ->assertHasFormErrors(['phone']);
+
+    expect($contact->fresh()->phone)->toBe('+33 1 11');
 });

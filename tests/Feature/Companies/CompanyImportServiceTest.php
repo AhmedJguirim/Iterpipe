@@ -261,3 +261,36 @@ it('takes a long text of exactly 10,000 characters and fails the row at 10,001',
     expect($fits['success'])->toBeTrue()
         ->and(($this->companyNamed)('Nova')->custom_field_values)->toBe([$background->key => str_repeat('é', 10000)]);
 });
+
+it('takes a short value at its maximum and fails the row at one more', function (string $type, string $max) {
+    $field = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Short', 'type' => $type, 'unique' => false, 'required' => false, 'order' => 2]);
+    $service = new CompanyImportService($this->org->id);
+
+    $tooLong = ($this->importRow)(['name' => 'Nova', 'Short' => $max.mb_substr($max, -1)], $service);
+
+    expect($tooLong)->toBe(['success' => false, 'error' => "The value of 'Short' can't be longer than ".mb_strlen($max).' characters.'])
+        ->and(($this->companyNamed)('Nova'))->toBeNull();
+
+    $fits = ($this->importRow)(['name' => 'Nova', 'Short' => $max], $service);
+
+    expect($fits)->toBe(['success' => true, 'error' => null])
+        ->and(($this->companyNamed)('Nova')->custom_field_values)->toBe([$field->key => $max]);
+})->with([
+    'a text field' => ['text', str_repeat('é', 255)],
+    'a url field' => ['url', 'https://example.com/'.str_repeat('a', 235)],
+    'a phone field' => ['phone', str_repeat('1', 50)],
+]);
+
+it('measures what would be stored of a short value, not the cell', function () {
+    $mobile = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Mobile', 'type' => 'phone', 'unique' => false, 'order' => 2]);
+    $nickname = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Nickname', 'type' => 'text', 'unique' => false, 'order' => 3]);
+
+    $result = ($this->importRow)([
+        'name' => 'Nova',
+        'Mobile' => implode(' ', str_split(str_repeat('1', 50))),
+        'Nickname' => '  '.str_repeat('é', 255).'  ',
+    ], new CompanyImportService($this->org->id));
+
+    expect($result)->toBe(['success' => true, 'error' => null])
+        ->and(($this->companyNamed)('Nova')->custom_field_values)->toEqual([$mobile->key => str_repeat('1', 50), $nickname->key => str_repeat('é', 255)]);
+});

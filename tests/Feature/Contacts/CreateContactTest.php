@@ -11,6 +11,7 @@ use App\Models\Tag;
 use App\Models\User;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\TextInput;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -365,4 +366,21 @@ test('a forged lead source keeps the label as shown in the validation message', 
 
     expect($page->errors()->get('data.lead_source'))->toContain('The selected Lead Source is invalid.')
         ->and(Contact::query()->where('name', 'Jane Forged')->exists())->toBeFalse();
+});
+
+test('the contact phone takes exactly 50 characters and refuses one more', function () {
+    $create = fn (string $email, string $phone) => Livewire::test(CreateContact::class)
+        ->fillForm(['name' => 'Phone', 'email' => $email, 'phone' => $phone])
+        ->call('create');
+
+    $create('max@example.test', str_repeat('1', 50))->assertHasNoFormErrors();
+    $page = $create('over@example.test', str_repeat('1', 51))->assertSet('data.phone', str_repeat('1', 51));
+
+    expect($page->errors()->getMessages())->toBe(['data.phone' => ['The phone field must not be greater than 50 characters.']])
+        ->and(Contact::query()->pluck('phone', 'email')->all())->toBe(['max@example.test' => str_repeat('1', 50)]);
+});
+
+test('the contact phone input has no maxlength attribute on the create form', function () {
+    Livewire::test(CreateContact::class)
+        ->assertFormFieldExists('phone', fn (TextInput $component): bool => $component->getMaxLength() === null);
 });

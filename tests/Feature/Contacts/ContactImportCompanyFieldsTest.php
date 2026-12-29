@@ -384,3 +384,40 @@ it('takes a long company text of exactly 10,000 characters and fails the row at 
     expect(($this->nova)()->custom_field_values)->toBe([$background->key => str_repeat('é', 10000)])
         ->and(($this->contactCount)())->toBe(1);
 });
+
+it('takes a short company value at its maximum and fails the row at one more', function (string $type, string $max) {
+    $field = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Short', 'type' => $type, 'unique' => false, 'order' => 3]);
+    $row = fn (string $value): array => ['name' => 'Ann', 'email' => 'ann@x.test', 'company' => 'Nova', 'company: Short' => $value];
+    $service = new ContactImportService($this->org->id);
+
+    $tooLong = $service->processRow($row($max.mb_substr($max, -1)), []);
+
+    expect($tooLong)->toBe(['success' => false, 'error' => "The value of 'company: Short' can't be longer than ".mb_strlen($max).' characters.'])
+        ->and(($this->companyCount)())->toBe(0)
+        ->and(($this->contactCount)())->toBe(0);
+
+    $fits = $service->processRow($row($max), []);
+
+    expect($fits)->toBe(['success' => true, 'error' => null])
+        ->and(($this->nova)()->custom_field_values)->toBe([$field->key => $max]);
+})->with([
+    'a text field' => ['text', str_repeat('é', 255)],
+    'a url field' => ['url', 'https://example.com/'.str_repeat('a', 235)],
+    'a phone field' => ['phone', str_repeat('1', 50)],
+]);
+
+it('measures what would be stored of a short company value, not the cell', function () {
+    $mobile = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Mobile', 'type' => 'phone', 'unique' => false, 'order' => 3]);
+    $nickname = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Nickname', 'type' => 'text', 'unique' => false, 'order' => 4]);
+
+    $result = (new ContactImportService($this->org->id))->processRow([
+        'name' => 'Ann',
+        'email' => 'ann@x.test',
+        'company' => 'Nova',
+        'company: Mobile' => implode(' ', str_split(str_repeat('1', 50))),
+        'company: Nickname' => '  '.str_repeat('é', 255).'  ',
+    ], []);
+
+    expect($result)->toBe(['success' => true, 'error' => null])
+        ->and(($this->nova)()->custom_field_values)->toEqual([$mobile->key => str_repeat('1', 50), $nickname->key => str_repeat('é', 255)]);
+});

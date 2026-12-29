@@ -20,8 +20,8 @@ use App\Services\Companies\CompanyMatcher;
 use App\Services\Imports\ImportCellParser;
 use App\Services\Owners\ImportOwnerResolver;
 use App\Support\CsvDialect;
-use App\Support\CustomFields\LongTextLimit;
 use App\Support\MergedRecordText;
+use App\Support\TextLengthLimit;
 use DateTimeInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
@@ -70,7 +70,7 @@ class ContactImportService
     /** The length of the `companies.name` and `companies.website` columns. */
     private const COMPANY_TEXT_MAX_LENGTH = 255;
 
-    /** The length of the `contacts.name`, `contacts.phone` and `tags.name` columns. */
+    /** The length of the `contacts.name` and `tags.name` columns. */
     private const TEXT_MAX_LENGTH = 255;
 
     /** The record id column of an exported file; read by the update modes of the import. */
@@ -373,7 +373,7 @@ class ContactImportService
 
         $phone = trim($row['phone'] ?? '') ?: null;
 
-        $tooLong = $this->textTooLongError('name', $name) ?? $this->textTooLongError('phone', (string) $phone);
+        $tooLong = $this->textTooLongError('name', $name) ?? TextLengthLimit::importError('phone', $phone, TextLengthLimit::PHONE);
 
         if ($tooLong !== null) {
             return ['success' => false, 'error' => $tooLong];
@@ -438,7 +438,7 @@ class ContactImportService
                 return ['success' => false, 'error' => "Invalid value for field '{$fieldName}': {$rawValue}"];
             }
 
-            $tooLong = LongTextLimit::importError($field, $fieldName, $value);
+            $tooLong = TextLengthLimit::importError($fieldName, $value, TextLengthLimit::forField($field));
 
             if ($tooLong !== null) {
                 return ['success' => false, 'error' => $tooLong];
@@ -815,14 +815,14 @@ class ContactImportService
         }
 
         $phone = trim((string) ($row['phone'] ?? ''));
-        $phoneError = $this->textTooLongError('phone', $phone);
+        $phoneError = TextLengthLimit::importError('phone', $phone, TextLengthLimit::PHONE, $contact->phone);
 
         if ($phoneError !== null) {
             return ['attributes' => [], 'error' => $phoneError];
         }
 
         if ($phone !== '') {
-            $attributes['phone'] = $phone === '-' ? null : $phone;
+            $attributes['phone'] = $phone === '-' ? null : TextLengthLimit::keptValue($phone, TextLengthLimit::PHONE, $contact->phone);
         }
 
         foreach (['status' => ContactStatus::class, 'lead source' => LeadSource::class] as $column => $enumClass) {
@@ -928,13 +928,14 @@ class ContactImportService
             }
 
             $stored = $contact->customFieldValue($field->key);
-            $tooLong = LongTextLimit::importError($field, $fieldName, $value, $stored);
+            $maxLength = TextLengthLimit::forField($field);
+            $tooLong = TextLengthLimit::importError($fieldName, $value, $maxLength, $stored);
 
             if ($tooLong !== null) {
                 return ['values' => [], 'error' => $tooLong];
             }
 
-            $value = LongTextLimit::keptValue($value, $stored);
+            $value = TextLengthLimit::keptValue($value, $maxLength, $stored);
 
             if ($field->unique && $this->customFieldValueTakenByAnother($contact, $field, $value)) {
                 return ['values' => [], 'error' => "Duplicate value for unique field '{$field->name}'."];
@@ -1091,7 +1092,7 @@ class ContactImportService
                 return $this->companyDetailsError("Invalid value for field '{$column}': {$rawValue}");
             }
 
-            $tooLong = LongTextLimit::importError($field, $column, $value);
+            $tooLong = TextLengthLimit::importError($column, $value, TextLengthLimit::forField($field));
 
             if ($tooLong !== null) {
                 return $this->companyDetailsError($tooLong);
