@@ -158,3 +158,16 @@ it('applies the maximum of a short value to a required company field', function 
 
     expect(($this->nova)()->custom_field_values)->toEqual([$this->tier->key => 'opt1', $code->key => str_repeat('é', 255)]);
 });
+
+it('gives the inline create no format exception, even for a value the contact stores under the same key', function (string $type, string $stored, string $message) {
+    $thing = CompanyCustomField::factory()->required()->create(['organization_id' => $this->org->id, 'name' => 'Thing', 'type' => $type, 'unique' => false, 'order' => 3]);
+    $ann = Contact::factory()->create(['organization_id' => $this->org->id, 'custom_field_values' => [$thing->key => $stored]]);
+
+    $page = ($this->createOption)(['name' => 'Nova Ltd', 'custom_field_values' => [$this->tier->key => 'opt1', $thing->key => $stored]], EditContact::class, ['record' => $ann->id]);
+
+    expect($page->errors()->getMessages())->toBe(['mountedActions.0.data.custom_field_values.'.$thing->key => [$message]])
+        ->and(($this->novaCount)())->toBe(0);
+})->with([
+    'URL' => ['url', 'foo://bar', 'The Thing field must be a valid URL.'],
+    'phone' => ['phone', '+33612+44', 'The Thing field format is invalid.'],
+]);

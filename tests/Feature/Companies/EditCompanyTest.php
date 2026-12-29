@@ -13,6 +13,8 @@ use Filament\Actions\DeleteAction;
 use Filament\Actions\ForceDeleteAction;
 use Filament\Actions\RestoreAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\TextInput;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -177,3 +179,82 @@ test('a member forging a billing email with a header break', function (string $v
     'angle brackets' => 'Evil <a@b.test>',
     'a quoted local part with a space' => '"a b"@c.test',
 ]);
+
+dataset('refused stored company phones', ['+33 1 11 ext. 5', '+33 (0)1 11 22', 'call me']);
+
+test('a stored phone in a refused format does not block the company', function (string $stored) {
+    $this->company->update(['phone' => $stored]);
+
+    Livewire::test(EditCompany::class, ['record' => $this->company->id])
+        ->assertFormFieldExists('phone', fn (TextInput $component): bool => $component->getType() === 'tel' && $component->getMaxLength() === 50)
+        ->fillForm(['name' => 'Renamed'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($this->company->fresh()->name)->toBe('Renamed')
+        ->and($this->company->fresh()->phone)->toBe($stored);
+})->with('refused stored company phones');
+
+test('a stored phone in a refused format that is edited must meet the format', function (string $stored) {
+    $this->company->update(['phone' => $stored]);
+
+    foreach ([$stored.'x', $stored.' '] as $edited) {
+        $page = Livewire::test(EditCompany::class, ['record' => $this->company->id])
+            ->fillForm(['name' => 'Renamed', 'phone' => $edited])
+            ->call('save');
+
+        expect($page->errors()->getMessages())->toBe(['data.phone' => ['The phone field format is invalid.']])
+            ->and($this->company->fresh()->only(['name', 'phone']))->toBe(['name' => 'Acme Corp', 'phone' => $stored]);
+    }
+})->with('refused stored company phones');
+
+test('the stored phone of one company gives no exception to another', function (string $stored) {
+    $this->company->update(['phone' => $stored]);
+    $other = Company::factory()->create(['organization_id' => $this->org->id, 'name' => 'Globex', 'phone' => '+33 1']);
+
+    $page = Livewire::test(EditCompany::class, ['record' => $other->id])
+        ->fillForm(['name' => 'Renamed', 'phone' => $stored])
+        ->call('save');
+
+    expect($page->errors()->getMessages())->toBe(['data.phone' => ['The phone field format is invalid.']])
+        ->and($other->fresh()->only(['name', 'phone']))->toBe(['name' => 'Globex', 'phone' => '+33 1']);
+})->with('refused stored company phones');
+
+test('a stored phone in a refused format can be cleared', function (string $stored) {
+    $this->company->update(['phone' => $stored]);
+
+    Livewire::test(EditCompany::class, ['record' => $this->company->id])
+        ->fillForm(['phone' => null])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($this->company->fresh()->phone)->toBeNull();
+})->with('refused stored company phones');
+
+test('a forged phone state does not borrow the format exception', function () {
+    config(['app.debug' => true]);
+    $this->company->update(['phone' => 'call me']);
+    $other = Company::factory()->create(['organization_id' => $this->org->id, 'phone' => '+33 1']);
+    $page = Livewire::test(EditCompany::class, ['record' => $other->id]);
+
+    foreach ([['call me'], ['value' => 'call me'], 'call me'] as $forged) {
+        $page->set('data.phone', $forged)->call('save')->assertOk();
+
+        expect($page->errors()->get('data.phone'))->not->toBe([]);
+    }
+
+    expect(fn () => $page->set('record', (string) $this->company->id))->toThrow(CannotUpdateLockedPropertyException::class)
+        ->and($other->fresh()->phone)->toBe('+33 1')
+        ->and($this->company->fresh()->phone)->toBe('call me');
+});
+
+test('a tab left open does not put a refused phone back', function () {
+    $this->company->update(['phone' => 'call me']);
+    $page = Livewire::test(EditCompany::class, ['record' => $this->company->id]);
+
+    $this->company->fresh()->update(['phone' => '+33 1']);
+    $page->fillForm(['name' => 'Renamed'])->call('save');
+
+    expect($page->errors()->getMessages())->toBe(['data.phone' => ['The phone field format is invalid.']])
+        ->and($this->company->fresh()->only(['name', 'phone']))->toBe(['name' => 'Acme Corp', 'phone' => '+33 1']);
+});

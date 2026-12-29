@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\CompanyIndustry;
+use App\Filament\Resources\Companies\Pages\EditCompany;
 use App\Models\Address;
 use App\Models\Company;
 use App\Models\CompanyCustomField;
@@ -9,6 +10,7 @@ use App\Models\User;
 use App\Services\CompanyImportService;
 use App\Support\CsvDialect;
 use Filament\Facades\Filament;
+use Livewire\Livewire;
 
 beforeEach(function () {
     $this->user = User::factory()->onboardingCompleted()->withPersonalOrganization()->create();
@@ -293,4 +295,26 @@ it('measures what would be stored of a short value, not the cell', function () {
 
     expect($result)->toBe(['success' => true, 'error' => null])
         ->and(($this->companyNamed)('Nova')->custom_field_values)->toEqual([$mobile->key => str_repeat('1', 50), $nickname->key => str_repeat('é', 255)]);
+});
+
+it('imports a company that can then be saved with its refused formats', function () {
+    $line = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Line', 'type' => 'phone', 'unique' => false, 'order' => 2]);
+    $link = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Link', 'type' => 'url', 'unique' => false, 'order' => 3]);
+
+    $result = ($this->importRow)(['name' => 'Nova', 'type' => 'SME', 'phone' => '+33 1 11 ext. 5', 'Line' => '+33612+44', 'Link' => 'mailto:a@b.co']);
+    $nova = ($this->companyNamed)('Nova');
+    $values = [$line->key => '+33612+44', $link->key => 'mailto:a@b.co'];
+
+    expect($result['success'])->toBeTrue()
+        ->and($nova->phone)->toBe('+33 1 11 ext. 5')
+        ->and($nova->custom_field_values)->toEqual($values);
+
+    Livewire::test(EditCompany::class, ['record' => $nova->id])
+        ->fillForm(['name' => 'Nova Renamed'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($nova->fresh()->name)->toBe('Nova Renamed')
+        ->and($nova->fresh()->phone)->toBe('+33 1 11 ext. 5')
+        ->and($nova->fresh()->custom_field_values)->toEqual($values);
 });

@@ -183,3 +183,14 @@ test('the billing email column holds 254 characters', function () {
 
     expect($company->fresh()->billing_email)->toBe($email);
 });
+
+test('the create form has no exception for a phone another company stores', function (string $stored) {
+    Company::factory()->create(['organization_id' => $this->org->id, 'phone' => $stored]);
+
+    $page = Livewire::test(CreateCompany::class)
+        ->fillForm(['name' => 'Nova', 'company_type_id' => $this->companyType->id, 'phone' => $stored])
+        ->call('create');
+
+    expect($page->errors()->getMessages())->toBe(['data.phone' => ['The phone field format is invalid.']])
+        ->and(Company::query()->count())->toBe(1);
+})->with(['+33 1 11 ext. 5', '+33 (0)1 11 22', 'call me']);

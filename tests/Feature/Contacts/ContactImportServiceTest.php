@@ -1,5 +1,6 @@
 <?php
 
+use App\Filament\Resources\Contacts\Pages\EditContact;
 use App\Models\Contact;
 use App\Models\CustomField;
 use App\Models\Organization;
@@ -8,6 +9,7 @@ use App\Models\User;
 use App\Services\ContactImportService;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
 
 beforeEach(function () {
     $this->user = User::factory()->onboardingCompleted()->withPersonalOrganization()->create();
@@ -649,4 +651,27 @@ it('measures what would be stored of a short value, not the cell', function () {
     expect($result)->toBe(['success' => true, 'error' => null])
         ->and(Contact::query()->sole()->phone)->toBe(str_repeat('2', 50))
         ->and(Contact::query()->sole()->custom_field_values)->toEqual([$mobile->key => str_repeat('1', 50), $nickname->key => str_repeat('é', 255)]);
+});
+
+test('an imported contact can be saved with its phone and URL in refused formats', function () {
+    $line = CustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Line', 'type' => 'phone', 'unique' => false, 'order' => 1]);
+    $link = CustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Link', 'type' => 'url', 'unique' => false, 'order' => 2]);
+
+    $result = $this->service->processRow(
+        ['name' => 'Nora', 'email' => 'nora@example.com', 'tags' => '', 'Line' => '+33612+44', 'Link' => 'mailto:a@b.co'],
+        [$line->name => $line, $link->name => $link],
+    );
+    $nora = Contact::where('email', 'nora@example.com')->sole();
+    $values = [$line->key => '+33612+44', $link->key => 'mailto:a@b.co'];
+
+    expect($result['success'])->toBeTrue()
+        ->and($nora->custom_field_values)->toEqual($values);
+
+    Livewire::test(EditContact::class, ['record' => $nora->id])
+        ->fillForm(['name' => 'Nora Renamed'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($nora->fresh()->name)->toBe('Nora Renamed')
+        ->and($nora->fresh()->custom_field_values)->toEqual($values);
 });

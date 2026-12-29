@@ -41,6 +41,7 @@ use App\Http\Controllers\LegalPageController;
 use App\Models\Activity;
 use App\Models\CatalogItem;
 use App\Models\Company;
+use App\Models\CompanyCustomField;
 use App\Models\CompanyType;
 use App\Models\Contact;
 use App\Models\CustomField;
@@ -167,6 +168,33 @@ describe('record pages', function () {
         SecurityPayloads::assertHtmlIsInert(Livewire::test(ContactDetailsWidget::class, ['record' => $contact])->html(), $payload);
         SecurityPayloads::assertHtmlIsInert(Livewire::test(EditContact::class, ['record' => $contact->id])->assertSuccessful()->html(), $payload);
     })->with(SecurityPayloads::xss());
+
+    test('a stored script URL in a custom field is never a link', function () {
+        $url = 'javascript://x/%0aalert(1)';
+        $contactField = CustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Link', 'type' => 'url', 'unique' => false, 'order' => 1]);
+        $companyField = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Link', 'type' => 'url', 'unique' => false, 'order' => 1]);
+        $contact = ($this->contactNamed)('Ann');
+        $contact->update(['custom_field_values' => [$contactField->key => $url]]);
+        $company = ($this->companyNamed)('Acme', ['custom_field_values' => [$companyField->key => $url]]);
+        $contact->companies()->attach($company->id);
+
+        $pages = [
+            'ViewContact' => Livewire::test(ViewContact::class, ['record' => $contact->id])->assertSuccessful()->html(),
+            'ContactDetailsWidget' => Livewire::test(ContactDetailsWidget::class, ['record' => $contact])->html(),
+            'EditContact' => Livewire::test(EditContact::class, ['record' => $contact->id])->assertSuccessful()->html(),
+            'ListContacts' => Livewire::test(ListContacts::class)->assertSuccessful()->html(),
+            'EditCompany' => Livewire::test(EditCompany::class, ['record' => $company->id])->assertSuccessful()->html(),
+            'ListCompanies' => Livewire::test(ListCompanies::class)->assertSuccessful()->html(),
+        ];
+
+        foreach ($pages as $page => $html) {
+            $this->assertDoesNotMatchRegularExpression('/(href|src|action|formaction)\s*=\s*["\']?\s*javascript:/i', $html, $page);
+        }
+
+        foreach (['ContactDetailsWidget', 'EditContact', 'EditCompany'] as $page) {
+            expect($pages[$page])->toContain('alert(1)');
+        }
+    });
 
     test('a deal page shows its title, contact and company as text', function (string $payload) {
         $contact = ($this->contactNamed)($payload);

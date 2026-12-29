@@ -538,3 +538,28 @@ test('a member can\'t copy a too long text to the selected records', function (s
     'contacts' => [ListContacts::class, Contact::class, CustomField::class],
     'companies' => [ListCompanies::class, Company::class, CompanyCustomField::class],
 ]);
+
+test('a member can\'t copy a value in a refused format to the selected records', function (string $pageClass, string $model, string $fieldModel, string $type, string $stored, string $message) {
+    config(['app.debug' => true]);
+    $field = $fieldModel::factory()->for($this->org)->create(['name' => 'Thing', 'type' => $type, 'unique' => false, 'required' => false]);
+    $filled = $model::factory()->for($this->org)->create(['custom_field_values' => [$field->key => $stored]]);
+    $empty = $model::factory()->for($this->org)->create(['custom_field_values' => []]);
+
+    $page = ($this->mount)(Livewire::test($pageClass)->set('selectedTableRecords', [(string) $filled->id, (string) $empty->id]))
+        ->set('mountedActions.0.data.custom_field_id', $field->id)
+        ->set('mountedActions.0.data.replace_existing', true)
+        ->set("mountedActions.0.data.values.{$field->key}", $stored)
+        ->call('callMountedAction')
+        ->assertOk();
+
+    expect($page->errors()->getMessages())->toBe(["mountedActions.0.data.values.{$field->key}" => [$message]])
+        ->and($empty->fresh()->custom_field_values)->toBe([])
+        ->and($filled->fresh()->custom_field_values)->toBe([$field->key => $stored])
+        ->and(sentFilamentNotificationData())->toBe([]);
+})->with([
+    'contacts' => [ListContacts::class, Contact::class, CustomField::class],
+    'companies' => [ListCompanies::class, Company::class, CompanyCustomField::class],
+])->with([
+    'phone' => ['phone', '+33612+44', 'The Thing field format is invalid.'],
+    'URL' => ['url', 'foo://bar', 'The Thing field must be a valid URL.'],
+]);

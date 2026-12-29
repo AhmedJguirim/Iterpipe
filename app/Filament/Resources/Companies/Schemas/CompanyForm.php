@@ -8,6 +8,7 @@ use App\Filament\Resources\CompanyTypes\Schemas\CompanyTypeForm;
 use App\Filament\Support\AbilityCheck;
 use App\Filament\Support\CustomFields\CustomFieldValuesSection;
 use App\Filament\Support\RecordKeyField;
+use App\Filament\Support\StoredFormat;
 use App\Models\Company;
 use App\Models\CompanyCustomField;
 use App\Models\CompanyType;
@@ -23,6 +24,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 
@@ -88,8 +90,7 @@ class CompanyForm
                             ->hintIconTooltip('Another company in this organization already uses this website\'s domain. This is only a warning: you can still save.')
                             ->hintAction(MergeCompaniesAction::forDuplicates('website')),
 
-                        TextInput::make('phone')
-                            ->tel()
+                        StoredFormat::phone(TextInput::make('phone'), fn (?Model $record): ?string => $record instanceof Company ? $record->phone : null)
                             ->maxLength(50),
 
                         TextInput::make('billing_email')

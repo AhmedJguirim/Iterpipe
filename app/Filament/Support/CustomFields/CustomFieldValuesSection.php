@@ -3,6 +3,7 @@
 namespace App\Filament\Support\CustomFields;
 
 use App\Filament\Support\LimitedLength;
+use App\Filament\Support\StoredFormat;
 use App\Models\Company;
 use App\Models\CompanyCustomField;
 use App\Models\Contact;
@@ -175,10 +176,12 @@ class CustomFieldValuesSection
      */
     public static function component(CustomField|CompanyCustomField $field, string $valuesModel, bool $mustBeFilled = false): Field
     {
+        $storedValue = fn (?Model $record): mixed => static::storedValue($record, $field);
+
         $component = match ($field->type) {
             'email' => TextInput::make($field->key)->email()->maxLength(255),
-            'url' => TextInput::make($field->key)->url(),
-            'phone' => TextInput::make($field->key)->tel(),
+            'url' => StoredFormat::url(TextInput::make($field->key), $storedValue),
+            'phone' => StoredFormat::phone(TextInput::make($field->key), $storedValue),
             'number' => TextInput::make($field->key)->numeric(),
             'textarea' => Textarea::make($field->key)->rows(3),
             'date' => DatePicker::make($field->key),
@@ -207,7 +210,7 @@ class CustomFieldValuesSection
         $maxLength = TextLengthLimit::forField($field);
 
         if ($maxLength !== null) {
-            LimitedLength::apply($component, $maxLength, fn (?Model $record): mixed => static::storedValue($record, $field));
+            LimitedLength::apply($component, $maxLength, $storedValue);
         }
 
         $component

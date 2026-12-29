@@ -23,6 +23,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ToggleButtons;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Features\SupportTesting\Testable;
 use Livewire\Livewire;
 
@@ -1132,3 +1133,173 @@ test('a short text within the maximum that only gains or loses a space is saved 
     'loses a space' => [' ab', 'ab'],
     'gains a space up to the maximum' => [str_repeat('a', 254), str_repeat('a', 254).' '],
 ]);
+
+function refusedFormatMessage(string $type, string $name = 'Thing'): string
+{
+    return $type === 'phone'
+        ? "The {$name} field format is invalid."
+        : "The {$name} field must be a valid URL.";
+}
+
+dataset('refused stored formats', [
+    'phone' => ['phone', '+33612+44', '+33612+45', '+33612'],
+    'phone with a space added' => ['phone', '+33612+44', '+33612+44 ', '+33612'],
+    'mailto URL' => ['url', 'mailto:a@b.co', 'mailto:b@b.co', 'https://a.co'],
+    'URL with a space added' => ['url', 'foo://bar', 'foo://bar ', 'https://a.co'],
+    'script URL' => ['url', 'javascript://x/%0aalert(1)', 'javascript://x/%0aalert(2)', 'https://a.co'],
+]);
+
+test('a stored value in a refused format left alone does not block the record', function (string $owner, string $type, string $stored) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Thing', 'type' => $type]);
+    $record = $owner->record([$field->key => $stored]);
+
+    Livewire::test($owner->editPage, ['record' => $record->getKey()])
+        ->fillForm(['name' => 'Renamed'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($record->fresh()->name)->toBe('Renamed')
+        ->and($record->fresh()->custom_field_values)->toBe([$field->key => $stored]);
+})->with('owners')->with('refused stored formats');
+
+test('a stored value in a refused format that is edited must meet the format', function (string $owner, string $type, string $stored, string $edited, string $valid) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Thing', 'type' => $type]);
+    $record = $owner->record([$field->key => $stored]);
+    $errors = ["data.custom_field_values.{$field->key}" => [refusedFormatMessage($type)]];
+    $page = Livewire::test($owner->editPage, ['record' => $record->getKey()]);
+    $save = fn (string $value): Testable => $page->fillForm(customFieldValuesFormState([$field->key => $value]))->call('save');
+
+    expect($save($edited)->errors()->getMessages())->toBe($errors)
+        ->and($record->fresh()->custom_field_values)->toBe([$field->key => $stored]);
+
+    $save($stored)->assertHasNoFormErrors();
+    $save($valid)->assertHasNoFormErrors();
+
+    expect($record->fresh()->custom_field_values)->toBe([$field->key => $valid])
+        ->and($save($stored)->errors()->getMessages())->toBe($errors)
+        ->and($record->fresh()->custom_field_values)->toBe([$field->key => $valid]);
+})->with('owners')->with('refused stored formats');
+
+test('a stored value in a refused format can be cleared', function (string $owner, string $type, string $stored) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Thing', 'type' => $type]);
+    $record = $owner->record([$field->key => $stored]);
+
+    Livewire::test($owner->editPage, ['record' => $record->getKey()])
+        ->fillForm(customFieldValuesFormState([$field->key => null]))
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($record->fresh()->custom_field_values)->toBe([]);
+})->with('owners')->with('refused stored formats');
+
+test('the format exception belongs to one field of one record', function (string $owner, string $type, string $stored, string $edited, string $valid) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $thing = $owner->field(['name' => 'Thing', 'type' => $type]);
+    $other = $owner->field(['name' => 'Other', 'type' => $type]);
+    $record = $owner->record([$other->key => $stored, $thing->key => $valid]);
+    $colleague = $owner->record([$thing->key => $stored]);
+    $before = $record->fresh()->only(['name', 'custom_field_values']);
+    $errors = ["data.custom_field_values.{$thing->key}" => [refusedFormatMessage($type)]];
+
+    $page = Livewire::test($owner->editPage, ['record' => $record->getKey()])
+        ->fillForm(['name' => 'Renamed', ...customFieldValuesFormState([$thing->key => $stored])])
+        ->call('save');
+
+    expect($page->errors()->getMessages())->toBe($errors)
+        ->and($record->fresh()->only(['name', 'custom_field_values']))->toBe($before)
+        ->and($colleague->fresh()->custom_field_values)->toBe([$thing->key => $stored]);
+})->with('owners')->with('refused stored formats');
+
+test('a forged custom field state does not borrow the format exception', function (string $owner, string $type, string $stored) {
+    config(['app.debug' => true]);
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $thing = $owner->field(['name' => 'Thing', 'type' => $type]);
+    $other = $owner->field(['name' => 'Other', 'type' => $type]);
+    $record = $owner->record([$other->key => $stored]);
+    $colleague = $owner->record([$thing->key => $stored]);
+    $path = "data.custom_field_values.{$thing->key}";
+
+    $page = addCustomFieldsToForm(Livewire::test($owner->editPage, ['record' => $record->getKey()]), [$thing->key])
+        ->set('data.custom_field_values', [$other->key => $stored, $thing->key => $stored])
+        ->call('save')
+        ->assertOk();
+
+    expect($page->errors()->getMessages())->toBe([$path => [refusedFormatMessage($type)]]);
+
+    foreach ([[$stored], ['value' => $stored]] as $forged) {
+        $page->set($path, $forged)->call('save')->assertOk();
+
+        expect($page->errors()->get($path))->not->toBe([]);
+    }
+
+    expect(fn () => $page->set('record', (string) $colleague->getKey()))->toThrow(CannotUpdateLockedPropertyException::class)
+        ->and($record->fresh()->custom_field_values)->toBe([$other->key => $stored]);
+})->with('owners')->with([
+    'phone' => ['phone', '+33612+44'],
+    'URL' => ['url', 'foo://bar'],
+]);
+
+test('the create form has no format exception', function (string $owner, string $type, string $stored) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Thing', 'type' => $type]);
+    $owner->record([$field->key => $stored]);
+    $before = DB::table($owner->table)->count();
+
+    $page = addCustomFieldsToForm(Livewire::test($owner->createPage)->fillForm($owner->formData()), [$field->key])
+        ->fillForm([...$owner->formData(), ...customFieldValuesFormState([$field->key => $stored])])
+        ->call('create');
+
+    expect($page->errors()->getMessages())->toBe(["data.custom_field_values.{$field->key}" => [refusedFormatMessage($type)]])
+        ->and(DB::table($owner->table)->count())->toBe($before);
+})->with('owners')->with('refused stored formats');
+
+test('a stored value both too long and in a refused format does not block the record', function (string $owner, string $type, string $stored) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Thing', 'type' => $type]);
+    $record = $owner->record([$field->key => $stored]);
+
+    Livewire::test($owner->editPage, ['record' => $record->getKey()])
+        ->fillForm(['name' => 'Renamed'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($record->fresh()->name)->toBe('Renamed')
+        ->and($record->fresh()->custom_field_values)->toBe([$field->key => $stored]);
+})->with('owners')->with([
+    'URL' => ['url', 'foo://bar/'.str_repeat('a', 310)],
+    'phone' => ['phone', str_repeat('1', 60).'+44'],
+]);
+
+test('the phone and URL inputs keep their type when the stored value is in a refused format', function (string $owner) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $url = $owner->field(['name' => 'Link', 'type' => 'url']);
+    $phone = $owner->field(['name' => 'Line', 'type' => 'phone']);
+    $record = $owner->record([$url->key => 'foo://bar', $phone->key => '+33612+44']);
+
+    $page = Livewire::test($owner->editPage, ['record' => $record->getKey()])
+        ->assertFormFieldExists("custom_field_values.{$url->key}", fn (TextInput $component): bool => $component->getType() === 'url')
+        ->assertFormFieldExists("custom_field_values.{$phone->key}", fn (TextInput $component): bool => $component->getType() === 'tel');
+
+    foreach (['url' => $url->key, 'tel' => $phone->key] as $type => $key) {
+        preg_match('/<input[^>]*wire:model="data\.custom_field_values\.'.$key.'"[^>]*>/s', $page->html(), $input);
+
+        expect($input[0] ?? '')->toContain('type="'.$type.'"')->not->toContain('pattern=');
+    }
+})->with('owners');
+
+test('a tab left open does not put a refused value back', function (string $owner) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Thing', 'type' => 'url']);
+    $record = $owner->record([$field->key => 'foo://bar']);
+    $page = Livewire::test($owner->editPage, ['record' => $record->getKey()]);
+
+    $record->fresh()->update(['custom_field_values' => [$field->key => 'https://a.co']]);
+    $page->fillForm(['name' => 'Renamed'])->call('save');
+
+    expect($page->errors()->getMessages())->toBe(["data.custom_field_values.{$field->key}" => ['The Thing field must be a valid URL.']])
+        ->and($record->fresh()->custom_field_values)->toBe([$field->key => 'https://a.co'])
+        ->and($record->fresh()->name)->not->toBe('Renamed');
+})->with('owners');
