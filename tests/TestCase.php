@@ -211,12 +211,32 @@ abstract class TestCase extends BaseTestCase
 
     /**
      * Stops the test run unless the default connection is pgsql on the testing database (or a parallel worker
-     * copy of it), so `migrate:fresh` can never reach the dev database.
+     * copy of it), so `migrate:fresh` can never reach the dev database. A URL, a read/write split,
+     * `connect_via_database` or a `direct` endpoint is refused because Laravel would use it instead of the checked
+     * name (BUG-145).
      *
      * @throws RuntimeException
      */
     private function refuseNonTestingDatabase(): void
     {
+        $connection = config('database.connections.pgsql');
+
+        $redirections = array_filter([
+            'url' => (bool) ($connection['url'] ?? null),
+            'read' => isset($connection['read']),
+            'write' => isset($connection['write']),
+            'connect_via_database' => isset($connection['connect_via_database']),
+            'direct' => isset($connection['direct']),
+        ]);
+
+        if ($redirections !== []) {
+            throw new RuntimeException(sprintf(
+                "Refusing to run the tests: the pgsql connection sets '%s', which can point the tests at another database than '%s'. Unset DB_URL, run php artisan config:clear and check .env.testing and config/database.php.",
+                array_key_first($redirections),
+                self::TESTING_DATABASE,
+            ));
+        }
+
         $database = (string) config('database.connections.pgsql.database');
 
         $unsafe = config('database.default') !== 'pgsql'

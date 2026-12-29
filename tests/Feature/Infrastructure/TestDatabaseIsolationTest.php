@@ -56,6 +56,95 @@ test('the base test case accepts a parallel worker database', function () {
     expect(refuseNonTestingDatabaseForTest($this))->toBeNull();
 });
 
+function redirectionRefusalMessage(string $key): string
+{
+    return "Refusing to run the tests: the pgsql connection sets '{$key}', which can point the tests at another database than 'srw-crm-test'. Unset DB_URL, run php artisan config:clear and check .env.testing and config/database.php.";
+}
+
+/**
+ * The message the guard throws with the given config in place, or null when it accepts it. Nothing connects while
+ * the config is changed, and the config is restored before returning.
+ *
+ * @param  array<string, mixed>  $overrides
+ */
+function guardRefusalWithConfig(object $test, array $overrides): ?string
+{
+    $originals = [];
+
+    foreach (array_keys($overrides) as $key) {
+        $originals[$key] = config($key);
+    }
+
+    config($overrides);
+
+    try {
+        refuseNonTestingDatabaseForTest($test);
+    } catch (RuntimeException $exception) {
+        return $exception->getMessage();
+    } finally {
+        config($originals);
+    }
+
+    return null;
+}
+
+test('the base test case refuses a redirected connection without showing its value', function (string $key, string|array $value) {
+    expect(config('database.connections.pgsql.database'))->toMatch('/^srw-crm-test(_test_\d+)?\z/')
+        ->and(guardRefusalWithConfig($this, ["database.connections.pgsql.{$key}" => $value]))->toBe(redirectionRefusalMessage($key));
+})->with([
+    'a URL to another database' => ['url', 'pgsql://u:s3cretpw@127.0.0.1:1/other-db-probe'],
+    'a URL that names the testing one' => ['url', 'pgsql://u:s3cretpw@127.0.0.1:1/srw-crm-test'],
+    'a database hidden in the query' => ['url', 'pgsql://127.0.0.1:1/srw-crm-test?database=other-db-probe'],
+    'a URL without a database' => ['url', 'pgsql://127.0.0.1:1'],
+    'a blank URL that Laravel still uses' => ['url', ' '],
+    'a read connection' => ['read', ['database' => 'other-db-probe']],
+    'a write connection' => ['write', ['database' => 'other-db-probe']],
+    'another database to connect through' => ['connect_via_database', 'other-db-probe'],
+    'a direct endpoint, used by migrate:fresh' => ['direct', ['database' => 'other-db-probe']],
+]);
+
+test('the base test case names the first redirection, before it looks at the database name', function (array $settings, string $named) {
+    $overrides = ['database.connections.pgsql.database' => 'srw-crm-guard-probe'];
+
+    foreach ($settings as $key) {
+        $overrides["database.connections.pgsql.{$key}"] = 'pgsql://127.0.0.1:1/other-db-probe';
+    }
+
+    expect(guardRefusalWithConfig($this, $overrides))->toBe(redirectionRefusalMessage($named));
+})->with([
+    'every one of them' => [['direct', 'connect_via_database', 'write', 'read', 'url'], 'url'],
+    'all but the URL' => [['direct', 'connect_via_database', 'write', 'read'], 'read'],
+    'the last three' => [['direct', 'connect_via_database', 'write'], 'write'],
+    'the last two' => [['direct', 'connect_via_database'], 'connect_via_database'],
+]);
+
+test('the base test case accepts a URL that Laravel ignores', function (?string $url) {
+    expect(guardRefusalWithConfig($this, ['database.connections.pgsql.url' => $url]))->toBeNull();
+})->with([
+    'no URL' => [null],
+    'an empty URL' => [''],
+    'a zero' => ['0'],
+]);
+
+test('the guard stops a run with a DB_URL before RefreshDatabase connects, without showing the password', function () {
+    $result = Process::path(base_path())
+        ->env([
+            'DB_CONNECTION' => 'pgsql',
+            'DB_DATABASE' => TestCase::TESTING_DATABASE,
+            'DB_HOST' => '127.0.0.1',
+            'DB_PORT' => '1',
+            'DB_URL' => 'pgsql://u:s3cretpw@127.0.0.1:1/other-db-probe',
+        ])
+        ->run(['php', 'vendor/bin/pest', 'tests/Feature/Infrastructure/TestMailIsolationTest.php', '--filter=accepts the safe configuration']);
+
+    $output = $result->output().$result->errorOutput();
+
+    expect($result->exitCode())->not->toBe(0)
+        ->and($output)->toContain("Refusing to run the tests: the pgsql connection sets 'url'")
+        ->and($output)->not->toContain('SQLSTATE')
+        ->and($output)->not->toContain('s3cretpw');
+});
+
 test('the guard stops a run pointed at another database before RefreshDatabase touches it', function () {
     $result = Process::path(base_path())
         ->env([
