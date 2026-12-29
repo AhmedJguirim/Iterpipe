@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Tasks\Tables;
 
 use App\Enums\TaskStatus;
+use App\Filament\Actions\BulkTaskActions;
 use App\Filament\Actions\ExportTasksAction;
 use App\Filament\Resources\Contacts\ContactResource;
 use App\Filament\Resources\Tasks\Schemas\TaskForm;
@@ -162,6 +163,10 @@ class TasksTable
                                 ->send();
                         })
                         ->deselectRecordsAfterCompletion(),
+
+                    BulkTaskActions::markDone(),
+
+                    BulkTaskActions::reschedule(),
 
                     ExportTasksAction::forSelection(),
 

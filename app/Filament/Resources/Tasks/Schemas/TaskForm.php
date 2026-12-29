@@ -36,7 +36,8 @@ class TaskForm
      * The picker of both "Custom" snooze actions. Its minimum is the start of today in the organization timezone, not
      * the current moment: the picker clears any date before its minimum on each keystroke, so a minimum of "now" would
      * wipe the hour while the user types it. Past days stay disabled in the calendar, and the server refuses a time
-     * earlier than now (organization timezone) with its own message.
+     * earlier than now (organization timezone) with its own message. A date after `LocalTime::LATEST_FILTER_DATE` is
+     * refused too: far enough ahead, the stored UTC moment has a year that can't be read back.
      */
     public static function snoozeDueAtPicker(): DateTimePicker
     {
@@ -47,7 +48,11 @@ class TaskForm
             ->native(false)
             ->minDate(fn (): string => LocalTime::now()->startOfDay()->format('Y-m-d H:i:s'))
             ->afterOrEqual(fn (): string => LocalTime::now()->format('Y-m-d H:i:s'))
-            ->validationMessages(['after_or_equal' => "The new due date can't be in the past."]);
+            ->beforeOrEqual(LocalTime::LATEST_FILTER_DATE.' 23:59:59')
+            ->validationMessages([
+                'after_or_equal' => "The new due date can't be in the past.",
+                'before_or_equal' => 'Choose an earlier due date.',
+            ]);
     }
 
     public static function configure(Schema $schema): Schema
