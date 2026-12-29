@@ -2,8 +2,10 @@
 
 use App\Data\Segments\SegmentConditionData;
 use App\Data\Segments\SegmentRuleData;
+use App\Enums\ActivityType;
 use App\Enums\CallResult;
 use App\Enums\ContactStatus;
+use App\Enums\DealStatus;
 use App\Enums\EmailDirection;
 use App\Enums\InvoiceStatus;
 use App\Enums\LeadSource;
@@ -555,4 +557,106 @@ it('counts a quote still pointing at a merged contact and ignores a forged quote
     Quote::factory()->create(['organization_id' => $this->globex->id, 'contact_id' => $this->ada->id, 'quote_number' => 'Q-FORGED']);
 
     expect(app(ContactEraser::class)->preview($this->ada)['quotes'])->toBe(1);
+});
+
+/**
+ * BUG-152: the activities without a contact on the deals of an erased contact.
+ */
+function erasureDealActivity(Deal $deal, ActivityType $type = ActivityType::Call, string $subject = 'Call text', string $notes = 'Call notes'): Activity
+{
+    return Activity::factory()->onlyOnDeal($deal)->type($type)->create(['subject' => $subject, 'notes' => $notes]);
+}
+
+it('blanks a call logged on the deal before it had a contact', function () {
+    $deal = Deal::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => null, 'company_id' => $this->company->id]);
+    $call = Activity::factory()->onlyOnDeal($deal)->withCallResult(CallResult::NoAnswer)->create([
+        'user_id' => $this->bob->id,
+        'occurred_at' => '2026-03-04 10:00:00',
+        'subject' => 'Jane call text',
+        'notes' => 'Asked about her surgery',
+    ]);
+    $deal->update(['contact_id' => $this->ada->id]);
+
+    ($this->erase)($this->olga, $this->ada)->assertHasNoActionErrors();
+
+    $call = $call->fresh();
+
+    expect($call->subject)->toBeNull()
+        ->and($call->notes)->toBeNull()
+        ->and($call->deal_id)->toBe($deal->id)
+        ->and($call->contact_id)->toBeNull()
+        ->and($call->user_id)->toBe($this->bob->id)
+        ->and($call->occurred_at->toDateTimeString())->toBe('2026-03-04 10:00:00')
+        ->and($call->call_result)->toBe(CallResult::NoAnswer);
+});
+
+it('blanks a contactless email that has a deal and a company and keeps its links', function () {
+    $email = erasureDealActivity($this->deal, ActivityType::Email, 'Invoice INV-1', 'Sent to ada@example.test with the invoice PDF attached.');
+    $email->update(['company_id' => $this->company->id]);
+
+    ($this->erase)($this->olga, $this->ada)->assertHasNoActionErrors();
+
+    expect($email->fresh()->subject)->toBeNull()
+        ->and($email->fresh()->notes)->toBeNull()
+        ->and($email->fresh()->deal_id)->toBe($this->deal->id)
+        ->and($email->fresh()->company_id)->toBe($this->company->id);
+});
+
+it('blanks a contactless activity logged while the contact was archived', function () {
+    $this->ada->delete();
+    $activity = erasureDealActivity($this->deal, subject: 'Ada called again');
+
+    ($this->erase)($this->olga, $this->ada)->assertHasNoActionErrors();
+
+    expect($activity->fresh()->subject)->toBeNull()
+        ->and($activity->fresh()->notes)->toBeNull();
+});
+
+it('blanks a contactless activity on a deal that still points at a merged contact, whatever the deal status', function (DealStatus $status) {
+    $merged = Contact::factory()->mergedInto($this->ada)->create(['name' => 'Ada M.']);
+    $deal = Deal::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $merged->id, 'status' => $status]);
+    $activity = erasureDealActivity($deal);
+
+    ($this->erase)($this->olga, $this->ada)->assertHasNoActionErrors();
+
+    expect($activity->fresh()->subject)->toBeNull()
+        ->and($activity->fresh()->notes)->toBeNull();
+})->with(['open' => DealStatus::Open, 'won' => DealStatus::Won, 'lost' => DealStatus::Lost]);
+
+it('keeps the text of the rows that are not contactless rows on a deal of the erased contact', function () {
+    $zoeDeal = Deal::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $this->zoe->id]);
+    $emptyDeal = Deal::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => null]);
+
+    $rows = [
+        'zoe on the deal of ada' => Activity::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $this->zoe->id, 'deal_id' => $this->deal->id, 'subject' => 'Zoe text', 'notes' => 'Zoe notes']),
+        'on the deal of zoe' => erasureDealActivity($zoeDeal),
+        'on a deal without a contact' => erasureDealActivity($emptyDeal),
+        'only on the company' => Activity::factory()->onlyOnCompany($this->company)->create(['subject' => 'Company text', 'notes' => 'Company notes']),
+    ];
+    $before = array_map(fn (Activity $activity): array => [$activity->subject, $activity->notes], $rows);
+
+    ($this->erase)($this->olga, $this->ada)->assertHasNoActionErrors();
+
+    expect(array_map(fn (Activity $activity): array => [$activity->fresh()->subject, $activity->fresh()->notes], $rows))->toBe($before);
+});
+
+it('follows the current contact of the deal', function () {
+    $activity = erasureDealActivity($this->deal);
+    $this->deal->update(['contact_id' => $this->zoe->id]);
+
+    ($this->erase)($this->olga, $this->ada)->assertHasNoActionErrors();
+
+    expect($activity->fresh()->subject)->toBe('Call text')
+        ->and($activity->fresh()->notes)->toBe('Call notes');
+
+    ($this->erase)($this->olga, $this->zoe, 'Zoe Other')->assertHasNoActionErrors();
+
+    expect($activity->fresh()->subject)->toBeNull()
+        ->and($activity->fresh()->notes)->toBeNull();
+});
+
+it('says in the modal that the activities without a contact on its deals are blanked', function () {
+    Livewire::test(ViewContact::class, ['record' => $this->ada->id])
+        ->mountAction('erase')
+        ->assertMountedActionModalSee('blanks the text of its activities and tasks, blanks the text of the activities without a contact on its deals, deletes its sent-email history');
 });

@@ -73,7 +73,7 @@ class EraseContactAction
     {
         $preview = app(ContactEraser::class)->preview($contact);
 
-        $text = 'This replaces the name with "Erased contact #'.$contact->id.'", removes the email, phone, status, lead source and custom fields, unlinks its tags and companies, blanks the text of its activities and tasks, deletes its sent-email history and moves it to the trash. It can\'t be restored and this can\'t be undone. Deals are kept.';
+        $text = 'This replaces the name with "Erased contact #'.$contact->id.'", removes the email, phone, status, lead source and custom fields, unlinks its tags and companies, blanks the text of its activities and tasks, blanks the text of the activities without a contact on its deals, deletes its sent-email history and moves it to the trash. It can\'t be restored and this can\'t be undone. Deals are kept.';
 
         if ($preview['invoices'] > 0) {
             $text .= $preview['invoices'] === 1

@@ -11,6 +11,7 @@ use App\Filament\Resources\Contacts\Pages\ViewContact;
 use App\Mail\ContactMail;
 use App\Models\Activity;
 use App\Models\Contact;
+use App\Models\Deal;
 use App\Models\Invoice;
 use App\Models\Organization;
 use App\Models\OutboundEmail;
@@ -266,4 +267,45 @@ it('does not send a mail queued to the person before the erasure', function () {
 
     expect(Mail::mailer()->getSymfonyTransport()->messages())->toHaveCount(0)
         ->and(Activity::withoutGlobalScopes()->where('type', ActivityType::Email->value)->count())->toBe(0);
+});
+
+it('does not blank an activity of another organization forged onto the deal of the erased contact', function () {
+    $deal = Deal::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $this->ada->id]);
+    $globexDeal = Deal::factory()->create(['organization_id' => $this->globex->id, 'contact_id' => $this->globexAda->id]);
+    $foreign = Activity::factory()->onlyOnDeal($globexDeal)->create(['subject' => 'Globex text', 'notes' => 'Globex notes']);
+    DB::table('contact_activities')->where('id', $foreign->id)->update(['deal_id' => $deal->id]);
+
+    Livewire::test(ViewContact::class, ['record' => $this->ada->id])
+        ->callAction('erase', ['confirmation' => 'Ada Lovelace'])
+        ->assertHasNoActionErrors();
+
+    $row = DB::table('contact_activities')->where('id', $foreign->id)->first();
+
+    expect(Contact::withTrashed()->find($this->ada->id)->isErased())->toBeTrue()
+        ->and($row->subject)->toBe('Globex text')
+        ->and($row->notes)->toBe('Globex notes');
+});
+
+it('does not blank an activity of the organization linked to a deal of another organization that names the erased contact', function () {
+    $globexDeal = Deal::factory()->create(['organization_id' => $this->globex->id, 'contact_id' => null]);
+    DB::table('deals')->where('id', $globexDeal->id)->update(['contact_id' => $this->ada->id]);
+    $deal = Deal::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => null]);
+    $activity = Activity::factory()->onlyOnDeal($deal)->create(['subject' => 'Acme text', 'notes' => 'Acme notes']);
+    DB::table('contact_activities')->where('id', $activity->id)->update(['deal_id' => $globexDeal->id]);
+
+    expect(app(ContactEraser::class)->erase($this->ada, $this->olga))->toBeTrue();
+
+    $row = DB::table('contact_activities')->where('id', $activity->id)->first();
+
+    expect($row->subject)->toBe('Acme text')
+        ->and($row->notes)->toBe('Acme notes');
+});
+
+it('leaves the contactless activity on the deal as it was when the erasure is refused', function () {
+    $deal = Deal::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $this->ada->id]);
+    $activity = Activity::factory()->onlyOnDeal($deal)->create(['subject' => 'Call text', 'notes' => 'Call notes']);
+
+    expect(app(ContactEraser::class)->erase($this->ada, $this->bob))->toBeFalse()
+        ->and($activity->fresh()->subject)->toBe('Call text')
+        ->and($activity->fresh()->notes)->toBe('Call notes');
 });

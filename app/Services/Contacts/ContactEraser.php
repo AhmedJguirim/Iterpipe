@@ -5,6 +5,7 @@ namespace App\Services\Contacts;
 use App\Enums\InvoiceStatus;
 use App\Models\Activity;
 use App\Models\Contact;
+use App\Models\Deal;
 use App\Models\Invoice;
 use App\Models\OutboundEmail;
 use App\Models\OutboundEmailCc;
@@ -21,8 +22,8 @@ use Illuminate\Support\Facades\Gate;
  * and in the trash for good; it is never hard-deleted.
  *
  * Erased: the name (replaced by "Erased contact #<id>"), email, phone, status, lead source, custom field values and merge snapshot; the links to tags
- * and companies; the subject and notes of the contact's activities and the title and notes of its tasks; the sent-mail ledger rows to the contact and
- * their Cc rows.
+ * and companies; the subject and notes of the contact's activities and of the activities without a contact on its deals, and the title and notes of
+ * its tasks; the sent-mail ledger rows to the contact and their Cc rows.
  * Kept: deals, activity and task rows without their text, the owner, the "do not email" flag, the merge links, and every issued invoice, which gets a
  * copy of the contact's name, email and phone first so that its PDF still shows who it was billed to. Draft invoices are not legal records and keep
  * pointing to the anonymized contact, and so do the quotes, which keep pointing to the anonymized contact and show its new name. The recurring invoice
@@ -152,6 +153,11 @@ class ContactEraser
     private function blankText(int $organizationId, array $ids): void
     {
         Activity::forOrganization($organizationId)->whereIn('contact_id', $ids)->update(['subject' => null, 'notes' => null]);
+
+        Activity::forOrganization($organizationId)
+            ->whereNull('contact_id')
+            ->whereIn('deal_id', Deal::forOrganization($organizationId)->select('id')->whereIn('contact_id', $ids))
+            ->update(['subject' => null, 'notes' => null]);
 
         Task::withTrashed()->forOrganization($organizationId)->whereIn('contact_id', $ids)->update(['title' => self::TASK_TITLE, 'notes' => null]);
     }
