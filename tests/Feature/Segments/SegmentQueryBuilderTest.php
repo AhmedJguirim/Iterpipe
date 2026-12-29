@@ -239,6 +239,35 @@ describe('custom fields', function () {
         'day and month is' => [SegmentOperator::DayAndMonthIs, ['month' => 7, 'day' => 1], ['B']],
     ]);
 
+    it('treats a stored year 0000 as a malformed date for every date operator', function (SegmentOperator $operator, array $value, array $expected) {
+        Contact::factory()->for($this->org)->withCustomFields([$this->birthday->key => '0000-03-14'])->create(['name' => 'E']);
+        $condition = segmentCondition(SegmentConditionType::CustomField, $this->birthday->key, $operator, $value);
+
+        expect(segmentMatches($this->org, $condition))->toBe($expected)
+            ->and(SegmentQueryBuilder::forOrganization($this->org->id)->matching([segmentRule($condition)])->count())->toBe(count($expected));
+    })->with([
+        'before' => [SegmentOperator::Before, ['value' => '2026-01-01'], ['A', 'B']],
+        'after' => [SegmentOperator::After, ['value' => '1989-01-01'], ['A']],
+        'on' => [SegmentOperator::On, ['value' => '1990-03-14'], ['A']],
+        'on or before' => [SegmentOperator::OnOrBefore, ['value' => '2026-01-01'], ['A', 'B']],
+        'on or after' => [SegmentOperator::OnOrAfter, ['value' => '1989-01-01'], ['A']],
+        'between' => [SegmentOperator::Between, ['value' => '1980-01-01', 'value_to' => '1991-01-01'], ['A', 'B']],
+        'within the last days' => [SegmentOperator::WithinLastDays, ['days' => 36500], ['A', 'B']],
+        'more than days ago' => [SegmentOperator::MoreThanDaysAgo, ['days' => 30], ['A', 'B']],
+        'month is' => [SegmentOperator::MonthIs, ['month' => 3], ['A']],
+        'day and month is' => [SegmentOperator::DayAndMonthIs, ['month' => 3, 'day' => 14], ['A']],
+        'is blank' => [SegmentOperator::IsBlank, [], ['D']],
+        'is not blank' => [SegmentOperator::IsNotBlank, [], ['A', 'B', 'C', 'E']],
+    ]);
+
+    it('still reads stored dates of year 0001 and 1850', function () {
+        Contact::factory()->for($this->org)->withCustomFields([$this->birthday->key => '0001-01-01'])->create(['name' => 'F']);
+        Contact::factory()->for($this->org)->withCustomFields([$this->birthday->key => '1850-06-01'])->create(['name' => 'G']);
+
+        expect(segmentMatches($this->org, segmentCondition(SegmentConditionType::CustomField, $this->birthday->key, SegmentOperator::Before, ['value' => '1900-01-01'])))
+            ->toBe(['F', 'G']);
+    });
+
     it('matches select custom fields', function (SegmentOperator $operator, array $value, array $expected) {
         expect(segmentMatches($this->org, segmentCondition(SegmentConditionType::CustomField, $this->plan->key, $operator, $value)))
             ->toBe($expected);

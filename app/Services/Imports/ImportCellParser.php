@@ -115,7 +115,7 @@ class ImportCellParser
     /**
      * Accepts "d-m-Y H:i:s", "d-m-Y" and ISO "Y-m-d", and "d/m/Y" and "d.m.Y" in a European Excel file ("03/04/2026" is
      * ambiguous in other files, so it stays refused there). Each format must round-trip exactly, which is what rejects
-     * impossible dates such as "31-02-2024".
+     * impossible dates such as "31-02-2024". Year 0000 is refused too: PostgreSQL has no year 0.
      */
     public function parseDate(string $raw): DateTimeInterface|false
     {
@@ -126,7 +126,7 @@ class ImportCellParser
         foreach ($formats as $format) {
             $date = DateTime::createFromFormat($format, $raw);
 
-            if ($date !== false && $date->format($format) === $raw) {
+            if ($date !== false && $date->format($format) === $raw && $date->format('Y') !== '0000') {
                 return $date;
             }
         }

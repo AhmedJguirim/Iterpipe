@@ -91,6 +91,38 @@ describe('SyncSegmentMembership', function () {
             ->and($segment->contacts()->withoutGlobalScope('organization')->whereKey($b->id)->first()->pivot->created_at->year)->toBe(now()->subYear()->year);
     });
 
+    it('completes for every date operator when a contact holds year 0000', function (SegmentOperator $operator, array $value, array $expected) {
+        $this->travelTo(now()->setDate(2026, 6, 15)->setTime(12, 0));
+        $birthday = CustomField::factory()->for($this->org)->create(['name' => 'Birthday', 'type' => 'date']);
+        Contact::factory()->for($this->org)->withCustomFields([$birthday->key => '0000-03-14'])->create(['name' => 'Zero']);
+        Contact::factory()->for($this->org)->withCustomFields([$birthday->key => '2026-02-01'])->create(['name' => 'Valid']);
+        Contact::factory()->for($this->org)->create(['name' => 'Blank']);
+        $segment = Segment::factory()->for($this->org)->published()->withRules([
+            new SegmentRuleData('rule-1', 'Birthday', [
+                SegmentConditionData::make(SegmentConditionType::CustomField, $birthday->key, $operator, $value),
+            ]),
+        ])->create(['is_syncing' => true]);
+
+        SyncSegmentMembership::dispatchSync($segment->id);
+
+        expect($segment->contacts()->withoutGlobalScope('organization')->orderBy('name')->pluck('name')->all())->toBe($expected)
+            ->and($segment->fresh()->is_syncing)->toBeFalse()
+            ->and($segment->fresh()->last_synced_at)->not->toBeNull();
+    })->with([
+        'before' => [SegmentOperator::Before, ['value' => '2027-01-01'], ['Valid']],
+        'after' => [SegmentOperator::After, ['value' => '2026-01-01'], ['Valid']],
+        'on' => [SegmentOperator::On, ['value' => '2026-02-01'], ['Valid']],
+        'on or before' => [SegmentOperator::OnOrBefore, ['value' => '2026-02-01'], ['Valid']],
+        'on or after' => [SegmentOperator::OnOrAfter, ['value' => '2026-02-01'], ['Valid']],
+        'between' => [SegmentOperator::Between, ['value' => '2026-01-01', 'value_to' => '2026-12-31'], ['Valid']],
+        'within the last days' => [SegmentOperator::WithinLastDays, ['days' => 365], ['Valid']],
+        'more than days ago' => [SegmentOperator::MoreThanDaysAgo, ['days' => 30], ['Valid']],
+        'month is' => [SegmentOperator::MonthIs, ['month' => 3], []],
+        'day and month is' => [SegmentOperator::DayAndMonthIs, ['month' => 3, 'day' => 14], []],
+        'is blank' => [SegmentOperator::IsBlank, [], ['Blank']],
+        'is not blank' => [SegmentOperator::IsNotBlank, [], ['Valid', 'Zero']],
+    ]);
+
     it('keeps the joined at date of contacts that still match', function () {
         $lead = Contact::factory()->for($this->org)->create(['status' => ContactStatus::Lead]);
         $segment = Segment::factory()->for($this->org)->published()->withRules([leadsRule()])->create();

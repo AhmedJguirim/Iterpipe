@@ -114,6 +114,15 @@ it('refuses an invalid custom field value', function () {
         ->toBe(['success' => false, 'error' => "Invalid value for field 'Founded': 31-02-2026"]);
 });
 
+it('refuses year 0000 in a date custom field and creates nothing', function (string $value) {
+    CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Founded', 'type' => 'date', 'unique' => false, 'order' => 2]);
+
+    expect((new CompanyImportService($this->org->id))->processRow(['name' => 'Nova', 'city' => 'Lyon', 'Founded' => $value]))
+        ->toBe(['success' => false, 'error' => "Invalid value for field 'Founded': {$value}"])
+        ->and(($this->companyNamed)('Nova'))->toBeNull()
+        ->and(Address::query()->count())->toBe(0);
+})->with(['01-01-0000', '0000-01-01', '01-01-0000 10:00:00']);
+
 it('reports a unique value taken between the check and the save as a failed row', function () {
     insertCompetingRowAfterUniquenessCheck('companies', storedRowOf(Company::factory()->make([
         'organization_id' => $this->org->id,

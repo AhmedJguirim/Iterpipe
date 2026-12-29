@@ -439,3 +439,31 @@ it('pads an excel row whose empty trailing cells were dropped', function () {
     expect($notification->data['body'])->toBe('Imported: 1 | Failed: 0')
         ->and(($this->dealTitled)('Short row')->value)->toBe('5.00');
 });
+
+it('fails only the row with a year 0000 expected close date and imports the rows after it', function () {
+    $notification = ($this->importDeals)("title,expected close date\nOne,31-01-2027\nTwo,01-01-0000\nThree,01-06-1850\n");
+
+    expect($notification->data['title'])->toBe('Import complete with errors')
+        ->and($notification->data['body'])->toContain('Imported: 2 | Failed: 1')
+        ->and($notification->data['body'])->toContain("Row 2: Invalid value for field 'expected close date': 01-01-0000")
+        ->and(($this->dealTitled)('One')->expected_close_date->toDateString())->toBe('2027-01-31')
+        ->and(($this->dealTitled)('Two'))->toBeNull()
+        ->and(($this->dealTitled)('Three')->expected_close_date->toDateString())->toBe('1850-06-01');
+});
+
+it('keeps the stored deal when an update row has a year 0000 expected close date', function () {
+    $deal = ($this->makeDeal)(['title' => 'Old', 'expected_close_date' => '2027-01-31']);
+
+    $notification = ($this->importDeals)("id,title,expected close date\n{$deal->id},Renamed,0000-01-01\n", ImportMode::UpdateOnly);
+
+    expect($notification->data['body'])->toContain("Row 1: Invalid value for field 'expected close date': 0000-01-01")
+        ->and($deal->fresh()->title)->toBe('Old')
+        ->and($deal->fresh()->expected_close_date->toDateString())->toBe('2027-01-31');
+});
+
+it('keeps the 1970 message for a year 0000 creation date', function () {
+    $notification = ($this->importDeals)("title,created at\nAlpha,01-01-0000\n");
+
+    expect($notification->data['body'])->toContain("Row 1: The creation date can't be before 01-01-1970.")
+        ->and(($this->dealTitled)('Alpha'))->toBeNull();
+});

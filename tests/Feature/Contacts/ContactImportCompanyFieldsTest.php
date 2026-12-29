@@ -7,6 +7,7 @@ use App\Models\Company;
 use App\Models\CompanyCustomField;
 use App\Models\CompanyType;
 use App\Models\Contact;
+use App\Models\CustomField;
 use App\Models\User;
 use App\Services\ContactImportService;
 use App\Services\ContactImportTemplate;
@@ -151,7 +152,30 @@ describe('an invalid value', function () {
         'street too long' => ['company street', str_repeat('a', 256)],
         'country too long' => ['company country', str_repeat('a', 256)],
         'impossible date' => ['company: Founded', '31-02-2026'],
+        'year 0000' => ['company: Founded', '01-01-0000'],
+        'year 0000 with a time' => ['company: Founded', '01-01-0000 10:00:00'],
     ]);
+
+    it('fails only the row whose company date has year 0000 and imports the rows after it', function () {
+        $body = ($this->importFile)("name,email,company,company: Founded\nAnn,ann@x.test,Nova,16-03-2026\nBob,bob@x.test,Orbit,01-01-0000\nCy,cy@x.test,Zeta,01-06-1850\n");
+
+        expect($body)->toContain('Imported: 2 | Failed: 1')
+            ->and($body)->toContain("Row 2: Invalid value for field 'company: Founded': 01-01-0000")
+            ->and(Contact::forOrganization($this->org->id)->orderBy('name')->pluck('name')->all())->toBe(['Ann', 'Cy'])
+            ->and(Company::forOrganization($this->org->id)->withTrashed()->orderBy('name')->pluck('name')->all())->toBe(['Nova', 'Zeta'])
+            ->and(Company::forOrganization($this->org->id)->where('name', 'Zeta')->sole()->custom_field_values)->toBe([$this->founded->key => '1850-06-01']);
+    });
+
+    it('fails only the row whose contact date has year 0000 and imports the rows after it', function () {
+        $birthday = CustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Birthday', 'type' => 'date', 'unique' => false, 'order' => 1]);
+
+        $body = ($this->importFile)("name,email,Birthday\nAnn,ann@x.test,14-03-1990\nBob,bob@x.test,01-01-0000\nCy,cy@x.test,01-06-1850\n");
+
+        expect($body)->toContain('Imported: 2 | Failed: 1')
+            ->and($body)->toContain("Row 2: Invalid value for field 'Birthday': 01-01-0000")
+            ->and(Contact::forOrganization($this->org->id)->orderBy('name')->get()->mapWithKeys(fn (Contact $contact): array => [$contact->name => $contact->custom_field_values[$birthday->key]])->all())
+            ->toBe(['Ann' => '1990-03-14', 'Cy' => '1850-06-01']);
+    });
 
     it('does not accept a trashed company type', function () {
         $this->sme->delete();

@@ -198,3 +198,15 @@ it('keeps what was imported when the file becomes unreadable partway', function 
         ->and($notification->data['body'])->toContain('Imported: 1 | Failed: 0. The file could not be read after row 1')
         ->and(($this->companyNamed)('Nova'))->not->toBeNull();
 });
+
+it('fails only the row with a year 0000 date and imports the rows after it', function () {
+    $founded = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Founded', 'type' => 'date', 'unique' => false, 'order' => 2]);
+
+    $notification = ($this->importCompanies)("name,Founded\nNova,16-03-2026\nOrbit,01-01-0000\nZeta,01-06-1850\n");
+
+    expect($notification->data['body'])->toContain('Imported: 2 | Failed: 1')
+        ->and($notification->data['body'])->toContain("Row 2: Invalid value for field 'Founded': 01-01-0000")
+        ->and(($this->companyNamed)('Nova')->custom_field_values)->toBe([$founded->key => '2026-03-16'])
+        ->and(($this->companyNamed)('Orbit'))->toBeNull()
+        ->and(($this->companyNamed)('Zeta')->custom_field_values)->toBe([$founded->key => '1850-06-01']);
+});

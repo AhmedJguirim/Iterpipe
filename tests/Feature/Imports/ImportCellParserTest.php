@@ -33,6 +33,27 @@ it('refuses an impossible date and formats a valid one as ISO', function () {
         ->and($parser->formatDate('2026-03-16'))->toBe('2026-03-16');
 });
 
+it('refuses year 0000 and keeps every other old date', function (string $delimiter, string $raw, ?string $expected) {
+    $parser = ($this->parserFor)($delimiter);
+
+    expect($parser->formatDate($raw))->toBe($expected)
+        ->and($parser->parseDate($raw) === false)->toBe($expected === null);
+})->with([
+    'year 0000' => [',', '01-01-0000', null],
+    'year 0000, ISO' => [',', '0000-01-01', null],
+    'year 0000 with a time' => [',', '01-01-0000 10:00:00', null],
+    'year 0000 with slashes' => [';', '01/01/0000', null],
+    'year 0000 with dots' => [';', '01.01.0000', null],
+    'year 0001' => [',', '01-01-0001', '0001-01-01'],
+    'year 0001, ISO' => [',', '0001-01-01', '0001-01-01'],
+    'year 1850' => [',', '01-06-1850', '1850-06-01'],
+    'year 1850 with a time' => [',', '01-06-1850 23:59:59', '1850-06-01'],
+    'year 1850, ISO' => [',', '1850-06-01', '1850-06-01'],
+    'year 1850 with slashes' => [';', '01/06/1850', '1850-06-01'],
+    'year 1850 with dots' => [';', '01.06.1850', '1850-06-01'],
+    'year 9999' => [',', '31-12-9999', '9999-12-31'],
+]);
+
 it('reads d/m/Y dates only in a European file', function () {
     expect(($this->parserFor)(';')->formatDate('16/03/2026'))->toBe('2026-03-16')
         ->and(($this->parserFor)(',')->formatDate('16/03/2026'))->toBeNull();

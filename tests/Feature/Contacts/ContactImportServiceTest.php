@@ -477,15 +477,27 @@ test('a date field stores every accepted format as an ISO date', function (strin
         ->and(Contact::where('email', 'test@example.com')->first()->custom_field_values[$field->key])->toBe('2024-01-15');
 })->with(['15-01-2024', '15-01-2024 10:30:00', '2024-01-15']);
 
+test('a date field stores a date older than 1900', function (string $input, string $stored) {
+    $field = CustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Birthday', 'type' => 'date', 'unique' => false, 'order' => 1]);
+
+    $result = $this->service->processRow(['name' => 'Test', 'email' => 'test@example.com', 'Birthday' => $input], [$field->name => $field]);
+
+    expect($result['success'])->toBeTrue()
+        ->and(Contact::where('email', 'test@example.com')->first()->custom_field_values[$field->key])->toBe($stored);
+})->with([
+    'founding year' => ['01-06-1850', '1850-06-01'],
+    'the first year' => ['0001-01-01', '0001-01-01'],
+]);
+
 test('a date field rejects other formats and impossible dates', function (string $input) {
     $field = CustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Birthday', 'type' => 'date', 'unique' => false, 'order' => 1]);
 
     $result = $this->service->processRow(['name' => 'Test', 'email' => 'test@example.com', 'Birthday' => $input], [$field->name => $field]);
 
     expect($result['success'])->toBeFalse()
-        ->and($result['error'])->toContain('Invalid value for field')
+        ->and($result['error'])->toBe("Invalid value for field 'Birthday': {$input}")
         ->and(Contact::where('email', 'test@example.com')->exists())->toBeFalse();
-})->with(['15/01/2024', '2024-02-31', '31-02-2024', 'tomorrow']);
+})->with(['15/01/2024', '2024-02-31', '31-02-2024', 'tomorrow', '01-01-0000', '0000-01-01', '01-01-0000 10:00:00']);
 
 test('a phone field rejects a value without digits and keeps a valid one', function () {
     $field = CustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Mobile', 'type' => 'phone', 'unique' => false, 'order' => 1]);
