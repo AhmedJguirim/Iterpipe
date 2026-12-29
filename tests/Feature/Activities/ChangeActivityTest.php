@@ -3,6 +3,7 @@
 use App\Enums\ActivityOutcome;
 use App\Enums\ActivityType;
 use App\Enums\CallResult;
+use App\Enums\MeetingResult;
 use App\Filament\Resources\Companies\Widgets\CompanyActivityFeed;
 use App\Filament\Resources\Contacts\Pages\ViewContact;
 use App\Filament\Resources\Contacts\Widgets\ContactActivityFeed;
@@ -16,6 +17,7 @@ use App\Models\Deal;
 use App\Models\Segment;
 use App\Models\User;
 use Filament\Facades\Filament;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Js;
@@ -317,3 +319,65 @@ it('refreshes the number on the contact card after a delete and after logging', 
 
     expect($card->html())->toMatch($count(0));
 })->with(['activityDeleted', 'activityLogged']);
+
+it('keeps a change a colleague made while the window was open', function (string $column, mixed $value) {
+    $window = ($this->edit)()->set('mountedActions.0.data.subject', 'Mine');
+
+    DB::table('contact_activities')->where('id', $this->activity->id)->update([$column => $value]);
+    $before = ($this->row)();
+
+    $window->call('callMountedAction')->assertOk()->assertActionNotMounted();
+
+    expect(($this->row)())->toBe($before)
+        ->and(($this->row)()['subject'])->not->toBe('Mine')
+        ->and(($this->titles)())->toBe(['This activity can no longer be changed']);
+})->with([
+    'type' => ['type', ActivityType::Meeting->value],
+    'date' => ['occurred_at', '2026-12-11 09:00:00'],
+    'duration' => ['duration_minutes', 30],
+    'subject' => ['subject', 'Theirs'],
+    'notes' => ['notes', 'Theirs'],
+    'outcome' => ['outcome', ActivityOutcome::Neutral->value],
+    'call result' => ['call_result', CallResult::NoAnswer->value],
+    'meeting result' => ['meeting_result', MeetingResult::Held->value],
+]);
+
+it('saves when only something that is not content changed', function () {
+    $window = ($this->edit)()->set('mountedActions.0.data.subject', 'Mine');
+
+    DB::table('contact_activities')->where('id', $this->activity->id)->update(['updated_at' => '2030-01-01 00:00:00']);
+
+    $window->call('callMountedAction')->assertHasNoErrors();
+
+    expect($this->activity->fresh()->subject)->toBe('Mine')
+        ->and(($this->titles)())->toBe(['Activity updated']);
+});
+
+it('saves two edits in a row', function () {
+    foreach (['First', 'Second'] as $subject) {
+        ($this->edit)()->set('mountedActions.0.data.subject', $subject)->callMountedAction()->assertHasNoErrors();
+    }
+
+    expect($this->activity->fresh()->subject)->toBe('Second')
+        ->and(($this->titles)())->toBe(['Activity updated', 'Activity updated']);
+});
+
+it('keeps the message of a refused delete', function () {
+    $window = ($this->feed)('contact')->call('mountAction', 'deleteActivity', ['activity' => $this->activity->id])->assertActionMounted('deleteActivity');
+    $deleted = false;
+
+    DB::listen(function (QueryExecuted $query) use (&$deleted): void {
+        if (! $deleted && str_contains($query->sql, 'for update') && str_contains($query->sql, 'from "contacts"')) {
+            $deleted = true;
+            DB::table('contact_activities')->where('id', $this->activity->id)->delete();
+        }
+    });
+
+    $window->call('callMountedAction')->assertOk();
+
+    $sent = sentFilamentNotifications();
+
+    expect($deleted)->toBeTrue()
+        ->and($sent->map->getTitle()->all())->toBe(['This activity can no longer be changed'])
+        ->and($sent->first()->getBody())->toBeNull();
+});

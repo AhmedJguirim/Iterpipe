@@ -4,8 +4,10 @@ namespace App\Filament\Actions;
 
 use App\Models\Activity;
 use App\Services\Activities\ActivityChanges;
+use App\Support\NotificationText;
 use Closure;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Hidden;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Auth;
@@ -27,11 +29,16 @@ final class ChangeActivityActions
             ->modalDescription(fn (?Activity $record): ?string => $record === null ? null : self::linksOf($record))
             ->modalSubmitActionLabel('Save changes')
             ->extraModalWindowAttributes(['class' => 'log-activity-window'])
-            ->fillForm(fn (?Activity $record): array => $record === null ? [] : $record->only(ActivityChanges::EDITABLE))
-            ->schema(LogActivityAction::fields(null, false, offersEmail: false))
+            ->fillForm(fn (?Activity $record): array => $record === null ? [] : [
+                ...$record->only(ActivityChanges::EDITABLE),
+                'opened_version' => ActivityChanges::version($record),
+            ])
+            ->schema([Hidden::make('opened_version'), ...LogActivityAction::fields(null, false, offersEmail: false)])
             ->action(function (array $data, ?Activity $record, Component $livewire) use ($after): void {
-                if ($record === null || ! app(ActivityChanges::class)->update($record, $data, Auth::user())) {
-                    self::refuse();
+                $openedVersion = is_string($data['opened_version'] ?? null) ? $data['opened_version'] : '';
+
+                if ($record === null || ! app(ActivityChanges::class)->update($record, $data, Auth::user(), $openedVersion)) {
+                    self::refuse('It was changed or deleted after you opened this window, or your access changed. Reload the page to see the current version.');
 
                     return;
                 }
@@ -82,8 +89,14 @@ final class ChangeActivityActions
         ]));
     }
 
-    private static function refuse(): void
+    private static function refuse(?string $body = null): void
     {
-        Notification::make()->title('This activity can no longer be changed')->warning()->send();
+        $notification = Notification::make()->title('This activity can no longer be changed')->warning();
+
+        if ($body !== null) {
+            $notification->body(NotificationText::plain($body));
+        }
+
+        $notification->send();
     }
 }

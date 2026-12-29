@@ -223,6 +223,29 @@ it('checks the activity again when the open window is pointed at another one', f
     expect([($this->row)(), ($this->row)($theirs)])->toBe($before);
 })->with(['editActivity', 'deleteActivity']);
 
+it('writes no erased text back from the Activities page', function () {
+    $note = ($this->linked)([
+        'contact_id' => null,
+        'company_id' => null,
+        'type' => ActivityType::Note,
+        'duration_minutes' => null,
+        'subject' => 'old text',
+        'notes' => 'old notes',
+        'outcome' => null,
+        'call_result' => null,
+    ]);
+    $window = ($this->mount)('editActivity', $note)->assertActionMounted(TestAction::make('editActivity')->table($note));
+
+    expect(app(ContactEraser::class)->erase(Contact::findOrFail($this->contact->id), $this->owner))->toBeTrue();
+    sentFilamentNotifications();
+
+    $window->call('callMountedAction')->assertOk()->assertActionNotMounted();
+
+    expect(($this->row)($note)['subject'])->toBeNull()
+        ->and(($this->row)($note)['notes'])->toBeNull()
+        ->and(sentFilamentNotifications()->map->getTitle()->all())->toBe(['This activity can no longer be changed']);
+});
+
 it('renders hostile text as text everywhere on the page', function (string $payload) {
     $author = User::factory()->onboardingCompleted()->create(['name' => $payload]);
     $this->org->members()->attach($author, ['role' => 'member']);

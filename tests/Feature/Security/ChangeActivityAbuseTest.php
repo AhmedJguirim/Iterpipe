@@ -83,6 +83,27 @@ beforeEach(function () {
     $this->signIn = function (User $user): void {
         $this->actingAs($user);
     };
+
+    $this->refusedBody = 'It was changed or deleted after you opened this window, or your access changed. Reload the page to see the current version.';
+
+    $this->dealNote = fn (): Activity => ($this->linked)([
+        'contact_id' => null,
+        'company_id' => null,
+        'type' => ActivityType::Note,
+        'duration_minutes' => null,
+        'subject' => 'old text',
+        'notes' => 'old notes',
+        'outcome' => null,
+        'call_result' => null,
+    ]);
+
+    $this->dealWindow = fn (Activity $note): Testable => Livewire::test(DealActivityFeed::class, ['record' => $this->deal])
+        ->call('mountAction', 'editActivity', ['activity' => $note->id])
+        ->assertActionMounted('editActivity');
+
+    $this->erase = function (): void {
+        expect(app(ContactEraser::class)->erase(Contact::findOrFail($this->contact->id), $this->owner))->toBeTrue();
+    };
 });
 
 it('gives no buttons and refuses a forged window to someone who may not change it', function (string $who, string $action) {
@@ -509,3 +530,111 @@ it('shows hostile names as text in the edit window and on the feed', function (s
 
     SecurityPayloads::assertHtmlIsInert($window->getMountedActionModalHtml(), $payload);
 })->with(SecurityPayloads::xss());
+
+it('writes no erased text back on a deal activity without a contact', function (?string $typed) {
+    $note = ($this->dealNote)();
+    $window = ($this->dealWindow)($note);
+
+    ($this->erase)();
+    sentFilamentNotifications();
+
+    if ($typed !== null) {
+        $window->set('mountedActions.0.data.subject', $typed);
+    }
+
+    $window->call('callMountedAction')->assertOk()->assertActionNotMounted();
+
+    $sent = sentFilamentNotifications();
+
+    expect(($this->row)($note)['subject'])->toBeNull()
+        ->and(($this->row)($note)['notes'])->toBeNull()
+        ->and($sent->map->getTitle()->all())->toBe([$this->refused])
+        ->and($sent->first()->getBody())->toBe($this->refusedBody);
+})->with(['submitted unchanged' => [null], 'with a new subject' => ['new text']]);
+
+it('saves a window opened after the erasure', function () {
+    $note = ($this->dealNote)();
+    ($this->erase)();
+
+    expect(($this->row)($note)['subject'])->toBeNull();
+
+    $window = ($this->dealWindow)($note)->set('mountedActions.0.data.subject', 'Called the clinic');
+    sentFilamentNotifications();
+
+    $window->call('callMountedAction')->assertOk()->assertHasNoErrors()->assertActionNotMounted();
+
+    expect(($this->row)($note)['subject'])->toBe('Called the clinic')
+        ->and(($this->titles)())->toBe(['Activity updated']);
+});
+
+it('refuses when the content changes between opening and the lock', function () {
+    $note = ($this->dealNote)();
+    $window = ($this->dealWindow)($note);
+    $changed = false;
+
+    DB::connection()->beforeExecuting(function (string $sql) use (&$changed, $note): void {
+        if (! $changed && str_contains($sql, 'from "contact_activities"') && str_contains($sql, 'for update')) {
+            $changed = true;
+            DB::table('contact_activities')->where('id', $note->id)->update(['subject' => null, 'notes' => null]);
+        }
+    });
+
+    $window->call('callMountedAction')->assertOk()->assertActionNotMounted();
+
+    expect($changed)->toBeTrue()
+        ->and(($this->titles)())->toBe([$this->refused])
+        ->and(($this->row)($note)['subject'])->toBeNull()
+        ->and(($this->row)($note)['notes'])->toBeNull();
+});
+
+it('refuses a forged opened version', function (Closure $value) {
+    $other = ($this->linked)(['subject' => 'Other call']);
+    $window = ($this->mount)('editActivity')->assertActionMounted('editActivity');
+    $before = ($this->row)();
+
+    $window->set('mountedActions.0.data.opened_version', $value($other))
+        ->set('mountedActions.0.data.subject', 'Forged')
+        ->call('callMountedAction')
+        ->assertOk()
+        ->assertActionNotMounted();
+
+    expect(($this->row)())->toBe($before)
+        ->and(($this->titles)())->toBe([$this->refused]);
+})->with([
+    'null' => [fn (): mixed => null],
+    'empty' => [fn (): string => ''],
+    'word' => [fn (): string => 'abc'],
+    'array' => [fn (): array => ['x']],
+    'zero' => [fn (): int => 0],
+    'true' => [fn (): bool => true],
+    'another activity' => [fn (Activity $other): string => ActivityChanges::version($other->fresh())],
+]);
+
+it('refuses a window pointed at another activity with the same content', function () {
+    $twin = ($this->linked)();
+    $window = ($this->mount)('editActivity')->assertActionMounted('editActivity');
+    $before = [($this->row)(), ($this->row)($twin)];
+
+    $window->set('mountedActions.0.arguments.activity', $twin->id)
+        ->set('mountedActions.0.data.subject', 'Moved')
+        ->call('callMountedAction')
+        ->assertOk();
+
+    expect([($this->row)(), ($this->row)($twin)])->toBe($before)
+        ->and(($this->titles)())->toBe([$this->refused]);
+});
+
+it('refuses a window whose whole form state was replaced without the opened version', function () {
+    $window = ($this->mount)('editActivity')->assertActionMounted('editActivity');
+    $before = ($this->row)();
+    $data = $window->get('mountedActions.0.data');
+    unset($data['opened_version']);
+
+    $window->set('mountedActions.0.data', [...$data, 'subject' => 'Forged'])
+        ->call('callMountedAction')
+        ->assertOk()
+        ->assertActionNotMounted();
+
+    expect(($this->row)())->toBe($before)
+        ->and(($this->titles)())->toBe([$this->refused]);
+});
