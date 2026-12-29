@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ActivityType;
+use App\Enums\EmailDirection;
 use App\Enums\InvoiceStatus;
 use App\Enums\MailPriority;
 use App\Enums\OrganizationRole;
@@ -337,6 +338,7 @@ it('logs one Email activity on the contact and the deal when the mail is deliver
 
     expect($activity->organization_id)->toBe($this->acme->id)
         ->and($activity->type)->toBe(ActivityType::Email)
+        ->and($activity->email_direction)->toBe(EmailDirection::Sent)
         ->and($activity->contact_id)->toBe($this->zoe->id)
         ->and($activity->deal_id)->toBe($deal->id)
         ->and($activity->company_id)->toBeNull()

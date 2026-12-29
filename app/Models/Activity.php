@@ -5,6 +5,8 @@ namespace App\Models;
 use App\Enums\ActivityOutcome;
 use App\Enums\ActivityType;
 use App\Enums\CallResult;
+use App\Enums\EmailDirection;
+use App\Enums\MeetingResult;
 use App\Models\Concerns\BelongsToOrganization;
 use App\Observers\ActivityObserver;
 use Database\Factories\ActivityFactory;
@@ -35,6 +37,8 @@ class Activity extends Model
         'notes',
         'outcome',
         'call_result',
+        'meeting_result',
+        'email_direction',
         'deal_id',
         'company_id',
     ];
@@ -45,6 +49,8 @@ class Activity extends Model
             'type' => ActivityType::class,
             'outcome' => ActivityOutcome::class,
             'call_result' => CallResult::class,
+            'meeting_result' => MeetingResult::class,
+            'email_direction' => EmailDirection::class,
             'occurred_at' => 'datetime',
             'duration_minutes' => 'integer',
         ];
@@ -113,6 +119,14 @@ class Activity extends Model
         }
 
         return $record->trashed() ? "{$record->name} (deleted)" : $record->name;
+    }
+
+    /**
+     * What the type's own field says: the result of a call or a meeting, or the direction of an email. Only one is ever stored.
+     */
+    public function typeDetail(): CallResult|MeetingResult|EmailDirection|null
+    {
+        return $this->call_result ?? $this->meeting_result ?? $this->email_direction;
     }
 
     public function contactLabel(): ?string

@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ActivityType;
+use App\Enums\EmailDirection;
 use App\Enums\MailPriority;
 use App\Enums\OrganizationPlan;
 use App\Enums\OrganizationRole;
@@ -108,6 +109,7 @@ it('queues the mail, sends it to the contact address and logs the Email activity
     $activity = Activity::forOrganization($this->acme->id)->sole();
 
     expect($activity->type)->toBe(ActivityType::Email)
+        ->and($activity->email_direction)->toBe(EmailDirection::Sent)
         ->and($activity->contact_id)->toBe($this->zoe->id)
         ->and($activity->user_id)->toBe($this->mia->id)
         ->and($activity->deal_id)->toBeNull()

@@ -3,6 +3,9 @@
 namespace App\Filament\Resources\Activities\Tables;
 
 use App\Enums\ActivityType;
+use App\Enums\CallResult;
+use App\Enums\EmailDirection;
+use App\Enums\MeetingResult;
 use App\Filament\Actions\ChangeActivityActions;
 use App\Filament\Resources\Activities\Pages\ListActivities;
 use App\Filament\Resources\Companies\CompanyResource;
@@ -115,8 +118,9 @@ class ActivitiesTable
                 ->state(fn (Activity $record): ?string => $record->authorLabel())
                 ->placeholder('No author'),
 
-            TextColumn::make('call_result')
-                ->label('Call result')
+            TextColumn::make('type_detail')
+                ->label('Result')
+                ->state(fn (Activity $record): CallResult|MeetingResult|EmailDirection|null => $record->typeDetail())
                 ->badge()
                 ->placeholder('—')
                 ->toggleable()

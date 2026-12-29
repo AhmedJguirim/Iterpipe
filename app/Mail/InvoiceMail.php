@@ -3,6 +3,7 @@
 namespace App\Mail;
 
 use App\Enums\ActivityType;
+use App\Enums\EmailDirection;
 use App\Enums\InvoiceStatus;
 use App\Enums\OutboundEmailStatus;
 use App\Filament\Resources\Invoices\InvoiceResource;
@@ -223,6 +224,7 @@ final class InvoiceMail extends Mailable implements ShouldBeEncrypted, ShouldQue
                 'deal_id' => $invoice->deal_id,
                 'user_id' => $sender->id,
                 'type' => ActivityType::Email,
+                'email_direction' => EmailDirection::Sent,
                 'occurred_at' => now(),
                 'subject' => "Invoice {$invoice->invoice_number} sent by email",
                 'notes' => "Sent to {$email->recipient_email} with the invoice PDF attached.",

@@ -7,8 +7,10 @@ use App\Enums\CompanyIndustry;
 use App\Enums\ContactStatus;
 use App\Enums\Currency;
 use App\Enums\DealStatus;
+use App\Enums\EmailDirection;
 use App\Enums\InvoicePaymentKind;
 use App\Enums\InvoiceStatus;
+use App\Enums\MeetingResult;
 use App\Enums\OrganizationPlan;
 use App\Enums\OrganizationRole;
 use App\Enums\PaymentMethod;
@@ -796,6 +798,12 @@ test('it consulting seeder keeps the exact values of a recent activity and a lat
         ->and(Activity::query()->withoutGlobalScope('organization')->where('type', ActivityType::Call)->count())->toBe(15)
         ->and(Activity::query()->withoutGlobalScope('organization')->where('type', ActivityType::Call)->where('call_result', CallResult::Connected)->count())->toBe(15)
         ->and(Activity::query()->withoutGlobalScope('organization')->whereNot('type', ActivityType::Call)->whereNotNull('call_result')->count())->toBe(0)
+        ->and(Activity::query()->withoutGlobalScope('organization')->where('type', ActivityType::Meeting)->count())->toBe(9)
+        ->and(Activity::query()->withoutGlobalScope('organization')->where('type', ActivityType::Meeting)->where('meeting_result', MeetingResult::Held)->count())->toBe(9)
+        ->and(Activity::query()->withoutGlobalScope('organization')->whereNot('type', ActivityType::Meeting)->whereNotNull('meeting_result')->count())->toBe(0)
+        ->and(Activity::query()->withoutGlobalScope('organization')->where('type', ActivityType::Email)->count())->toBe(13)
+        ->and(Activity::query()->withoutGlobalScope('organization')->where('type', ActivityType::Email)->where('email_direction', EmailDirection::Sent)->count())->toBe(13)
+        ->and(Activity::query()->withoutGlobalScope('organization')->whereNot('type', ActivityType::Email)->whereNotNull('email_direction')->count())->toBe(0)
         ->and($activity->organization_id)->toBe($organization->id)
         ->and($task->contact->name)->toBe('Priya Nair')
         ->and(Task::query()->where('title', 'Call NordicSec about the extension')->sole()->contact->name)->toBe('Ingrid Svensson')

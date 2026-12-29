@@ -5,6 +5,8 @@ namespace Database\Factories;
 use App\Enums\ActivityOutcome;
 use App\Enums\ActivityType;
 use App\Enums\CallResult;
+use App\Enums\EmailDirection;
+use App\Enums\MeetingResult;
 use App\Models\Activity;
 use App\Models\Company;
 use App\Models\Contact;
@@ -33,6 +35,8 @@ class ActivityFactory extends Factory
             'notes' => fake()->optional(0.7)->paragraph(),
             'outcome' => fake()->optional(0.5)->randomElement(ActivityOutcome::cases()),
             'call_result' => null,
+            'meeting_result' => null,
+            'email_direction' => null,
         ];
     }
 
@@ -52,6 +56,16 @@ class ActivityFactory extends Factory
     public function withCallResult(CallResult $result): static
     {
         return $this->type(ActivityType::Call)->state(fn (): array => ['call_result' => $result]);
+    }
+
+    public function withMeetingResult(MeetingResult $result): static
+    {
+        return $this->type(ActivityType::Meeting)->state(fn (): array => ['meeting_result' => $result]);
+    }
+
+    public function withEmailDirection(EmailDirection $direction): static
+    {
+        return $this->type(ActivityType::Email)->state(fn (): array => ['email_direction' => $direction]);
     }
 
     public function onlyOnDeal(Deal $deal): static

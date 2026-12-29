@@ -130,7 +130,7 @@ it('shows what happened on a row, in the organization\'s time', function () {
         ->assertTableColumnFormattedStateSet('occurred_at', 'Dec 10, 2026 12:30 AM', $call)
         ->assertTableColumnStateSet('contact_id', 'Jane Doe', $call)
         ->assertTableColumnStateSet('user_id', 'Max', $call)
-        ->assertTableColumnFormattedStateSet('call_result', 'Connected', $call)
+        ->assertTableColumnFormattedStateSet('type_detail', 'Connected', $call)
         ->assertSee(['Call', 'Asked for a quote', 'Dec 10, 2026 12:30 AM', 'Jane Doe', 'Max', 'Connected']);
 });
 

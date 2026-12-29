@@ -3,6 +3,7 @@
 namespace App\Mail;
 
 use App\Enums\ActivityType;
+use App\Enums\EmailDirection;
 use App\Enums\OutboundEmailStatus;
 use App\Filament\Resources\Contacts\ContactResource;
 use App\Jobs\Middleware\WithTenantContext;
@@ -257,6 +258,7 @@ final class ContactMail extends Mailable implements ShouldBeEncrypted, ShouldQue
             'company_id' => $this->companyId === null ? null : Company::query()->whereKey($this->companyId)->value('id'),
             'user_id' => $sender->id,
             'type' => ActivityType::Email,
+            'email_direction' => EmailDirection::Sent,
             'occurred_at' => now(),
             'subject' => $this->subjectLine,
             'notes' => $this->notes(),

@@ -4,8 +4,10 @@ use App\Data\Segments\SegmentConditionData;
 use App\Data\Segments\SegmentRuleData;
 use App\Enums\CallResult;
 use App\Enums\ContactStatus;
+use App\Enums\EmailDirection;
 use App\Enums\InvoiceStatus;
 use App\Enums\LeadSource;
+use App\Enums\MeetingResult;
 use App\Enums\OrganizationRole;
 use App\Enums\OutboundEmailKind;
 use App\Enums\QuoteStatus;
@@ -173,6 +175,17 @@ it('keeps the call result of an erased contact', function () {
     expect($call->fresh()->subject)->toBeNull()
         ->and($call->fresh()->notes)->toBeNull()
         ->and($call->fresh()->call_result)->toBe(CallResult::NoAnswer);
+});
+
+it('keeps the meeting result and the email direction of an erased contact', function () {
+    $meeting = Activity::factory()->withMeetingResult(MeetingResult::NoShow)->create(['organization_id' => $this->acme->id, 'contact_id' => $this->ada->id, 'subject' => 'S', 'notes' => 'N']);
+    $email = Activity::factory()->withEmailDirection(EmailDirection::Received)->create(['organization_id' => $this->acme->id, 'contact_id' => $this->ada->id, 'subject' => 'S', 'notes' => 'N']);
+
+    ($this->erase)($this->olga, $this->ada)->assertHasNoActionErrors();
+
+    expect([$meeting->fresh()->subject, $meeting->fresh()->notes, $email->fresh()->subject, $email->fresh()->notes])->toBe([null, null, null, null])
+        ->and($meeting->fresh()->meeting_result)->toBe(MeetingResult::NoShow)
+        ->and($email->fresh()->email_direction)->toBe(EmailDirection::Received);
 });
 
 it('leaves none of the name, email, phone or custom value in any row of the contact', function () {

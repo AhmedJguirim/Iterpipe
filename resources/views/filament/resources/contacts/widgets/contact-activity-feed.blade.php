@@ -71,9 +71,9 @@
                                         {{ $activity->type->getLabel() }}
                                     </x-filament::badge>
 
-                                    @if($activity->call_result)
-                                        <x-filament::badge :color="$activity->call_result->getColor()">
-                                            {{ $activity->call_result->getLabel() }}
+                                    @if($typeDetail = $activity->typeDetail())
+                                        <x-filament::badge :color="$typeDetail->getColor()">
+                                            {{ $typeDetail->getLabel() }}
                                         </x-filament::badge>
                                     @endif
 

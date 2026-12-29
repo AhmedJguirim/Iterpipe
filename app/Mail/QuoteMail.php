@@ -3,6 +3,7 @@
 namespace App\Mail;
 
 use App\Enums\ActivityType;
+use App\Enums\EmailDirection;
 use App\Enums\OutboundEmailStatus;
 use App\Enums\QuoteStatus;
 use App\Filament\Resources\Quotes\QuoteResource;
@@ -226,6 +227,7 @@ final class QuoteMail extends Mailable implements ShouldBeEncrypted, ShouldQueue
                 'deal_id' => $quote->deal_id,
                 'user_id' => $sender->id,
                 'type' => ActivityType::Email,
+                'email_direction' => EmailDirection::Sent,
                 'occurred_at' => now(),
                 'subject' => "Quote {$quote->quote_number} sent by email",
                 'notes' => "Sent to {$email->recipient_email} with the quote PDF attached.",

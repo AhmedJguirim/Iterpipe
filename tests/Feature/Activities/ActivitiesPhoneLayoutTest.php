@@ -66,7 +66,7 @@ test('a phone card keeps the activity and at most four fields', function () {
             expect($visibleFrom($column, $activity))->toBe($column === $shown ? null : 'sm', "{$column} of the activity showing {$shown}");
         }
 
-        foreach (['call_result', 'outcome', 'duration_minutes'] as $column) {
+        foreach (['type_detail', 'outcome', 'duration_minutes'] as $column) {
             expect($visibleFrom($column, $activity))->toBe('sm', "{$column} is shown on a phone");
         }
     }

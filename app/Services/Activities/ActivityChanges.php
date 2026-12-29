@@ -21,7 +21,7 @@ final class ActivityChanges
      *
      * @var list<string>
      */
-    public const array EDITABLE = ['type', 'occurred_at', 'duration_minutes', 'subject', 'notes', 'outcome', 'call_result'];
+    public const array EDITABLE = ['type', 'occurred_at', 'duration_minutes', 'subject', 'notes', 'outcome', 'call_result', 'meeting_result'];
 
     /**
      * @param  array<string, mixed>  $data  A column left out (its field was hidden) is stored as null.

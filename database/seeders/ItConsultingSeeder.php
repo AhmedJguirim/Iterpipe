@@ -11,9 +11,11 @@ use App\Enums\CompanyIndustry;
 use App\Enums\ContactAttribute;
 use App\Enums\ContactStatus;
 use App\Enums\DealStatus;
+use App\Enums\EmailDirection;
 use App\Enums\InvoicePaymentKind;
 use App\Enums\InvoiceStatus;
 use App\Enums\LeadSource;
+use App\Enums\MeetingResult;
 use App\Enums\OrganizationPlan;
 use App\Enums\OrganizationRole;
 use App\Enums\PaymentMethod;
@@ -678,6 +680,8 @@ class ItConsultingSeeder extends Seeder
                     'notes' => $actData['notes'] ?? null,
                     'outcome' => $actData['outcome'] ?? null,
                     'call_result' => $actData['type'] === ActivityType::Call ? CallResult::Connected : null,
+                    'meeting_result' => $actData['type'] === ActivityType::Meeting ? MeetingResult::Held : null,
+                    'email_direction' => $actData['type'] === ActivityType::Email ? EmailDirection::Sent : null,
                 ]
             );
         }
@@ -701,6 +705,8 @@ class ItConsultingSeeder extends Seeder
                     'notes' => $activityNotes,
                     'outcome' => $outcome,
                     'call_result' => $type === ActivityType::Call ? CallResult::Connected : null,
+                    'meeting_result' => $type === ActivityType::Meeting ? MeetingResult::Held : null,
+                    'email_direction' => $type === ActivityType::Email ? EmailDirection::Sent : null,
                 ]
             );
         }
@@ -945,6 +951,8 @@ class ItConsultingSeeder extends Seeder
                     'notes' => $notes,
                     'outcome' => $outcome,
                     'call_result' => $type === ActivityType::Call ? CallResult::Connected : null,
+                    'meeting_result' => $type === ActivityType::Meeting ? MeetingResult::Held : null,
+                    'email_direction' => $type === ActivityType::Email ? EmailDirection::Sent : null,
                 ]
             );
         }

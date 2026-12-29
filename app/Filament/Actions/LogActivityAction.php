@@ -5,6 +5,8 @@ namespace App\Filament\Actions;
 use App\Enums\ActivityOutcome;
 use App\Enums\ActivityType;
 use App\Enums\CallResult;
+use App\Enums\EmailDirection;
+use App\Enums\MeetingResult;
 use App\Filament\Resources\Deals\Schemas\DealForm;
 use App\Filament\Support\AbilityCheck;
 use App\Filament\Support\CompletedTask;
@@ -123,7 +125,7 @@ final class LogActivityAction
     }
 
     /**
-     * Logs an activity from a contacts table row with the compact form: type, date, call result, notes and deal.
+     * Logs an activity from a contacts table row with the compact form: type, date, call result, meeting result or email direction, notes and deal.
      */
     public static function forContactRow(string $name = 'logActivity'): Action
     {
@@ -293,10 +295,23 @@ final class LogActivityAction
             ->live()
             ->visible(fn (Get $get): bool => $get('type') === ActivityType::Call);
 
+        $meetingResult = Select::make('meeting_result')
+            ->label('Meeting result')
+            ->options(MeetingResult::class)
+            ->live()
+            ->visible(fn (Get $get): bool => $get('type') === ActivityType::Meeting);
+
+        $emailDirection = Select::make('email_direction')
+            ->label('Direction')
+            ->options(EmailDirection::class)
+            ->visible(fn (Get $get): bool => $get('type') === ActivityType::Email);
+
         if ($compact) {
             return [
                 $typeAndDate,
                 $callResult,
+                $meetingResult,
+                $emailDirection,
                 Textarea::make('notes')->rows(3),
                 $dealSelect,
             ];
@@ -306,6 +321,10 @@ final class LogActivityAction
             $typeAndDate,
 
             $callResult,
+
+            $meetingResult,
+
+            $emailDirection,
 
             TextInput::make('duration_minutes')
                 ->label('Duration (minutes)')
@@ -331,8 +350,11 @@ final class LogActivityAction
 
             Select::make('outcome')
                 ->options(ActivityOutcome::class)
-                ->visible(fn (Get $get): bool => $get('type') !== ActivityType::Call
-                    || in_array($get('call_result'), [null, CallResult::Connected], true)),
+                ->visible(fn (Get $get): bool => match ($get('type')) {
+                    ActivityType::Call => in_array($get('call_result'), [null, CallResult::Connected], true),
+                    ActivityType::Meeting => in_array($get('meeting_result'), [null, MeetingResult::Held], true),
+                    default => true,
+                }),
 
             ...array_filter([$dealSelect]),
         ];
@@ -411,6 +433,8 @@ final class LogActivityAction
             'notes' => $data['notes'] ?? null,
             'outcome' => $data['outcome'] ?? null,
             'call_result' => $data['call_result'] ?? null,
+            'meeting_result' => $data['meeting_result'] ?? null,
+            'email_direction' => $data['email_direction'] ?? null,
         ]);
 
         $canContinue = CompletedTask::canScheduleNext($completedTask);
