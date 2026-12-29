@@ -2,15 +2,12 @@
 
 namespace App\Filament\Support\Concerns;
 
-use App\Filament\Actions\LogActivityAction;
+use App\Filament\Actions\ChangeActivityActions;
 use App\Filament\Support\StateCasts\RecordKeyStateCast;
 use App\Models\Activity;
-use App\Services\Activities\ActivityChanges;
 use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
-use Filament\Notifications\Notification;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
-use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Auth;
 
@@ -31,47 +28,23 @@ trait ChangesFeedActivities
 
     public function editActivityAction(): Action
     {
-        return $this->feedActivityAction('editActivity', 'update')
-            ->modalHeading('Edit activity')
-            ->modalDescription(fn (?Activity $record): ?string => $record === null ? null : self::linksOf($record))
-            ->modalSubmitActionLabel('Save changes')
-            ->extraModalWindowAttributes(['class' => 'log-activity-window'])
-            ->fillForm(fn (?Activity $record): array => $record === null ? [] : $record->only(ActivityChanges::EDITABLE))
-            ->schema(LogActivityAction::fields(null, false, offersEmail: false))
-            ->action(function (array $data, ?Activity $record): void {
-                if ($record === null || ! app(ActivityChanges::class)->update($record, $data, Auth::user())) {
-                    $this->refuseActivityChange();
-
-                    return;
-                }
-
-                Notification::make()->title('Activity updated')->success()->send();
-
+        return ChangeActivityActions::configureEdit(
+            $this->feedActivityAction('editActivity', 'update'),
+            function (): void {
                 $this->leaveEmptyFeedPage();
-            });
+            },
+        );
     }
 
     public function deleteActivityAction(): Action
     {
-        return $this->feedActivityAction('deleteActivity', 'delete')
-            ->color('danger')
-            ->requiresConfirmation()
-            ->modalIcon(Heroicon::OutlinedTrash)
-            ->modalHeading('Delete activity')
-            ->modalDescription('It disappears from every page and report that shows it. This cannot be undone.')
-            ->modalSubmitActionLabel('Yes, delete activity')
-            ->action(function (?Activity $record): void {
-                if ($record === null || ! app(ActivityChanges::class)->delete($record, Auth::user())) {
-                    $this->refuseActivityChange();
-
-                    return;
-                }
-
-                Notification::make()->title('Activity deleted')->success()->send();
-
+        return ChangeActivityActions::configureDelete(
+            $this->feedActivityAction('deleteActivity', 'delete'),
+            function (): void {
                 $this->leaveEmptyFeedPage();
                 $this->dispatch('activityDeleted');
-            });
+            },
+        );
     }
 
     private function feedActivityAction(string $name, string $ability): Action
@@ -91,22 +64,6 @@ trait ChangesFeedActivities
         $key = RecordKeyStateCast::toKey($key);
 
         return $key === null ? null : $this->feedQuery()->with(['linkedContact', 'deal', 'company'])->find($key);
-    }
-
-    private static function linksOf(Activity $activity): string
-    {
-        $contact = $activity->linkedContact;
-
-        return implode(' · ', array_filter([
-            $contact === null ? null : "Contact: {$contact->name}".($contact->trashed() ? ' (deleted)' : ''),
-            $activity->deal === null ? null : "Deal: {$activity->deal->title}",
-            $activity->company === null ? null : "Company: {$activity->company->name}",
-        ]));
-    }
-
-    private function refuseActivityChange(): void
-    {
-        Notification::make()->title('This activity can no longer be changed')->warning()->send();
     }
 
     /**

@@ -9,6 +9,7 @@ use App\Enums\SegmentFieldKind;
 use App\Enums\SegmentOperator;
 use App\Exceptions\DuplicateCustomFieldValueException;
 use App\Filament\Pages\Tenancy\EditOrganization;
+use App\Filament\Resources\Activities\Pages\ListActivities;
 use App\Filament\Resources\Companies\Pages\CreateCompany;
 use App\Filament\Resources\Companies\Pages\EditCompany;
 use App\Filament\Resources\Companies\Pages\ListCompanies;
@@ -30,6 +31,7 @@ use App\Filament\Resources\Tags\Pages\ListTags;
 use App\Filament\Resources\Tasks\Pages\ListTasks;
 use App\Jobs\ProcessCompanyImportJob;
 use App\Jobs\ProcessContactImportJob;
+use App\Models\Activity;
 use App\Models\Company;
 use App\Models\CompanyCustomField;
 use App\Models\CompanyType;
@@ -60,6 +62,7 @@ dataset('sqlListPages', [
     'DealPipeline' => [DealPipeline::class],
     'ListInvoices' => [ListInvoices::class],
     'ListTasks' => [ListTasks::class],
+    'ListActivities' => [ListActivities::class],
     'ListContacts' => [ListContacts::class],
     'ListCompanies' => [ListCompanies::class],
     'ListSegments' => [ListSegments::class],
@@ -99,6 +102,7 @@ beforeEach(function () {
         'title' => 'Bob deal',
     ]);
     Task::factory()->create(['organization_id' => $this->org->id, 'contact_id' => $this->ann->id, 'created_by' => $this->owner->id, 'title' => 'Call Ann']);
+    Activity::factory()->create(['organization_id' => $this->org->id, 'contact_id' => $this->ann->id, 'user_id' => $this->owner->id]);
     Invoice::factory()->create(['organization_id' => $this->org->id, 'contact_id' => $this->ann->id, 'status' => InvoiceStatus::Sent]);
     Tag::factory()->create(['organization_id' => $this->org->id, 'name' => 'VIP']);
     $this->companyType = CompanyType::factory()->create(['organization_id' => $this->org->id, 'name' => 'SME']);

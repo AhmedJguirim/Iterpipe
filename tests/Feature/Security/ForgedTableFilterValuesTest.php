@@ -2,6 +2,7 @@
 
 use App\Enums\InvoiceStatus;
 use App\Filament\Pages\Tenancy\OrganizationMembers;
+use App\Filament\Resources\Activities\Pages\ListActivities;
 use App\Filament\Resources\Companies\CompanyResource;
 use App\Filament\Resources\Companies\Pages\EditCompany;
 use App\Filament\Resources\Companies\Pages\ListCompanies;
@@ -145,6 +146,7 @@ test('every select filter of every list is a guarded filter and ignores junk', f
     'ListInvoices' => [ListInvoices::class, true],
     'ListQuotes' => [ListQuotes::class, true],
     'ListTasks' => [ListTasks::class, true],
+    'ListActivities' => [ListActivities::class, true],
     'ListContacts' => [ListContacts::class, true],
     'ListCompanies' => [ListCompanies::class, true],
     'ListSegments' => [ListSegments::class, false],
@@ -343,6 +345,7 @@ dataset('forgedFilterPages', [
     'DealPipeline' => [DealPipeline::class],
     'ListInvoices' => [ListInvoices::class],
     'ListTasks' => [ListTasks::class],
+    'ListActivities' => [ListActivities::class],
     'ListContacts' => [ListContacts::class],
     'ListCompanies' => [ListCompanies::class],
     'ListSegments' => [ListSegments::class],

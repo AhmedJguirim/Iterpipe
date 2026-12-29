@@ -13,8 +13,8 @@ use Filament\Forms\Components\DatePicker;
 use Filament\Support\Icons\Heroicon;
 
 /**
- * The export of the organization's activities of a date range, offered on the contacts list (activities have no list
- * of their own). It queues an `ExportActivitiesJob`.
+ * The export of the organization's activities of a date range, offered on the contacts list (it does not follow the
+ * filters of the activities list). It queues an `ExportActivitiesJob`.
  */
 class ExportActivitiesAction
 {

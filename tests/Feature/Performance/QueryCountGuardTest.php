@@ -1,7 +1,9 @@
 <?php
 
+use App\Filament\Resources\Activities\ActivityResource;
 use App\Filament\Resources\Contacts\ContactResource;
 use App\Filament\Resources\Deals\DealResource;
+use App\Models\Activity;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Deal;
@@ -49,7 +51,7 @@ function guardedRows(int $from, int $to): void
         ]);
         $contact->companies()->attach($company);
 
-        Deal::factory()->inStage($i % 2 === 0 ? 'Discovery' : 'Lead')->create([
+        $deal = Deal::factory()->inStage($i % 2 === 0 ? 'Discovery' : 'Lead')->create([
             'organization_id' => $organization->id,
             'title' => "Guard Deal {$i}",
             'contact_id' => $contact->id,
@@ -58,6 +60,15 @@ function guardedRows(int $from, int $to): void
             'created_by' => $owner->id,
             'value' => 1000 + $i,
             'expected_close_date' => '2026-11-27',
+        ]);
+
+        Activity::factory()->create([
+            'organization_id' => $organization->id,
+            'contact_id' => $contact->id,
+            'deal_id' => $deal->id,
+            'company_id' => $company->id,
+            'user_id' => $owner->id,
+            'subject' => "Guard Activity {$i}",
         ]);
     }
 }
@@ -80,6 +91,7 @@ test('a page runs the same number of queries with 2 and 9 records', function (Cl
     'contacts list' => [fn (): string => ContactResource::getUrl('index'), 'Guard Contact 9'],
     'deals list' => [fn (): string => DealResource::getUrl('index'), 'Guard Deal 9'],
     'deal board' => [fn (): string => DealResource::getUrl('pipeline'), 'Guard Deal 9'],
+    'activities list' => [fn (): string => ActivityResource::getUrl('index'), 'Guard Activity 9'],
 ]);
 
 test('the counting helper does not leave the query log on', function () {

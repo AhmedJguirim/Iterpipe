@@ -2,6 +2,7 @@
 
 namespace App\Services\Owners;
 
+use App\Models\Activity;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Deal;
@@ -29,9 +30,9 @@ final class OwnerOptions
     }
 
     /**
-     * The users a table of deals, tasks, contacts or companies can be filtered by: the current members, plus every former member who still owns a record of the organization. `$column` is the user column to read (`created_by` for invoices).
+     * The users a table of deals, tasks, contacts or companies can be filtered by: the current members, plus every former member who still owns a record of the organization. `$column` is the user column to read (`created_by` for invoices, `user_id` for the author of an activity).
      *
-     * @param  class-string<Deal|Task|Contact|Company|Invoice>  $modelClass
+     * @param  class-string<Deal|Task|Contact|Company|Invoice|Activity>  $modelClass
      * @return array<int, string>
      */
     public static function forFilter(string $modelClass, string $column = 'owner_id'): array
