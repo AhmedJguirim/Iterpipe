@@ -316,6 +316,47 @@ it('refuses forged and oversized values without writing', function (string $fiel
     'unknown call result' => ['call_result', 'hacked'],
 ]);
 
+it('refuses a value the activity cannot store, with its message', function (string $timezone, string $field, string $value, string $message) {
+    $this->org->update(['timezone' => $timezone]);
+    Filament::setTenant($this->org->refresh());
+    $before = ($this->row)();
+
+    $window = ($this->mount)('editActivity')
+        ->set("mountedActions.0.data.{$field}", $value)
+        ->call('callMountedAction')
+        ->assertOk();
+
+    expect($window->errors()->get("mountedActions.0.data.{$field}"))->toBe([$message])
+        ->and(($this->row)())->toBe($before);
+})->with([
+    'decimal duration' => ['UTC', 'duration_minutes', '1.5', 'The duration (minutes) field must be an integer.'],
+    'duration with a zero decimal' => ['UTC', 'duration_minutes', '1.0', 'The duration (minutes) field must be an integer.'],
+    'duration in exponent form' => ['UTC', 'duration_minutes', '1e2', 'The duration (minutes) field must be an integer.'],
+    'duration 0' => ['UTC', 'duration_minutes', '0', 'The duration (minutes) field must be at least 1.'],
+    'negative duration' => ['UTC', 'duration_minutes', '-5', 'The duration (minutes) field must be at least 1.'],
+    'duration 32768' => ['UTC', 'duration_minutes', '32768', 'The duration (minutes) field must not be greater than 1440.'],
+    'year 9999 behind UTC' => ['America/New_York', 'occurred_at', '9999-12-31 23:59:00', 'Choose an earlier date.'],
+    'year 1 ahead of UTC' => ['Asia/Tokyo', 'occurred_at', '0001-01-01 00:00:00', 'Choose a later date.'],
+    'first day too late' => ['UTC', 'occurred_at', '2101-01-01 00:00:00', 'Choose an earlier date.'],
+    'last second too early' => ['UTC', 'occurred_at', '1899-12-31 23:59:59', 'Choose a later date.'],
+]);
+
+it('saves the first and last allowed moments of the organization timezone', function (string $local, string $utc) {
+    $this->org->update(['timezone' => 'America/New_York']);
+    Filament::setTenant($this->org->refresh());
+
+    ($this->mount)('editActivity')
+        ->set('mountedActions.0.data.occurred_at', $local)
+        ->call('callMountedAction')
+        ->assertOk()
+        ->assertHasNoErrors();
+
+    expect(($this->row)()['occurred_at'])->toBe($utc);
+})->with([
+    'first' => ['1900-01-01 00:00:00', '1900-01-01 05:00:00'],
+    'last' => ['2100-12-31 23:59:59', '2101-01-01 04:59:59'],
+]);
+
 it('saves a subject of 255 characters and a duration of 1440', function () {
     ($this->mount)('editActivity')
         ->set('mountedActions.0.data.subject', str_repeat('a', 255))

@@ -17,6 +17,7 @@ use App\Models\Task;
 use App\Services\Deals\DealCompany;
 use App\Services\Deals\DealStageMover;
 use App\Services\Deals\DefaultPipeline;
+use App\Support\LocalTime;
 use App\Support\MoneyLimit;
 use Closure;
 use Filament\Actions\Action;
@@ -277,7 +278,13 @@ final class LogActivityAction
             DateTimePicker::make('occurred_at')
                 ->label('Date & Time')
                 ->required()
-                ->native(false),
+                ->native(false)
+                ->afterOrEqual(LocalTime::EARLIEST_FILTER_DATE)
+                ->beforeOrEqual(LocalTime::LATEST_FILTER_DATE.' 23:59:59')
+                ->validationMessages([
+                    'after_or_equal' => 'Choose a later date.',
+                    'before_or_equal' => 'Choose an earlier date.',
+                ]),
         ]);
 
         $callResult = Select::make('call_result')
@@ -302,7 +309,7 @@ final class LogActivityAction
 
             TextInput::make('duration_minutes')
                 ->label('Duration (minutes)')
-                ->numeric()
+                ->integer()
                 ->minValue(1)
                 ->maxValue(1440)
                 ->suffix('min')

@@ -210,6 +210,33 @@ test('a hidden duration is not stored', function () {
     expect(Activity::query()->where('notes', 'No duration')->sole()->duration_minutes)->toBeNull();
 });
 
+test('the log window refuses a duration of 1.5', function () {
+    $window = Livewire::test(ViewContact::class, ['record' => $this->contact->id])
+        ->mountAction('logActivity')
+        ->set('mountedActions.0.data.type', ActivityType::Call->value)
+        ->set('mountedActions.0.data.duration_minutes', '1.5')
+        ->call('callMountedAction')
+        ->assertOk();
+
+    expect($window->errors()->get('mountedActions.0.data.duration_minutes'))->toBe(['The duration (minutes) field must be an integer.'])
+        ->and(Activity::query()->count())->toBe(0);
+});
+
+test('the compact row window refuses a date past the last allowed day', function () {
+    $this->org->update(['timezone' => 'America/New_York']);
+    Filament::setTenant($this->org->refresh());
+
+    $window = Livewire::test(ListContacts::class)
+        ->mountAction(TestAction::make('logActivity')->table($this->contact))
+        ->set('mountedActions.0.data.type', ActivityType::Call->value)
+        ->set('mountedActions.0.data.occurred_at', '9999-12-31 23:59:00')
+        ->call('callMountedAction')
+        ->assertOk();
+
+    expect($window->errors()->get('mountedActions.0.data.occurred_at'))->toBe(['Choose an earlier date.'])
+        ->and(Activity::query()->count())->toBe(0);
+});
+
 test('a hostile name is escaped in the heading and the description', function () {
     $hostile = Contact::factory()->create(['organization_id' => $this->org->id, 'name' => '<img src=x onerror=alert(1)>']);
     $deal = Deal::factory()->inStage('Lead')->create([
