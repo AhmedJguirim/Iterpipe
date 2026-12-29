@@ -423,3 +423,15 @@ test('a NUL byte in a name and a custom field value is dropped and the contact s
     expect($contact->name)->toBe('AnnLee')
         ->and($contact->custom_field_values[$field->key])->toBe('Sales');
 });
+
+it('stores a number cell of an xlsx in a text field without float noise', function () {
+    $code = CustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Code', 'type' => 'text', 'unique' => false]);
+    $path = makeXlsx([['name', 'email', 'phone', 'Code'], ['Ann', 'ann@example.com', 33612345678, 1250000.4]]);
+
+    ProcessContactImportJob::dispatchSync($path, $this->org->id, $this->user->id);
+
+    $contact = Contact::forOrganization($this->org->id)->sole();
+
+    expect($contact->custom_field_values[$code->key])->toBe('1250000.4')
+        ->and($contact->phone)->toBe('33612345678');
+});

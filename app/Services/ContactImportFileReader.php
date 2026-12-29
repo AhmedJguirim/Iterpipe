@@ -181,10 +181,22 @@ class ContactImportFileReader
         };
     }
 
+    /**
+     * The shortest text of up to 10 decimals that reads back as the number cell, so `1250000.4` has no float noise. A
+     * number that needs more, such as the arithmetic noise of a formula, is rounded to 10 decimals.
+     */
     private function normalizeFloat(float $value): string
     {
         if (floor($value) === $value && abs($value) < 1e15) {
             return (string) (int) $value;
+        }
+
+        for ($decimals = 0; $decimals <= 10; $decimals++) {
+            $text = sprintf('%.*F', $decimals, $value);
+
+            if ((float) $text === $value) {
+                return $text;
+            }
         }
 
         return rtrim(rtrim(number_format($value, 10, '.', ''), '0'), '.');

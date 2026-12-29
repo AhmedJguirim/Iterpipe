@@ -123,6 +123,7 @@ it('writes numbers with a decimal point, no thousands separator and no trailing 
     'whole float' => [42.0, '42'],
     'decimal' => [25.5, '25.5'],
     'thousands' => [1234567.25, '1234567.25'],
+    'decimal above a million' => [1250000.4, '1250000.4'],
     'negative' => [-0.5, '-0.5'],
     'numeric string' => ['7.50', '7.5'],
 ]);

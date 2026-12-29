@@ -306,3 +306,28 @@ it('writes an ordinary amount as a number cell in the xlsx file, and only a long
     'the maximum' => ['9999999999999.99', 'inlineStr', '9999999999999.99'],
     'zero' => ['0.00', '', '0'],
 ]);
+
+it('gives back every number of a company exactly', function (string $format) {
+    $volume = CompanyCustomField::factory()->for($this->org)->create(['name' => 'Yearly volume', 'type' => 'number', 'unique' => false, 'order' => 99]);
+    $numbers = [1250000.4, -1250000.4, 0.00003345, -0.0000001, 0, 100, 1.0E22];
+
+    if ($format === 'csv') {
+        $numbers = [...$numbers, 12345.678901234567, 1.0E-30];
+    }
+
+    $companies = collect($numbers)->map(fn (int|float $number, int $index): Company => Company::factory()->create([
+        'organization_id' => $this->org->id,
+        'name' => "Number Company {$index}",
+        'custom_field_values' => [$volume->key => $number],
+    ]));
+    $total = Company::forOrganization($this->org->id)->count();
+    $file = ($this->exportAll)($format);
+
+    $companies->each(fn (Company $company) => ($this->removeFromDatabase)($company));
+
+    $notification = ($this->importFile)($file, $format);
+    $stored = $companies->map(fn (Company $company): float => (float) Company::forOrganization($this->org->id)->where('name', $company->name)->sole()->custom_field_values[$volume->key])->all();
+
+    expect($notification->data['body'])->toContain('Imported: '.count($numbers).' | Failed: '.($total - count($numbers)))
+        ->and($stored)->toBe(array_map(floatval(...), $numbers));
+})->with(['xlsx', 'csv']);

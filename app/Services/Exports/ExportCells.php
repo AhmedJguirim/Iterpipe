@@ -18,6 +18,8 @@ use DateTime;
  */
 class ExportCells
 {
+    private const MAX_DECIMALS = 30;
+
     /**
      * The text a CSV cell gets: the value, with a leading `'` when a spreadsheet app would evaluate it as a formula.
      */
@@ -90,7 +92,8 @@ class ExportCells
     }
 
     /**
-     * A decimal point, no thousands separator, and no `.0` on an integer. A numeric cell in an .xlsx.
+     * A decimal point, no thousands separator, and no `.0` on an integer: in a CSV, the shortest text that reads back
+     * as the same number, never with an exponent. A numeric cell in an .xlsx.
      */
     public static function number(mixed $value, ExportFormat $format): string|int|float
     {
@@ -108,7 +111,15 @@ class ExportCells
             return (string) (int) $number;
         }
 
-        return rtrim(rtrim(number_format((float) $number, 10, '.', ''), '0'), '.');
+        for ($decimals = 0; $decimals <= self::MAX_DECIMALS; $decimals++) {
+            $text = sprintf('%.*F', $decimals, $number);
+
+            if ((float) $text === $number) {
+                return $text;
+            }
+        }
+
+        return rtrim(rtrim(number_format($number, 10, '.', ''), '0'), '.');
     }
 
     /**

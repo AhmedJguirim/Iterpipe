@@ -357,3 +357,88 @@ it('gives back a yes, a no and a not set yes/no answer exactly', function (strin
         ->and($values($no)[$newsletter->key])->toBeFalse()
         ->and($values($unset))->not->toHaveKey($newsletter->key);
 })->with(['xlsx', 'csv']);
+
+it('gives back every number exactly, also from the failed rows file', function (string $format) {
+    $volume = CustomField::factory()->for($this->org)->create(['name' => 'Yearly volume', 'type' => 'number', 'unique' => false, 'order' => 99]);
+    $numbers = [1250000.4, -1250000.4, 0.00003345, -0.0000001, 0, 100, -7, 1.0E15, 1.0E22];
+    $contacts = Contact::forOrganization($this->org->id)->orderBy('id')->take(count($numbers))->get()->all();
+    $stored = function () use ($contacts, $volume): array {
+        return array_map(function (Contact $contact) use ($volume): float {
+            $values = Contact::forOrganization($this->org->id)->where('email', $contact->email)->sole()->custom_field_values;
+
+            return (float) $values[$volume->key];
+        }, $contacts);
+    };
+
+    foreach ($numbers as $index => $number) {
+        $contacts[$index]->update(['custom_field_values' => [...($contacts[$index]->custom_field_values ?? []), $volume->key => $number]]);
+    }
+
+    $total = Contact::forOrganization($this->org->id)->count();
+    $file = ($this->exportAll)($format);
+    Storage::disk('local')->put("number-cells.{$format}", $file);
+
+    $cells = TextPreservingExcelReader::create(Storage::disk('local')->path("number-cells.{$format}"), $format)->getRows()
+        ->take(count($numbers))->pluck('Yearly volume')->all();
+
+    if ($format === 'xlsx') {
+        expect($cells)->each(fn ($cell) => $cell->not->toBeString())
+            ->and($cells[0])->toBe(1250000.4);
+    } else {
+        expect($cells)->toBe(['1250000.4', '-1250000.4', '0.00003345', '-0.0000001', '0', '100', '-7', '1000000000000000', '10000000000000000000000']);
+    }
+
+    foreach ($contacts as $contact) {
+        ($this->removeFromDatabase)($contact);
+    }
+
+    $notification = ($this->importFile)($file, $format);
+
+    expect($contacts)->toHaveCount(count($numbers))
+        ->and($notification->data['body'])->toContain('Imported: '.count($numbers).' | Failed: '.($total - count($numbers)))
+        ->and($stored())->toBe(array_map(floatval(...), $numbers));
+
+    $failedFiles = fn (): array => collect(Storage::disk('local')->files('contact-imports'))->filter(fn (string $path): bool => str_contains($path, 'failed-'))->values()->all();
+    $firstFailed = $failedFiles();
+
+    expect(($this->importFile)($file, $format)->data['body'])->toContain('Imported: 0 | Failed: '.$total);
+
+    $failed = Storage::disk('local')->get(array_values(array_diff($failedFiles(), $firstFailed))[0]);
+
+    expect($failed)->toContain(',1250000.4')
+        ->and($failed)->toContain(',-1250000.4')
+        ->and($failed)->not->toContain('1250000.39999');
+
+    foreach ($contacts as $contact) {
+        ($this->removeFromDatabase)(Contact::forOrganization($this->org->id)->where('email', $contact->email)->sole());
+    }
+
+    expect(($this->importFile)($failed, 'csv')->data['body'])->toContain('Imported: '.count($numbers).' | Failed: '.($total - count($numbers)))
+        ->and($stored())->toBe(array_map(floatval(...), $numbers));
+})->with(['xlsx', 'csv']);
+
+it('gives back a number with many digits or decimals exactly from a csv', function () {
+    $volume = CustomField::factory()->for($this->org)->create(['name' => 'Yearly volume', 'type' => 'number', 'unique' => false, 'order' => 99]);
+    $numbers = [12345.678901234567, 96426078954.90997, 1.0E-12, -1.0E-30, array_sum([0.1, 0.2])];
+    $contacts = Contact::forOrganization($this->org->id)->orderBy('id')->take(count($numbers))->get()->all();
+
+    foreach ($numbers as $index => $number) {
+        $contacts[$index]->update(['custom_field_values' => [...($contacts[$index]->custom_field_values ?? []), $volume->key => $number]]);
+    }
+
+    $total = Contact::forOrganization($this->org->id)->count();
+    $file = ($this->exportAll)('csv');
+
+    foreach ($contacts as $contact) {
+        ($this->removeFromDatabase)($contact);
+    }
+
+    $notification = ($this->importFile)($file, 'csv');
+    $stored = array_map(
+        fn (Contact $contact): float => (float) Contact::forOrganization($this->org->id)->where('email', $contact->email)->sole()->custom_field_values[$volume->key],
+        $contacts,
+    );
+
+    expect($notification->data['body'])->toContain('Imported: '.count($numbers).' | Failed: '.($total - count($numbers)))
+        ->and($stored)->toBe($numbers);
+});

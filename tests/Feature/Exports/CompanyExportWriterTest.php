@@ -96,6 +96,13 @@ it('writes the numbers as text in a csv', function () {
         ->and($row[19])->toBe('2.5');
 });
 
+it('writes a number custom field above a million without float noise', function () {
+    $this->acme->update(['custom_field_values' => [$this->band->key => 1250000.4]]);
+
+    expect(($this->writer)()->row(($this->load)($this->acme), ExportFormat::Csv)[19])->toBe('1250000.4')
+        ->and(($this->writer)()->row(($this->load)($this->acme), ExportFormat::Xlsx)[19])->toBe(1250000.4);
+});
+
 it('writes a whole annual revenue without decimals in a csv', function () {
     $this->acme->update(['annual_revenue' => '1500000.00']);
 

@@ -143,3 +143,59 @@ it('writes a stored decimal with its exact digits', function (string $value, str
     '15 digits' => ['1234567890123.45', '1234567890123.45', '1234567890123.45'],
     'the maximum' => ['9999999999999.99', '9999999999999.99', '9999999999999.99'],
 ]);
+
+it('writes a number in a csv as the shortest text that reads back as the same number', function (int|float|string $value, string $expected) {
+    expect(ExportCells::number($value, ExportFormat::Csv))->toBe($expected);
+})->with([
+    'one decimal above a million' => [1250000.4, '1250000.4'],
+    'two decimals above a million' => [1234567.89, '1234567.89'],
+    'eight digits' => [12345678.91, '12345678.91'],
+    'two decimals below a million' => [250000.35, '250000.35'],
+    'trillion with cents' => [1234567890123.45, '1234567890123.45'],
+    'a text number_format cannot shorten' => [96426078954.90997, '96426078954.90997'],
+    'numeric string with eight decimals' => ['1234567.12345678', '1234567.12345678'],
+    'negative' => [-1250000.4, '-1250000.4'],
+    'arithmetic noise, exact as stored' => [array_sum([0.1, 0.2]), '0.30000000000000004'],
+    'a typed 0.3' => [0.3, '0.3'],
+    'small, without an exponent' => [0.00003345, '0.00003345'],
+    'thirty decimals' => [1.0E-30, '0.000000000000000000000000000001'],
+    'more than thirty decimals' => [1.0E-31, '0'],
+    'integer' => [100, '100'],
+    'whole float' => [100.0, '100'],
+    'zero' => [0.0, '0'],
+    'negative zero' => [-0.0, '0'],
+    'whole float at the integer shortcut limit' => [1.0E15, '1000000000000000'],
+    'huge' => [1.0E22, '10000000000000000000000'],
+    'huge negative' => [-1.0E22, '-10000000000000000000000'],
+]);
+
+it('keeps a number in an xlsx', function (int|float $value) {
+    expect(ExportCells::number($value, ExportFormat::Xlsx))->toBe($value);
+})->with([1250000.4, 100, -1250000.4, 0, 1.0E-12]);
+
+it('gives a negative number no leading quote in a csv', function (float $value, string $expected) {
+    $row = ExportCells::row([ExportCells::number($value, ExportFormat::Csv)], ExportFormat::Csv);
+
+    expect($row)->toBe([$expected]);
+})->with([
+    'above a million' => [-1250000.4, '-1250000.4'],
+    'written with an exponent by PHP' => [-0.0000001, '-0.0000001'],
+    'huge' => [-1.0E22, '-10000000000000000000000'],
+]);
+
+it('writes a number the same whatever the float precision settings of PHP are', function (string $precision) {
+    $precisionBefore = ini_set('precision', $precision);
+    $serializeBefore = ini_set('serialize_precision', $precision);
+
+    try {
+        $cells = array_map(
+            fn (float|string $value): string|int|float => ExportCells::number($value, ExportFormat::Csv),
+            [1250000.4, '1250000.4', 96426078954.90997, 0.00003345, 1.0E15, 1.0E22],
+        );
+    } finally {
+        ini_set('precision', $precisionBefore);
+        ini_set('serialize_precision', $serializeBefore);
+    }
+
+    expect($cells)->toBe(['1250000.4', '1250000.4', '96426078954.90997', '0.00003345', '1000000000000000', '10000000000000000000000']);
+})->with(['3', '17']);

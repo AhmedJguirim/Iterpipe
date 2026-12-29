@@ -51,6 +51,49 @@ it('normalizes excel cell types to strings', function () {
     expect(readImportFile($path)[1])->toBe(['216555012', '2.5', '3', '14-03-1990', '1', '']);
 });
 
+it('reads a number cell without float noise, and every other cell as before', function (mixed $value, string $expected) {
+    $precision = ini_set('precision', '17');
+
+    try {
+        $path = makeXlsx([['h'], [$value]]);
+    } finally {
+        ini_set('precision', $precision);
+    }
+
+    expect(readImportFile($path)[1])->toBe([$expected]);
+})->with([
+    'decimal above a million' => [1250000.4, '1250000.4'],
+    'negative decimal above a million' => [-1250000.4, '-1250000.4'],
+    'many digits' => [96426078954.90997, '96426078954.90997'],
+    'arithmetic noise of a formula, rounded as before' => [array_sum([0.1, 0.2]), '0.3'],
+    'small decimal' => [0.00003345, '0.00003345'],
+    'below ten decimals, as before' => [1.0E-12, '0'],
+    'whole float' => [216555012.0, '216555012'],
+    'very large whole number' => [1.0E15, '1000000000000000'],
+    'whole float above the integer range' => [1.0E22, '10000000000000000000000'],
+    'phone-like integer' => [33612345678, '33612345678'],
+    'long id-like integer' => [9007199254740993, '9007199254740993'],
+    'text with leading zeros' => ['0012345', '0012345'],
+    'text that looks like a phone' => ['+33 6 12 34 56 78', '+33 6 12 34 56 78'],
+    'text with float noise, as typed' => ['1250000.3999999999', '1250000.3999999999'],
+    'date' => [new DateTimeImmutable('1990-03-14'), '14-03-1990'],
+]);
+
+it('reads the same number whatever the float precision settings of PHP are', function (string $precision) {
+    $path = makeXlsx([['h1', 'h2'], [1250000.4, 0.00003345]]);
+    $precisionBefore = ini_set('precision', $precision);
+    $serializeBefore = ini_set('serialize_precision', $precision);
+
+    try {
+        $row = readImportFile($path)[1];
+    } finally {
+        ini_set('precision', $precisionBefore);
+        ini_set('serialize_precision', $serializeBefore);
+    }
+
+    expect($row)->toBe(['1250000.4', '0.00003345']);
+})->with(['3', '17']);
+
 it('skips empty rows', function () {
     $path = makeXlsx([['name', 'email'], ['Jane', 'jane@example.com'], ['', ''], ['John', 'john@example.com']]);
 
