@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Deals\Pages;
 
 use App\Enums\DealStatus;
+use App\Exceptions\DealNoLongerExists;
 use App\Filament\Actions\LogActivityAction;
 use App\Filament\Actions\QuickTaskAction;
 use App\Filament\Actions\SendContactEmailAction;
@@ -16,6 +17,7 @@ use App\Filament\Resources\Deals\Widgets\DealStageHistoryWidget;
 use App\Filament\Resources\Invoices\InvoiceResource;
 use App\Filament\Resources\Quotes\QuoteResource;
 use App\Filament\Support\AbilityCheck;
+use App\Filament\Support\DealGoneNotification;
 use App\Models\Deal;
 use App\Models\Invoice;
 use App\Models\Quote;
@@ -126,7 +128,13 @@ class ViewDeal extends Page
                 ->modalDescription('This will close the deal as Won and set the won date to now.')
                 ->modalSubmitActionLabel('Yes, mark as won')
                 ->action(function (): void {
-                    DealStageMover::move($this->getRecord(), DefaultPipeline::stageOfType($this->getRecord()->organization_id, DealStatus::Won));
+                    try {
+                        DealStageMover::move($this->getRecord(), DefaultPipeline::stageOfType($this->getRecord()->organization_id, DealStatus::Won));
+                    } catch (DealNoLongerExists) {
+                        $this->leaveDeletedDeal();
+
+                        return;
+                    }
 
                     Notification::make()
                         ->title('Deal moved to Won')
@@ -148,7 +156,13 @@ class ViewDeal extends Page
                 ->modalDescription('This will close the deal as Lost and set the lost date to now.')
                 ->modalSubmitActionLabel('Yes, mark as lost')
                 ->action(function (array $data): void {
-                    DealStageMover::moveToLost($this->getRecord(), $data['lost_reason_id'] ?? null, $data['lost_reason_note'] ?? null);
+                    try {
+                        DealStageMover::moveToLost($this->getRecord(), $data['lost_reason_id'] ?? null, $data['lost_reason_note'] ?? null);
+                    } catch (DealNoLongerExists) {
+                        $this->leaveDeletedDeal();
+
+                        return;
+                    }
 
                     Notification::make()
                         ->title('Deal moved to Lost')
@@ -161,5 +175,11 @@ class ViewDeal extends Page
             EditAction::make()
                 ->record(fn (): Model => $this->getRecord()),
         ];
+    }
+
+    private function leaveDeletedDeal(): void
+    {
+        DealGoneNotification::send();
+        $this->redirect(DealResource::getUrl('index'));
     }
 }

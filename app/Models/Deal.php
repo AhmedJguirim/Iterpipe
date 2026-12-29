@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\DealStatus;
+use App\Exceptions\DealNoLongerExists;
 use App\Models\Concerns\BelongsToOrganization;
 use App\Models\Concerns\HasOwner;
 use App\Models\Concerns\RecordsOwnerChanges;
@@ -57,6 +58,38 @@ class Deal extends Model
             'won_at' => 'datetime',
             'lost_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Locks the row of the deal until the surrounding transaction ends, so it can't be deleted before the write that
+     * follows. It only holds inside a transaction. The scopes are ignored on purpose: a queued job may run in another
+     * context, and only the id of a deal that was already loaded is read.
+     *
+     * @throws DealNoLongerExists
+     */
+    public function lockStoredRow(): void
+    {
+        $id = $this->newModelQuery()->whereKey($this->getKey())->lockForNoKeyUpdate()->value('id');
+
+        if ($id === null) {
+            throw new DealNoLongerExists;
+        }
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    protected function attributesWithHistory(): array
+    {
+        return ['owner_id', 'pipeline_stage_id'];
+    }
+
+    /**
+     * @throws DealNoLongerExists
+     */
+    protected function lockForHistory(): void
+    {
+        $this->lockStoredRow();
     }
 
     /**

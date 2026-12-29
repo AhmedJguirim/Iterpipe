@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\DealStatus;
 use App\Enums\ImportMode;
+use App\Exceptions\DealNoLongerExists;
 use App\Models\Company;
 use App\Models\Contact;
 use App\Models\Deal;
@@ -269,7 +270,11 @@ class DealImportService
             return null;
         }
 
-        app(OwnerChangeRecorder::class)->actingAs($this->importerId, fn (): bool => DB::transaction(fn (): bool => $deal->fill($values)->save()));
+        try {
+            app(OwnerChangeRecorder::class)->actingAs($this->importerId, fn (): bool => DB::transaction(fn (): bool => $deal->fill($values)->save()));
+        } catch (DealNoLongerExists) {
+            return "No deal with id {$this->cell($row, self::ID_COLUMN)}.";
+        }
 
         $this->updatedDealsCount++;
 

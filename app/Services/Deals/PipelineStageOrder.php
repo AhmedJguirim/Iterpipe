@@ -3,6 +3,7 @@
 namespace App\Services\Deals;
 
 use App\Enums\DealStatus;
+use App\Exceptions\DealNoLongerExists;
 use App\Exceptions\PipelineStageCannotBeDeleted;
 use App\Exceptions\UsedInSegmentsException;
 use App\Models\Deal;
@@ -102,8 +103,12 @@ final class PipelineStageOrder
      * Deletes an open stage and moves its deals to another open stage of the same pipeline, then renumbers the positions
      * 1..N. The checks run in this order, before anything changes: the stage is open, it is not the last open stage, no
      * segment condition uses it, and (when it has deals) the target is another open stage of this pipeline. The stage
-     * row is locked before its deals are read, so a deal inserted meanwhile waits and is moved too. The deals move
-     * through model events, so the segments are resynced; the target is ignored when the stage has no deals.
+     * row is locked before the deals to move are read, so a deal inserted meanwhile waits and is moved too. The deals
+     * move through model events, so the segments are resynced; the target is ignored when the stage has no deals. A
+     * deal deleted meanwhile is skipped and not counted.
+     *
+     * Before the stage row, the deals already in the stage are locked: every change of a deal locks the deal first and
+     * its stage afterwards (through the history row), so taking the stage first would deadlock with them.
      *
      * @param  mixed  $targetStageId  the id sent by the browser, validated here
      * @return int the number of deals moved
@@ -133,9 +138,12 @@ final class PipelineStageOrder
                 throw UsedInSegmentsException::cannotDelete($current, $segments);
             }
 
+            $deals = Deal::forOrganization($pipeline->organization_id)->where('pipeline_stage_id', $current->getKey());
+
+            $deals->clone()->orderBy('id')->lockForNoKeyUpdate()->pluck('id');
+
             PipelineStage::forOrganization($pipeline->organization_id)->whereKey($current->getKey())->lockForUpdate()->first();
 
-            $deals = Deal::forOrganization($pipeline->organization_id)->where('pipeline_stage_id', $current->getKey());
             $moved = 0;
 
             if ($deals->exists()) {
@@ -147,8 +155,12 @@ final class PipelineStageOrder
                 }
 
                 foreach ($deals->lazyById(100) as $deal) {
-                    DealStageMover::move($deal, $target);
-                    $moved++;
+                    try {
+                        DealStageMover::move($deal, $target);
+                        $moved++;
+                    } catch (DealNoLongerExists) {
+                        continue;
+                    }
                 }
             }
 

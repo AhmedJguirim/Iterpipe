@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Deals\Pages;
 
 use App\Enums\DealStatus;
+use App\Exceptions\DealNoLongerExists;
 use App\Filament\Actions\LogActivityAction;
 use App\Filament\Actions\QuickTaskAction;
 use App\Filament\Resources\Deals\DealResource;
@@ -12,6 +13,7 @@ use App\Filament\Resources\Quotes\QuoteResource;
 use App\Filament\Support\AbilityCheck;
 use App\Filament\Support\Concerns\ResolvesReadableTableRecordKeys;
 use App\Filament\Support\Concerns\SanitizesTableSearch;
+use App\Filament\Support\DealGoneNotification;
 use App\Filament\Support\Filters\OptionSelectFilter;
 use App\Filament\Support\Filters\RecordKeySelectFilter;
 use App\Filament\Support\RecordKeyField;
@@ -284,7 +286,7 @@ class DealPipeline extends BoardResourcePage
 
                 RecordKeyField::hidden('from_pipeline_stage_id'),
             ])
-            ->action(function (array $data, Deal $record): void {
+            ->action(function (array $data, Deal $record, Action $action): void {
                 if ((int) $record->pipeline_stage_id !== (int) $data['from_pipeline_stage_id']) {
                     Notification::make()
                         ->title('This deal was moved meanwhile')
@@ -301,12 +303,16 @@ class DealPipeline extends BoardResourcePage
 
                 $target = DefaultPipeline::stageById($record->organization_id, $data['pipeline_stage_id']);
 
-                $this->moveDealCard(
+                $moved = $this->moveDealCard(
                     (string) $record->getKey(),
                     (string) $target->getKey(),
                     lostReasonId: filled($data['lost_reason_id'] ?? null) ? (int) $data['lost_reason_id'] : null,
                     lostReasonNote: $data['lost_reason_note'] ?? null,
                 );
+
+                if ($moved === null) {
+                    $this->closeDrawer($action);
+                }
 
                 Notification::make()
                     ->title(NotificationText::plain("Deal moved to {$target->name}"))
@@ -330,8 +336,13 @@ class DealPipeline extends BoardResourcePage
             ->modalSubmitActionLabel('Save changes')
             ->fillForm(fn (Deal $record): array => $record->attributesToArray())
             ->schema(fn (Schema $schema, ?Deal $record): Schema => $record === null ? $schema->components([]) : DealForm::configure($schema))
-            ->action(function (array $data, Deal $record): void {
-                $record->update([...$data, ...DealStageMover::attributesFor(DefaultPipeline::stageById($record->organization_id, $data['pipeline_stage_id']), $record)]);
+            ->action(function (array $data, Deal $record, Action $action): void {
+                try {
+                    $record->update([...$data, ...DealStageMover::attributesFor(DefaultPipeline::stageById($record->organization_id, $data['pipeline_stage_id']), $record)]);
+                } catch (DealNoLongerExists) {
+                    DealGoneNotification::send();
+                    $this->closeDrawer($action);
+                }
 
                 Notification::make()
                     ->title('Saved')
@@ -339,6 +350,16 @@ class DealPipeline extends BoardResourcePage
                     ->send();
             })
             ->after(fn (Action $action) => $this->refreshDrawerDealAndBoard($action));
+    }
+
+    /**
+     * Closes the drawer together with its open child action, for a deal that can't be shown any more: nothing after
+     * this runs, neither the success message nor the refresh of the drawer.
+     */
+    private function closeDrawer(Action $action): void
+    {
+        $action->cancelParentActions();
+        $action->cancel();
     }
 
     /**
@@ -463,7 +484,7 @@ class DealPipeline extends BoardResourcePage
     }
 
     /**
-     * Moves the card and lets DealStageMover set the status and the won / lost dates, in one transaction; ignores a forged card, neighbour or column, and refuses a user who may not update the deal with a notification instead of a 403. Returns the moved deal, or null when nothing was moved. A Lost target with a reason or a note saves them in the same write.
+     * Moves the card and lets DealStageMover set the status and the won / lost dates, in one transaction; ignores a forged neighbour or column or a malformed card key, and refuses a user who may not update the deal with a notification instead of a 403. A deal that is gone (deleted before or during the move, or of another organization) says it no longer exists. Returns the moved deal, or null when nothing was moved. A Lost target with a reason or a note saves them in the same write.
      */
     protected function moveDealCard(
         string $cardId,
@@ -492,6 +513,8 @@ class DealPipeline extends BoardResourcePage
             ->find($cardId);
 
         if (! $deal) {
+            DealGoneNotification::send();
+
             return null;
         }
 
@@ -505,19 +528,27 @@ class DealPipeline extends BoardResourcePage
             return null;
         }
 
-        DB::transaction(function () use ($deal, $stage, $cardId, $targetColumnId, $afterCardId, $beforeCardId, $lostReasonId, $lostReasonNote): void {
-            parent::moveCard($cardId, $targetColumnId, $afterCardId, $beforeCardId);
+        try {
+            DB::transaction(function () use ($deal, $stage, $cardId, $targetColumnId, $afterCardId, $beforeCardId, $lostReasonId, $lostReasonNote): void {
+                $deal->lockStoredRow();
 
-            $deal->refresh();
+                parent::moveCard($cardId, $targetColumnId, $afterCardId, $beforeCardId);
 
-            if ($stage->type === DealStatus::Lost && ($lostReasonId !== null || $lostReasonNote !== null)) {
-                DealStageMover::moveToLost($deal, $lostReasonId, $lostReasonNote);
+                $deal->refresh();
 
-                return;
-            }
+                if ($stage->type === DealStatus::Lost && ($lostReasonId !== null || $lostReasonNote !== null)) {
+                    DealStageMover::moveToLost($deal, $lostReasonId, $lostReasonNote);
 
-            DealStageMover::move($deal, $stage);
-        });
+                    return;
+                }
+
+                DealStageMover::move($deal, $stage);
+            });
+        } catch (DealNoLongerExists) {
+            DealGoneNotification::send();
+
+            return null;
+        }
 
         return $deal;
     }

@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Deals\Tables;
 
 use App\Enums\DealStatus;
+use App\Exceptions\DealNoLongerExists;
 use App\Filament\Actions\ExportDealsAction;
 use App\Filament\Resources\Companies\CompanyResource;
 use App\Filament\Resources\Contacts\ContactResource;
@@ -194,18 +195,34 @@ class DealsTable
                         ])
                         ->action(function (Collection $records, array $data): void {
                             $ownerId = filled($data['owner_id'] ?? null) ? (int) $data['owner_id'] : null;
+                            $gone = 0;
 
-                            $records->each(fn (Deal $deal) => $deal->update(['owner_id' => $ownerId]));
+                            $records->each(function (Deal $deal) use ($ownerId, &$gone): void {
+                                try {
+                                    $deal->update(['owner_id' => $ownerId]);
+                                } catch (DealNoLongerExists) {
+                                    $gone++;
+                                }
+                            });
 
-                            $count = $records->count();
+                            $count = $records->count() - $gone;
                             $noun = Str::plural('deal', $count);
 
-                            Notification::make()
-                                ->title(NotificationText::plain($ownerId === null
-                                    ? "Removed the owner of {$count} {$noun}"
-                                    : "Assigned {$count} {$noun} to ".OwnerOptions::forForm(null)[$ownerId]))
-                                ->success()
-                                ->send();
+                            $notification = Notification::make()
+                                ->title(NotificationText::plain(match (true) {
+                                    $count === 0 => 'No deal was changed',
+                                    $ownerId === null => "Removed the owner of {$count} {$noun}",
+                                    default => "Assigned {$count} {$noun} to ".OwnerOptions::forForm(null)[$ownerId],
+                                }))
+                                ->status($count === 0 ? 'warning' : 'success');
+
+                            if ($gone > 0) {
+                                $notification->body(NotificationText::plain($gone === 1
+                                    ? '1 deal no longer exists and was skipped.'
+                                    : "{$gone} deals no longer exist and were skipped."));
+                            }
+
+                            $notification->send();
                         })
                         ->deselectRecordsAfterCompletion(),
 
