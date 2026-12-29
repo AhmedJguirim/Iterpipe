@@ -58,6 +58,16 @@ class Activity extends Model
     }
 
     /**
+     * The contact even when it is deleted, merged or erased; `contact()` only gives a live one.
+     *
+     * @return BelongsTo<Contact, $this>
+     */
+    public function linkedContact(): BelongsTo
+    {
+        return $this->belongsTo(Contact::class, 'contact_id')->withTrashed();
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function user(): BelongsTo

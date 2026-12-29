@@ -109,6 +109,8 @@
                                         Logged by {{ $activity->user->name }}
                                     </p>
                                 @endif
+
+                                @include('filament.components.activity-feed.item-actions')
                             </div>
                         </div>
                     @endforeach
@@ -122,4 +124,6 @@
             @endif
         @endif
     </x-filament::section>
+
+    <x-filament-actions::modals />
 </x-filament-widgets::widget>

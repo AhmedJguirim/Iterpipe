@@ -95,6 +95,8 @@
                                 @if ($activity->user)
                                     <p class="mt-2 text-xs text-gray-400 dark:text-gray-600">Logged by {{ $activity->user->name }}</p>
                                 @endif
+
+                                @include('filament.components.activity-feed.item-actions')
                             </div>
                         </div>
                     @endforeach
@@ -108,4 +110,6 @@
             @endif
         @endif
     </x-filament::section>
+
+    <x-filament-actions::modals />
 </x-filament-widgets::widget>

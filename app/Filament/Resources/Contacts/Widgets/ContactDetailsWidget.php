@@ -6,6 +6,7 @@ use App\Models\Contact;
 use App\Models\CustomField;
 use Filament\Widgets\Widget;
 use Illuminate\Database\Eloquent\Model;
+use Livewire\Attributes\On;
 
 class ContactDetailsWidget extends Widget
 {
@@ -14,6 +15,13 @@ class ContactDetailsWidget extends Widget
     protected string $view = 'filament.resources.contacts.widgets.contact-details-widget';
 
     protected int|string|array $columnSpan = 1;
+
+    /**
+     * Re-renders the card so its "Activities" number follows the feed.
+     */
+    #[On('activityLogged')]
+    #[On('activityDeleted')]
+    public function refreshActivityCount(): void {}
 
     protected function getViewData(): array
     {

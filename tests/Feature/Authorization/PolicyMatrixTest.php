@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\ActivityType;
 use App\Enums\OrganizationRole;
 use App\Models\Activity;
 use App\Models\CatalogItem;
@@ -73,7 +74,9 @@ function authorizationModels(): array
 
 function authorizationRecord(string $model, Organization $organization): Model
 {
-    return $model::factory()->create(['organization_id' => $organization->id]);
+    $attributes = $model === Activity::class ? ['type' => ActivityType::Note] : [];
+
+    return $model::factory()->create(['organization_id' => $organization->id, ...$attributes]);
 }
 
 /** @return Generator<string, array{0: string, 1: string, 2: OrganizationRole, 3: bool}> */
@@ -88,7 +91,7 @@ function authorizationMatrix(): Generator
                 'viewAny' => true,
                 'view' => true,
                 'create' => $definition ? $manage : $edit,
-                'update' => $definition ? $manage : $edit,
+                'update' => $definition || $name === 'activity' ? $manage : $edit,
                 'updateAny' => $definition ? $manage : $edit,
                 'replicate' => $definition ? $manage : $edit,
                 'reorder' => $definition ? $manage : $edit,

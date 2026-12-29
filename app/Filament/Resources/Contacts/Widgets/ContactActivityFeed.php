@@ -2,15 +2,20 @@
 
 namespace App\Filament\Resources\Contacts\Widgets;
 
+use App\Filament\Support\Concerns\ChangesFeedActivities;
 use App\Filament\Support\Concerns\FiltersActivityFeed;
-use App\Models\Contact;
+use App\Models\Activity;
+use Filament\Actions\Contracts\HasActions;
+use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Widgets\Widget;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Livewire\Attributes\On;
 use Livewire\WithPagination;
 
-class ContactActivityFeed extends Widget
+class ContactActivityFeed extends Widget implements HasActions, HasSchemas
 {
+    use ChangesFeedActivities;
     use FiltersActivityFeed;
     use WithPagination;
 
@@ -28,17 +33,20 @@ class ContactActivityFeed extends Widget
         $this->resetPage();
     }
 
+    /**
+     * @return Builder<Activity>
+     */
+    protected function feedQuery(): Builder
+    {
+        return Activity::query()->where('contact_id', $this->record?->getKey() ?? 0);
+    }
+
     protected function getViewData(): array
     {
-        /** @var Contact|null $contact */
-        $contact = $this->record;
-
-        $activities = $contact
-            ? $this->applyFeedFilters($contact->activities()->getQuery()->with('user'))
-                ->orderByDesc('occurred_at')
-                ->orderByDesc('id')
-                ->paginate($this->perPage)
-            : collect();
+        $activities = $this->applyFeedFilters($this->feedQuery()->with(['user', 'linkedContact']))
+            ->orderByDesc('occurred_at')
+            ->orderByDesc('id')
+            ->paginate($this->perPage);
 
         return [
             ...$this->feedFilterViewData(),

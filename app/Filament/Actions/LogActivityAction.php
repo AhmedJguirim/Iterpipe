@@ -258,13 +258,19 @@ final class LogActivityAction
     }
 
     /**
+     * The fields of the Log Activity windows, also used by the edit window of the feeds (no deal select, no Email).
+     *
      * @return array<int, Grid|TextInput|Textarea|Select>
      */
-    private static function fields(Select $dealSelect, bool $compact): array
+    public static function fields(?Select $dealSelect, bool $compact, bool $offersEmail = true): array
     {
         $typeAndDate = Grid::make(2)->schema([
             Select::make('type')
-                ->options(ActivityType::class)
+                ->options($offersEmail ? ActivityType::class : collect(ActivityType::cases())
+                    ->reject(fn (ActivityType $type): bool => $type === ActivityType::Email)
+                    ->mapWithKeys(fn (ActivityType $type): array => [$type->value => $type->getLabel()])
+                    ->all())
+                ->enum(ActivityType::class)
                 ->required()
                 ->live(),
 
@@ -321,7 +327,7 @@ final class LogActivityAction
                 ->visible(fn (Get $get): bool => $get('type') !== ActivityType::Call
                     || in_array($get('call_result'), [null, CallResult::Connected], true)),
 
-            $dealSelect,
+            ...array_filter([$dealSelect]),
         ];
     }
 
