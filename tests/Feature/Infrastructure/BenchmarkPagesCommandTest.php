@@ -264,3 +264,30 @@ test('a row is over 300 ms only above 300 ms', function (int $median, string $fl
 
     expect((new ReflectionMethod($command, 'slowFlag'))->invoke($command, $median))->toBe($flag);
 })->with([[299, 'no'], [300, 'no'], [301, 'yes']]);
+
+test('a redirected connection stops the pages benchmark before any query', function (string $key, string|array $value) {
+    app()->instance('env', 'benchmark');
+    config([
+        'database.connections.pgsql.database' => 'srw-crm-bench',
+        'database.connections.pgsql.host' => '127.0.0.1',
+        'database.connections.pgsql.port' => '1',
+        "database.connections.pgsql.{$key}" => $value,
+    ]);
+    $output = '';
+    $code = null;
+
+    $queries = queryCountOf(function () use (&$code, &$output): void {
+        [$code, $output] = runPagesBenchmark('1');
+    });
+
+    expect($code)->toBe(1)
+        ->and($output)->toContain(pagesBenchmarkRefusal('benchmark', 'srw-crm-bench', 'sync', "sync, but the connection sets '{$key}', which can point it at another database: unset DB_URL and check config/database.php"))
+        ->and($output)->not->toContain('s3cretpw')->not->toContain('other-db-probe')
+        ->and($queries)->toBe(0);
+})->with([
+    'url' => ['url', 'pgsql://u:s3cretpw@127.0.0.1:1/other-db-probe'],
+    'read' => ['read', ['host' => '127.0.0.1', 'port' => '1', 'database' => 'other-db-probe']],
+    'write' => ['write', ['host' => '127.0.0.1', 'port' => '1', 'database' => 'other-db-probe']],
+    'connect_via_database' => ['connect_via_database', 'other-db-probe'],
+    'direct' => ['direct', ['host' => '127.0.0.1', 'port' => '1', 'database' => 'other-db-probe']],
+]);

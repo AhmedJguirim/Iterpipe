@@ -2,6 +2,7 @@
 
 namespace Tests;
 
+use App\Support\DatabaseRedirection;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\RefreshDatabaseState;
@@ -219,20 +220,12 @@ abstract class TestCase extends BaseTestCase
      */
     private function refuseNonTestingDatabase(): void
     {
-        $connection = config('database.connections.pgsql');
+        $redirection = DatabaseRedirection::firstSetting(config('database.connections.pgsql'));
 
-        $redirections = array_filter([
-            'url' => (bool) ($connection['url'] ?? null),
-            'read' => isset($connection['read']),
-            'write' => isset($connection['write']),
-            'connect_via_database' => isset($connection['connect_via_database']),
-            'direct' => isset($connection['direct']),
-        ]);
-
-        if ($redirections !== []) {
+        if ($redirection !== null) {
             throw new RuntimeException(sprintf(
                 "Refusing to run the tests: the pgsql connection sets '%s', which can point the tests at another database than '%s'. Unset DB_URL, run php artisan config:clear and check .env.testing and config/database.php.",
-                array_key_first($redirections),
+                $redirection,
                 self::TESTING_DATABASE,
             ));
         }

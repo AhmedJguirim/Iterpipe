@@ -251,3 +251,33 @@ test('the seeder is not called by DatabaseSeeder and the config file stays git-i
     expect(file_get_contents(database_path('seeders/DatabaseSeeder.php')))->not->toContain('VolumeBenchmarkSeeder')
         ->and(file($path = base_path('.gitignore'), FILE_IGNORE_NEW_LINES))->toContain('.env.benchmark');
 });
+
+test('a redirected connection stops the seeder before any query', function (string $key, string|array $value) {
+    app()->instance('env', 'benchmark');
+    config([
+        'database.connections.pgsql.database' => 'srw-crm-bench',
+        'database.connections.pgsql.host' => '127.0.0.1',
+        'database.connections.pgsql.port' => '1',
+        "database.connections.pgsql.{$key}" => $value,
+    ]);
+    $message = '';
+
+    $queries = queryCountOf(function () use (&$message): void {
+        try {
+            seedBenchmark(20);
+        } catch (RuntimeException $exception) {
+            $message = $exception->getMessage();
+        }
+    });
+
+    expect($message)->toBe(benchmarkRefusal('benchmark', 'srw-crm-bench', "sync/sync, but the connection sets '{$key}', which can point it at another database: unset DB_URL and check config/database.php"))
+        ->and($message)->not->toContain('s3cretpw')->not->toContain('other-db-probe')
+        ->and($queries)->toBe(0)
+        ->and(User::query()->where('email', 'bench-owner@bench.invalid')->exists())->toBeFalse();
+})->with([
+    'url' => ['url', 'pgsql://u:s3cretpw@127.0.0.1:1/other-db-probe'],
+    'read' => ['read', ['host' => '127.0.0.1', 'port' => '1', 'database' => 'other-db-probe']],
+    'write' => ['write', ['host' => '127.0.0.1', 'port' => '1', 'database' => 'other-db-probe']],
+    'connect_via_database' => ['connect_via_database', 'other-db-probe'],
+    'direct' => ['direct', ['host' => '127.0.0.1', 'port' => '1', 'database' => 'other-db-probe']],
+]);

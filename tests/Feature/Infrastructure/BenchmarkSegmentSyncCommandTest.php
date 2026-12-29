@@ -168,3 +168,30 @@ test('a connection that is not pgsql is refused and writes nothing', function ()
         ->and($output)->toContain('Refusing to run the segment sync benchmark')->toContain('sqlite/srw-crm-bench')->not->toContain('Synced')
         ->and(segmentSyncTimes($organization))->toBe($times);
 });
+
+test('a redirected connection stops the segment sync benchmark before any query', function (string $key, string|array $value) {
+    app()->instance('env', 'benchmark');
+    config([
+        'database.connections.pgsql.database' => 'srw-crm-bench',
+        'database.connections.pgsql.host' => '127.0.0.1',
+        'database.connections.pgsql.port' => '1',
+        "database.connections.pgsql.{$key}" => $value,
+    ]);
+    $output = '';
+    $code = null;
+
+    $queries = queryCountOf(function () use (&$code, &$output): void {
+        [$code, $output] = runSegmentSyncBenchmark('--analyze --explain');
+    });
+
+    expect($code)->toBe(1)
+        ->and($output)->toContain(segmentSyncBenchmarkRefusal('benchmark', 'srw-crm-bench', 'sync', "sync, but the connection sets '{$key}', which can point it at another database: unset DB_URL and check config/database.php"))
+        ->and($output)->not->toContain('s3cretpw')->not->toContain('other-db-probe')
+        ->and($queries)->toBe(0);
+})->with([
+    'url' => ['url', 'pgsql://u:s3cretpw@127.0.0.1:1/other-db-probe'],
+    'read' => ['read', ['host' => '127.0.0.1', 'port' => '1', 'database' => 'other-db-probe']],
+    'write' => ['write', ['host' => '127.0.0.1', 'port' => '1', 'database' => 'other-db-probe']],
+    'connect_via_database' => ['connect_via_database', 'other-db-probe'],
+    'direct' => ['direct', ['host' => '127.0.0.1', 'port' => '1', 'database' => 'other-db-probe']],
+]);
