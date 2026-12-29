@@ -165,8 +165,13 @@ class CustomFieldValuesSection
             ->all();
     }
 
-    /** @param  class-string<Model>  $valuesModel */
-    public static function component(CustomField|CompanyCustomField $field, string $valuesModel): Field
+    /**
+     * The input of one field. With `$mustBeFilled`, a value is required and can't be removed, whatever the definition
+     * says.
+     *
+     * @param  class-string<Model>  $valuesModel
+     */
+    public static function component(CustomField|CompanyCustomField $field, string $valuesModel, bool $mustBeFilled = false): Field
     {
         $component = match ($field->type) {
             'email' => TextInput::make($field->key)->email()->maxLength(255),
@@ -200,9 +205,9 @@ class CustomFieldValuesSection
         $component
             ->label($field->name)
             ->validationAttribute($field->name)
-            ->required((bool) $field->required);
+            ->required($mustBeFilled || $field->required);
 
-        if (! $field->required) {
+        if (! $mustBeFilled && ! $field->required) {
             $component->hintAction(static::removeAction($field));
         }
 

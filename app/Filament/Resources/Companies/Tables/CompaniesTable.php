@@ -6,6 +6,7 @@ use App\Enums\CompanyIndustry;
 use App\Filament\Actions\AssignOwnerBulkAction;
 use App\Filament\Actions\ExportCompaniesAction;
 use App\Filament\Actions\MergeCompaniesAction;
+use App\Filament\Actions\SetCustomFieldValueBulkAction;
 use App\Filament\Resources\Companies\CompanyResource;
 use App\Filament\Support\Filters\OptionSelectFilter;
 use App\Filament\Support\Filters\RecordKeySelectFilter;
@@ -140,6 +141,7 @@ class CompaniesTable
             ->toolbarActions([
                 BulkActionGroup::make([
                     AssignOwnerBulkAction::make('company', 'Company owner'),
+                    SetCustomFieldValueBulkAction::forCompanies(),
                     MergeCompaniesAction::forSelection(),
                     ExportCompaniesAction::forSelection(),
                     SegmentUsageGuard::protectBulkDelete(DeleteBulkAction::make()->authorizeIndividualRecords()),
