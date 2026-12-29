@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Policies\SegmentPolicy;
 use App\Services\Owners\OwnerChangeRecorder;
 use App\Services\Segments\SegmentUsageIndex;
+use App\Services\Tasks\StageTasks;
 use App\Support\Auth\CaseInsensitiveEmailUserProvider;
 use App\Support\Livewire\LoggedMethodAccess;
 use App\Support\Livewire\RefuseInternalMethodCalls;
@@ -83,6 +84,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(SegmentUsageIndex::class);
         $this->app->scoped(SegmentPolicy::class);
         $this->app->scoped(OwnerChangeRecorder::class);
+        $this->app->scoped(StageTasks::class);
 
         $this->registerSessionMiddleware();
         $this->registerMailMarkdown();

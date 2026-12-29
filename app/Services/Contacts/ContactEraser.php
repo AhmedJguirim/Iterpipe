@@ -23,7 +23,7 @@ use Illuminate\Support\Facades\Gate;
  *
  * Erased: the name (replaced by "Erased contact #<id>"), email, phone, status, lead source, custom field values and merge snapshot; the links to tags
  * and companies; the subject and notes of the contact's activities and of the activities without a contact on its deals, and the title and notes of
- * its tasks; the sent-mail ledger rows to the contact and their Cc rows.
+ * its tasks and of the tasks without a contact on its deals; the sent-mail ledger rows to the contact and their Cc rows.
  * Kept: deals, activity and task rows without their text, the owner, the "do not email" flag, the merge links, and every issued invoice, which gets a
  * copy of the contact's name, email and phone first so that its PDF still shows who it was billed to. Draft invoices are not legal records and keep
  * pointing to the anonymized contact, and so do the quotes, which keep pointing to the anonymized contact and show its new name. The recurring invoice
@@ -160,6 +160,11 @@ class ContactEraser
             ->update(['subject' => null, 'notes' => null]);
 
         Task::withTrashed()->forOrganization($organizationId)->whereIn('contact_id', $ids)->update(['title' => self::TASK_TITLE, 'notes' => null]);
+
+        Task::withTrashed()->forOrganization($organizationId)
+            ->whereNull('contact_id')
+            ->whereIn('deal_id', Deal::forOrganization($organizationId)->select('id')->whereIn('contact_id', $ids))
+            ->update(['title' => self::TASK_TITLE, 'notes' => null]);
     }
 
     private function anonymize(Contact $contact, User $erasedBy): void

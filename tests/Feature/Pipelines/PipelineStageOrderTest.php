@@ -14,6 +14,7 @@ use App\Models\Organization;
 use App\Models\Pipeline;
 use App\Models\PipelineStage;
 use App\Models\Segment;
+use App\Models\Task;
 use App\Models\User;
 use App\Services\Deals\DefaultPipeline;
 use App\Services\Deals\PipelineStageOrder;
@@ -271,4 +272,14 @@ describe('delete an open stage', function () {
             ->toThrow(ModelNotFoundException::class);
         expect(PipelineStage::forOrganization($this->globex->id)->count())->toBe(6);
     });
+});
+
+it('gives the deals moved by a deletion no task of the target stage', function () {
+    Deal::factory()->count(2)->inStage('Discovery')->create(['organization_id' => $this->org->id]);
+    pipelineStageNamed($this->org->id, 'Proposal Sent')->update(['task_title' => 'Send the proposal']);
+
+    $moved = PipelineStageOrder::deleteOpenStage($this->pipeline, pipelineStageNamed($this->org->id, 'Discovery'), ($this->id)('Proposal Sent'));
+
+    expect($moved)->toBe(2)
+        ->and(Task::forOrganization($this->org->id)->count())->toBe(0);
 });

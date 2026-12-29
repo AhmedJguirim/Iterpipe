@@ -155,7 +155,7 @@ it('does not stop a scalar value at its first failed rule', function () {
 });
 
 it('validates scalar input exactly as before', function () {
-    $page = ($this->forgedStageEdit)('Discovery', ['name' => 'Qualified', 'color' => 'warning', 'probability' => 30]);
+    $page = ($this->forgedStageEdit)('Discovery', ['name' => 'Qualified', 'color' => 'warning', 'probability' => 30, 'task_type' => 'follow_up', 'task_due_in_days' => 3]);
 
     $page->assertHasNoActionErrors();
 

@@ -6,6 +6,7 @@ use App\Enums\DealStatus;
 use App\Enums\OrganizationRole;
 use App\Enums\SegmentConditionType;
 use App\Enums\SegmentOperator;
+use App\Enums\TaskType;
 use App\Filament\Resources\Deals\Pages\DealPipeline;
 use App\Filament\Resources\Deals\Pages\ListDeals;
 use App\Filament\Resources\PipelineStages\Pages\ManagePipelineStages;
@@ -688,4 +689,67 @@ describe('delete a stage', function () {
         expect(($this->order)())->toBe(['Lead' => 1, 'Discovery' => 2, 'Proposal Sent' => 3, 'Negotiating' => 4, 'Won' => 5, 'Lost' => 6])
             ->and(PipelineStage::query()->withoutGlobalScope('organization')->whereKey($foreign->id)->exists())->toBeTrue();
     });
+});
+
+describe('automatic task', function () {
+    it('saves it trimmed, shows it in the table and clears it when only spaces are left', function () {
+        ($this->edit)('Lead', ['task_title' => '  Call back  ', 'task_type' => TaskType::Call, 'task_due_in_days' => 5])->assertHasNoActionErrors();
+
+        $lead = ($this->stage)('Lead');
+
+        expect($lead->task_title)->toBe('Call back')
+            ->and($lead->task_type)->toBe(TaskType::Call)
+            ->and($lead->task_due_in_days)->toBe(5);
+
+        Livewire::test(ManagePipelineStages::class)
+            ->assertTableColumnStateSet('task_title', 'Call back', $lead)
+            ->assertTableColumnExists('task_title', fn (TextColumn $column): bool => $column->getPlaceholder() === 'None' && $column->getLabel() === 'Automatic task');
+
+        ($this->edit)('Lead', ['task_title' => '   '])->assertHasNoActionErrors();
+
+        expect(($this->stage)('Lead')->task_title)->toBeNull();
+        Livewire::test(ManagePipelineStages::class)->assertTableColumnStateSet('task_title', null, $lead);
+    });
+
+    it('can be set on a closed stage', function () {
+        ($this->edit)('Won', ['task_title' => 'Kick off'])->assertHasNoActionErrors();
+
+        expect(($this->stage)('Won')->task_title)->toBe('Kick off');
+    });
+
+    it('is saved with a new stage, follow-up after 3 days unless told otherwise', function () {
+        Livewire::test(ManagePipelineStages::class)
+            ->callAction(CreateAction::class, ['name' => 'Qualified', 'probability' => 60, 'task_title' => 'Qualify'])
+            ->assertHasNoActionErrors();
+        Livewire::test(ManagePipelineStages::class)
+            ->callAction(CreateAction::class, ['name' => 'Demo', 'probability' => 60, 'task_title' => 'Book', 'task_type' => TaskType::Meeting, 'task_due_in_days' => 7])
+            ->assertHasNoActionErrors();
+
+        expect(($this->stage)('Qualified')->only('task_title', 'task_type', 'task_due_in_days'))->toBe(['task_title' => 'Qualify', 'task_type' => TaskType::FollowUp, 'task_due_in_days' => 3])
+            ->and(($this->stage)('Demo')->only('task_title', 'task_type', 'task_due_in_days'))->toBe(['task_title' => 'Book', 'task_type' => TaskType::Meeting, 'task_due_in_days' => 7]);
+    });
+
+    it('refuses bad values on their field and stores nothing', function (string $field, mixed $value) {
+        ($this->edit)('Lead', ['task_title' => 'Call back', $field => $value])->assertHasActionErrors([$field]);
+
+        expect(($this->stage)('Lead')->task_title)->toBeNull();
+    })->with([
+        'zero days' => ['task_due_in_days', 0],
+        '366 days' => ['task_due_in_days', 366],
+        'no days' => ['task_due_in_days', ''],
+        'a fraction of a day' => ['task_due_in_days', '1.5'],
+        'unknown type' => ['task_type', 'bribe'],
+        'no type' => ['task_type', null],
+        'a title of 256 characters' => ['task_title', str_repeat('a', 256)],
+        'a title sent as a list' => ['task_title', ['Call']],
+    ]);
+
+    it('accepts the limits', function (int $days) {
+        $title = str_repeat('é', 255);
+
+        ($this->edit)('Lead', ['task_title' => $title, 'task_due_in_days' => $days])->assertHasNoActionErrors();
+
+        expect(($this->stage)('Lead')->task_due_in_days)->toBe($days)
+            ->and(($this->stage)('Lead')->task_title)->toBe($title);
+    })->with([1, 365]);
 });

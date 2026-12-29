@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Enums\DealStatus;
+use App\Enums\TaskType;
 use App\Models\Concerns\BelongsToOrganization;
 use App\Models\Concerns\PreventsDeletionWhileUsedInSegments;
 use Database\Factories\PipelineStageFactory;
@@ -35,6 +36,9 @@ class PipelineStage extends Model
         'color',
         'position',
         'probability',
+        'task_title',
+        'task_type',
+        'task_due_in_days',
     ];
 
     protected function casts(): array
@@ -43,6 +47,8 @@ class PipelineStage extends Model
             'type' => DealStatus::class,
             'position' => 'integer',
             'probability' => 'integer',
+            'task_type' => TaskType::class,
+            'task_due_in_days' => 'integer',
         ];
     }
 

@@ -9,6 +9,7 @@ use App\Models\Deal;
 use App\Models\LostReason;
 use App\Models\PipelineStage;
 use App\Services\Deals\DealStageMover;
+use App\Services\Tasks\StageTasks;
 use App\Support\Tenancy\TenantContext;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 
@@ -40,6 +41,7 @@ class DealObserver
     public function created(Deal $deal): void
     {
         DealStageMover::recordStageChange($deal, null, $deal->created_at ?? now());
+        app(StageTasks::class)->createFor($deal);
     }
 
     public function updated(Deal $deal): void
@@ -48,6 +50,7 @@ class DealObserver
             $original = $deal->getOriginal('pipeline_stage_id');
 
             DealStageMover::recordStageChange($deal, $original === null ? null : (int) $original, now());
+            app(StageTasks::class)->createFor($deal);
         }
     }
 

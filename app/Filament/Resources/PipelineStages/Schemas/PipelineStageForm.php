@@ -3,12 +3,14 @@
 namespace App\Filament\Resources\PipelineStages\Schemas;
 
 use App\Enums\DealStatus;
+use App\Enums\TaskType;
 use App\Models\PipelineStage;
 use App\Services\Deals\DefaultPipeline;
 use App\Support\Tenancy\CurrentOrganization;
 use Closure;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -51,6 +53,33 @@ class PipelineStageForm
                     ->suffix('%')
                     ->disabled(fn (?PipelineStage $record): bool => self::isClosed($record))
                     ->helperText(fn (?PipelineStage $record): string => self::isClosed($record) ? self::CLOSED_PROBABILITY_HELP : self::OPEN_PROBABILITY_HELP),
+
+                Section::make('Automatic task')
+                    ->description('When a deal enters this stage, this task is created for the owner of the deal. Imported deals are skipped.')
+                    ->columnSpanFull()
+                    ->schema([
+                        TextInput::make('task_title')
+                            ->label('Task')
+                            ->maxLength(255)
+                            ->helperText('Leave empty for no automatic task.')
+                            ->dehydrateStateUsing(fn (?string $state): ?string => blank($state) ? null : trim($state)),
+
+                        Select::make('task_type')
+                            ->label('Task type')
+                            ->options(TaskType::class)
+                            ->default(TaskType::FollowUp)
+                            ->required()
+                            ->native(false),
+
+                        TextInput::make('task_due_in_days')
+                            ->label('Due after')
+                            ->suffix('days')
+                            ->integer()
+                            ->minValue(1)
+                            ->maxValue(365)
+                            ->default(3)
+                            ->required(),
+                    ]),
             ]);
     }
 

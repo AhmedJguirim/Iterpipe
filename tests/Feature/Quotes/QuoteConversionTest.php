@@ -16,6 +16,7 @@ use App\Models\InvoiceSequence;
 use App\Models\LostReason;
 use App\Models\Quote;
 use App\Models\QuoteLine;
+use App\Models\Task;
 use App\Models\User;
 use App\Services\Deals\DealStageMover;
 use App\Services\Deals\DefaultPipeline;
@@ -419,4 +420,17 @@ test('a quote converted under an open modal creates no second invoice', function
     $page->callMountedAction()->assertNoRedirect();
 
     expect(Invoice::query()->count())->toBe(1);
+});
+
+test('a quote that wins its deal creates the task of the won stage', function () {
+    $wonStage = DefaultPipeline::stageOfType($this->org->id, DealStatus::Won);
+    $wonStage->update(['task_title' => 'Kick off']);
+
+    app(QuoteConversion::class)->convert(($this->makeQuote)(), true);
+
+    $task = Task::query()->sole();
+
+    expect($task->title)->toBe('Kick off')
+        ->and($task->deal_id)->toBe($this->deal->id)
+        ->and($task->created_by_stage_id)->toBe($wonStage->id);
 });

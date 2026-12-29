@@ -10,6 +10,7 @@ use App\Models\Deal;
 use App\Models\Pipeline;
 use App\Models\PipelineStage;
 use App\Services\Segments\SegmentUsage;
+use App\Services\Tasks\StageTasks;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Arr;
@@ -23,8 +24,9 @@ use Illuminate\Support\Facades\DB;
 final class PipelineStageOrder
 {
     /**
-     * A new open stage, appended after the existing open stages (just before Won). Only the name, color and probability
-     * are read from the attributes; the type, position, pipeline and organization are never taken from them.
+     * A new open stage, appended after the existing open stages (just before Won). Only the name, color, probability and
+     * automatic task are read from the attributes; the type, position, pipeline and organization are never taken from
+     * them.
      *
      * @param  array<string, mixed>  $attributes
      */
@@ -34,7 +36,7 @@ final class PipelineStageOrder
             $stages = self::lockedStagesOf($pipeline);
 
             $stage = PipelineStage::query()->create([
-                ...Arr::only($attributes, ['name', 'color', 'probability']),
+                ...Arr::only($attributes, ['name', 'color', 'probability', 'task_title', 'task_type', 'task_due_in_days']),
                 'organization_id' => $pipeline->organization_id,
                 'pipeline_id' => $pipeline->getKey(),
                 'type' => DealStatus::Open,
@@ -105,7 +107,7 @@ final class PipelineStageOrder
      * segment condition uses it, and (when it has deals) the target is another open stage of this pipeline. The stage
      * row is locked before the deals to move are read, so a deal inserted meanwhile waits and is moved too. The deals
      * move through model events, so the segments are resynced; the target is ignored when the stage has no deals. A
-     * deal deleted meanwhile is skipped and not counted.
+     * deal deleted meanwhile is skipped and not counted. The moved deals get no automatic task from the target stage.
      *
      * Before the stage row, the deals already in the stage are locked: every change of a deal locks the deal first and
      * its stage afterwards (through the history row), so taking the stage first would deadlock with them.
@@ -156,7 +158,7 @@ final class PipelineStageOrder
 
                 foreach ($deals->lazyById(100) as $deal) {
                     try {
-                        DealStageMover::move($deal, $target);
+                        app(StageTasks::class)->withoutCreating(fn (): Deal => DealStageMover::move($deal, $target));
                         $moved++;
                     } catch (DealNoLongerExists) {
                         continue;

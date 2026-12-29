@@ -125,6 +125,22 @@ test('it consulting seeder is idempotent for deals and tasks', function () {
         ->and(Activity::query()->count())->toBe(48);
 });
 
+test('it consulting seeder gives Proposal Sent an automatic task and keeps a renamed one', function () {
+    $this->seed(ItConsultingSeeder::class);
+
+    $organization = User::query()->where('email', 'test@example.com')->firstOrFail()->personalOrganization();
+    $proposal = pipelineStageNamed($organization->id, 'Proposal Sent')->refresh();
+
+    expect($proposal->only('task_title', 'task_type', 'task_due_in_days'))->toBe(['task_title' => 'Follow up on the proposal', 'task_type' => TaskType::Call, 'task_due_in_days' => 3])
+        ->and(PipelineStage::forOrganization($organization->id)->whereNotNull('task_title')->count())->toBe(1);
+
+    $proposal->update(['task_title' => 'Mine']);
+    $this->seed(ItConsultingSeeder::class);
+
+    expect($proposal->fresh()->task_title)->toBe('Mine')
+        ->and(Task::forOrganization($organization->id)->count())->toBe(19);
+});
+
 test('it consulting seeder seeds companies with types, custom fields, addresses and contacts', function () {
     $this->seed(ItConsultingSeeder::class);
 

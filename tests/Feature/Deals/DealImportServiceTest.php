@@ -12,6 +12,7 @@ use App\Models\DealStageChange;
 use App\Models\LostReason;
 use App\Models\PipelineStage;
 use App\Models\Segment;
+use App\Models\Task;
 use App\Models\User;
 use App\Services\DealImportService;
 use App\Support\CsvDialect;
@@ -855,4 +856,17 @@ describe('creation date of created deals', function () {
 
         Queue::assertPushed(ResyncContactSegments::class, fn (ResyncContactSegments $job): bool => $job->contactId === $ana->id);
     });
+});
+
+it('creates no automatic task, for a deal the file creates or moves', function () {
+    pipelineStageNamed($this->org->id, 'Proposal Sent')->update(['task_title' => 'Send the proposal']);
+    $engine = ($this->makeDeal)(['title' => 'Engine']);
+
+    $created = ($this->import)(['title' => 'Turbine', 'stage' => 'Proposal Sent']);
+    $moved = ($this->import)(['id' => (string) $engine->id, 'stage' => 'Proposal Sent'], ImportMode::UpdateOnly);
+
+    expect($created)->toBe($this->ok)
+        ->and($moved)->toBe($this->ok)
+        ->and(($this->stageName)($engine->fresh()))->toBe('Proposal Sent')
+        ->and(Task::forOrganization($this->org->id)->count())->toBe(0);
 });

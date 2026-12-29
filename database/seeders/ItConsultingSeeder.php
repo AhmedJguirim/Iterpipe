@@ -38,6 +38,7 @@ use App\Models\Invoice;
 use App\Models\InvoicePayment;
 use App\Models\LostReason;
 use App\Models\Organization;
+use App\Models\PipelineStage;
 use App\Models\Segment;
 use App\Models\Tag;
 use App\Models\Task;
@@ -873,6 +874,19 @@ class ItConsultingSeeder extends Seeder
 
         // ── Segments ─────────────────────────────────────────────────────────
         $this->seedSegments($org, $tags, $linkedin, $techStack, $hourlyRate);
+        $this->seedStageTask($org);
+    }
+
+    /**
+     * Gives "Proposal Sent" an automatic task, unless it already has one. Run after the deals, so it creates none.
+     */
+    private function seedStageTask(Organization $org): void
+    {
+        PipelineStage::forOrganization($org->id)
+            ->where('name', 'Proposal Sent')
+            ->whereNull('task_title')
+            ->first()
+            ?->update(['task_title' => 'Follow up on the proposal', 'task_type' => TaskType::Call, 'task_due_in_days' => 3]);
     }
 
     /**

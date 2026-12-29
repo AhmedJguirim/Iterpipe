@@ -18,6 +18,7 @@ use App\Services\Deals\DefaultPipeline;
 use App\Services\Imports\ImportCellParser;
 use App\Services\Owners\ImportOwnerResolver;
 use App\Services\Owners\OwnerChangeRecorder;
+use App\Services\Tasks\StageTasks;
 use App\Support\CsvDialect;
 use App\Support\MergedRecordText;
 use App\Support\Tenancy\TenantContext;
@@ -247,7 +248,7 @@ class DealImportService
         }
 
         if ($deal === null) {
-            DB::transaction(function () use ($values): void {
+            app(StageTasks::class)->withoutCreating(fn () => DB::transaction(function () use ($values): void {
                 $created = new Deal([
                     ...$values,
                     'organization_id' => $this->organizationId,
@@ -265,13 +266,15 @@ class DealImportService
                 if ($historyDate !== null) {
                     DealStageMover::backdateCreation($created, $historyDate);
                 }
-            });
+            }));
 
             return null;
         }
 
         try {
-            app(OwnerChangeRecorder::class)->actingAs($this->importerId, fn (): bool => DB::transaction(fn (): bool => $deal->fill($values)->save()));
+            app(StageTasks::class)->withoutCreating(
+                fn (): bool => app(OwnerChangeRecorder::class)->actingAs($this->importerId, fn (): bool => DB::transaction(fn (): bool => $deal->fill($values)->save())),
+            );
         } catch (DealNoLongerExists) {
             return "No deal with id {$this->cell($row, self::ID_COLUMN)}.";
         }

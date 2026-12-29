@@ -72,6 +72,16 @@ class Task extends Model
     }
 
     /**
+     * The stage whose automatic task this is; null for a task written by a person.
+     *
+     * @return BelongsTo<PipelineStage, $this>
+     */
+    public function createdByStage(): BelongsTo
+    {
+        return $this->belongsTo(PipelineStage::class, 'created_by_stage_id');
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function creator(): BelongsTo

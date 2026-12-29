@@ -33,6 +33,11 @@ class PipelineStagesTable
 
                 TextColumn::make('deals_count')
                     ->label('Deals'),
+
+                TextColumn::make('task_title')
+                    ->label('Automatic task')
+                    ->placeholder('None')
+                    ->limit(40),
             ])
             ->defaultSort('position')
             ->reorderable('position')

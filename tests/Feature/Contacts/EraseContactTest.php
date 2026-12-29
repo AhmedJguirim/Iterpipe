@@ -655,8 +655,26 @@ it('follows the current contact of the deal', function () {
         ->and($activity->fresh()->notes)->toBeNull();
 });
 
-it('says in the modal that the activities without a contact on its deals are blanked', function () {
+it('blanks the tasks without a contact on its deals, deleted ones included', function () {
+    $zoeDeal = Deal::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => $this->zoe->id]);
+    $task = fn (array $attributes): Task => Task::factory()->create(['organization_id' => $this->acme->id, 'contact_id' => null, 'title' => 'Call Ada', 'notes' => 'Ada prefers mornings', ...$attributes]);
+    $blanked = [$task(['deal_id' => $this->deal->id]), $task(['deal_id' => $this->deal->id, 'deleted_at' => now()])];
+    $kept = [
+        $task(['deal_id' => $zoeDeal->id]),
+        $task(['deal_id' => null]),
+        $task(['deal_id' => $this->deal->id, 'contact_id' => $this->zoe->id]),
+    ];
+
+    ($this->erase)($this->olga, $this->ada)->assertHasNoActionErrors();
+
+    $textOf = fn (Task $row): array => [Task::withTrashed()->findOrFail($row->id)->title, Task::withTrashed()->findOrFail($row->id)->notes];
+
+    expect(array_map($textOf, $blanked))->each->toBe(['Task of an erased contact', null])
+        ->and(array_map($textOf, $kept))->each->toBe(['Call Ada', 'Ada prefers mornings']);
+});
+
+it('says in the modal that the activities and tasks without a contact on its deals are blanked', function () {
     Livewire::test(ViewContact::class, ['record' => $this->ada->id])
         ->mountAction('erase')
-        ->assertMountedActionModalSee('blanks the text of its activities and tasks, blanks the text of the activities without a contact on its deals, deletes its sent-email history');
+        ->assertMountedActionModalSee('blanks the text of its activities and tasks, blanks the text of the activities and tasks without a contact on its deals, deletes its sent-email history');
 });
