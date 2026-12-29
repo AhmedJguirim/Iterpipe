@@ -9,6 +9,7 @@ use App\Models\Concerns\HasCustomFieldValues;
 use App\Models\Concerns\HasOwner;
 use App\Models\Concerns\PreventsDeletionWhileUsedInSegments;
 use App\Models\Concerns\PreventsForceDeletion;
+use App\Models\Concerns\RecordsOwnerChanges;
 use App\Observers\CompanyObserver;
 use Database\Factories\CompanyFactory;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
@@ -35,6 +36,7 @@ class Company extends Model
     use HasOwner;
     use PreventsDeletionWhileUsedInSegments;
     use PreventsForceDeletion;
+    use RecordsOwnerChanges;
     use SoftDeletes;
 
     /** The longest billing email, as long as the column. */

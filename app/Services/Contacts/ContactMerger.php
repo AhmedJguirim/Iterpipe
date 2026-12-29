@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\Gate;
  * events keep the segments right; its tags and companies are added to the survivor's. Each field takes the value of the
  * side the caller chose, or else the survivor's, or the loser's when the survivor's is blank. The loser is then
  * soft-deleted with a link to the survivor and a snapshot, and can never be restored (there is no unmerge).
+ * The loser's own owner history stays on the loser; moved, it would tell a false story of the survivor.
  *
  * Everything runs in one transaction with both rows locked in id order. The loser is written before the survivor on
  * purpose: the unique index on the email counts soft-deleted rows, and a unique custom field counts the loser while it
@@ -50,6 +51,7 @@ class ContactMerger
         'invoices.contact_id' => 'repoint',
         'outbound_emails.contact_id' => 'repoint',
         'outbound_email_ccs.contact_id' => 'repoint',
+        'owner_changes.contact_id' => 'stay',
         'quotes.contact_id' => 'repoint',
         'recurring_invoices.contact_id' => 'repoint',
         'tasks.contact_id' => 'repoint',

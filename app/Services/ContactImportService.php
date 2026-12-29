@@ -19,6 +19,7 @@ use App\Services\Companies\CompanyMatch;
 use App\Services\Companies\CompanyMatcher;
 use App\Services\Imports\ImportCellParser;
 use App\Services\Owners\ImportOwnerResolver;
+use App\Services\Owners\OwnerChangeRecorder;
 use App\Support\CsvDialect;
 use App\Support\MergedRecordText;
 use App\Support\TextLengthLimit;
@@ -95,7 +96,7 @@ class ContactImportService
         private readonly int $organizationId,
         ?CsvDialect $dialect = null,
         private readonly ImportMode $mode = ImportMode::CreateOnly,
-        ?int $importerId = null,
+        private readonly ?int $importerId = null,
     ) {
         $this->parser = new ImportCellParser($dialect);
         $this->owners = new ImportOwnerResolver($organizationId, $importerId);
@@ -757,7 +758,7 @@ class ContactImportService
                 $createdCompany = $companyMatch?->isNotFound() ? $this->createCompany($companyMatch, trim($row['company website'] ?? ''), $companyDetails, array_key_exists('owner_id', $attributes) ? $attributes['owner_id'] : $contact->owner_id) : null;
                 $company = $createdCompany ?? $companyMatch?->company;
 
-                Contact::withoutEvents(fn (): bool => $contact->fill($attributes)->save());
+                app(OwnerChangeRecorder::class)->actingAs($this->importerId, fn (): bool => Contact::withoutEvents(fn (): bool => $contact->fill($attributes)->save()));
 
                 $contact->tags()->syncWithoutDetaching($tagIds);
 

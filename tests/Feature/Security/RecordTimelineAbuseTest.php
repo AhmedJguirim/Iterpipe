@@ -142,9 +142,11 @@ test('every branch of the merged query names our organization', function (string
     foreach ($sql as [$statement, $bindings]) {
         $branches = explode(' union all ', $statement);
 
-        expect($branches)->toHaveCount(4);
+        $tables = ['contact_activities', 'deals', 'deal_stage_changes', 'owner_changes', 'tasks', ...($feedName === 'deal' ? [] : ['owner_changes'])];
 
-        foreach (['contact_activities', 'deals', 'deal_stage_changes', 'tasks'] as $index => $table) {
+        expect($branches)->toHaveCount(count($tables));
+
+        foreach ($tables as $index => $table) {
             expect($branches[$index])->toContain('"'.$table.'"."organization_id" = ?');
         }
 

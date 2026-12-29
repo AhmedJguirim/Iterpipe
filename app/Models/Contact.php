@@ -9,6 +9,7 @@ use App\Models\Concerns\EnforcesUniqueCustomFieldValues;
 use App\Models\Concerns\HasCustomFieldValues;
 use App\Models\Concerns\HasOwner;
 use App\Models\Concerns\PreventsForceDeletion;
+use App\Models\Concerns\RecordsOwnerChanges;
 use App\Observers\ContactObserver;
 use Database\Factories\ContactFactory;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
@@ -34,6 +35,7 @@ class Contact extends Model
 
     use HasOwner;
     use PreventsForceDeletion;
+    use RecordsOwnerChanges;
     use SoftDeletes;
 
     protected $fillable = [

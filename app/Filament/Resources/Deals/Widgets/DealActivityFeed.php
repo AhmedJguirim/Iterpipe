@@ -63,6 +63,14 @@ class DealActivityFeed extends Widget implements HasActions, HasSchemas
         return Task::query()->where('deal_id', $this->record?->getKey() ?? 0);
     }
 
+    /**
+     * None of its own: the changes of the deal come with the deals of the page.
+     */
+    protected function timelineOwnerChanges(): ?Builder
+    {
+        return null;
+    }
+
     protected function getViewData(): array
     {
         $activities = $this->timeline($this->feedQuery()->with(['user', 'linkedContact']))

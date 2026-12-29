@@ -20,5 +20,5 @@ it('handles every foreign key that references contacts', function () {
 });
 
 it('says how each foreign key is handled', function () {
-    expect(ContactMerger::HANDLED_FOREIGN_KEYS)->each->toBeIn(['repoint', 'union', 'resync', 'merge link']);
+    expect(ContactMerger::HANDLED_FOREIGN_KEYS)->each->toBeIn(['repoint', 'union', 'resync', 'merge link', 'stay']);
 });

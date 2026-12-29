@@ -5,6 +5,7 @@ namespace App\Filament\Support\Concerns;
 use App\Enums\ActivityType;
 use App\Models\Activity;
 use App\Models\Deal;
+use App\Models\OwnerChange;
 use App\Models\Task;
 use App\Services\Activities\RecordTimeline;
 use App\Support\LocalTime;
@@ -42,6 +43,13 @@ trait FiltersActivityFeed
      * @return Builder<Task>
      */
     abstract protected function timelineTasks(): Builder;
+
+    /**
+     * The owner changes of the page's own record, or null when they already come with the deals of the page.
+     *
+     * @return Builder<OwnerChange>|null
+     */
+    abstract protected function timelineOwnerChanges(): ?Builder;
 
     public function clearFilters(): void
     {
@@ -137,6 +145,7 @@ trait FiltersActivityFeed
             $this->applyFeedFilters($activities),
             $showEvents ? $this->timelineDeals() : null,
             $showEvents ? $this->timelineTasks() : null,
+            $showEvents ? $this->timelineOwnerChanges() : null,
             $from === null ? null : LocalTime::dayBounds($from)[0],
             $to === null ? null : LocalTime::dayBounds($to)[1],
         );

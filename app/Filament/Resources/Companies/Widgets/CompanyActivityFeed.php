@@ -7,6 +7,7 @@ use App\Filament\Support\Concerns\FiltersActivityFeed;
 use App\Models\Activity;
 use App\Models\Contact;
 use App\Models\Deal;
+use App\Models\OwnerChange;
 use App\Models\Task;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Schemas\Contracts\HasSchemas;
@@ -73,6 +74,14 @@ class CompanyActivityFeed extends Widget implements HasActions, HasSchemas
             $query->whereIn('deal_id', Deal::query()->select('id')->where('company_id', $companyId))
                 ->orWhereIn('contact_id', Contact::query()->select('contacts.id')->whereHas('companies', fn (Builder $companies): Builder => $companies->withTrashed()->whereKey($companyId)));
         });
+    }
+
+    /**
+     * @return Builder<OwnerChange>
+     */
+    protected function timelineOwnerChanges(): Builder
+    {
+        return OwnerChange::query()->where('company_id', $this->record?->getKey() ?? 0);
     }
 
     /**

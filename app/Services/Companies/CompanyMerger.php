@@ -33,6 +33,7 @@ use Illuminate\Support\Facades\Gate;
  * caller chose, or else the survivor's, or the loser's when the survivor's is blank. The address the survivor does not keep is
  * soft-deleted. The loser is then soft-deleted with a link to the survivor and a snapshot, and can never be restored
  * (there is no unmerge). A company used in a segment condition can not be the loser.
+ * The loser's own owner history stays on the loser; moved, it would tell a false story of the survivor.
  *
  * Everything runs in one transaction with both rows locked in id order. The loser is written before the survivor on
  * purpose: a unique custom field counts the loser while it is live, so the survivor can take such a value only after
@@ -56,6 +57,7 @@ class CompanyMerger
         'contact_activities.company_id' => 'repoint',
         'deals.company_id' => 'repoint',
         'invoices.company_id' => 'repoint',
+        'owner_changes.company_id' => 'stay',
         'quotes.company_id' => 'repoint',
         'recurring_invoices.company_id' => 'repoint',
     ];

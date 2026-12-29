@@ -16,6 +16,7 @@ use App\Services\Deals\DealStageMover;
 use App\Services\Deals\DefaultPipeline;
 use App\Services\Imports\ImportCellParser;
 use App\Services\Owners\ImportOwnerResolver;
+use App\Services\Owners\OwnerChangeRecorder;
 use App\Support\CsvDialect;
 use App\Support\MergedRecordText;
 use App\Support\Tenancy\TenantContext;
@@ -268,7 +269,7 @@ class DealImportService
             return null;
         }
 
-        DB::transaction(fn (): bool => $deal->fill($values)->save());
+        app(OwnerChangeRecorder::class)->actingAs($this->importerId, fn (): bool => DB::transaction(fn (): bool => $deal->fill($values)->save()));
 
         $this->updatedDealsCount++;
 

@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Enums\DealStatus;
 use App\Models\Concerns\BelongsToOrganization;
 use App\Models\Concerns\HasOwner;
+use App\Models\Concerns\RecordsOwnerChanges;
 use App\Observers\DealObserver;
 use App\Support\LocalTime;
 use Carbon\CarbonInterface;
@@ -26,6 +27,7 @@ class Deal extends Model
     use HasFactory;
 
     use HasOwner;
+    use RecordsOwnerChanges;
 
     protected $fillable = [
         'organization_id',

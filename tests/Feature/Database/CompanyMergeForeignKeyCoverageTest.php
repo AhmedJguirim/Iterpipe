@@ -20,5 +20,5 @@ it('handles every foreign key that references companies', function () {
 });
 
 it('says how each foreign key is handled', function () {
-    expect(CompanyMerger::HANDLED_FOREIGN_KEYS)->each->toBeIn(['repoint', 'union', 'merge link']);
+    expect(CompanyMerger::HANDLED_FOREIGN_KEYS)->each->toBeIn(['repoint', 'union', 'merge link', 'stay']);
 });

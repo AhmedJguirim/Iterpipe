@@ -12,6 +12,7 @@ use App\Models\CompanyType;
 use App\Services\Companies\CompanyMatcher;
 use App\Services\Imports\ImportCellParser;
 use App\Services\Owners\ImportOwnerResolver;
+use App\Services\Owners\OwnerChangeRecorder;
 use App\Support\CsvDialect;
 use App\Support\MergedRecordText;
 use App\Support\TextLengthLimit;
@@ -69,7 +70,7 @@ class CompanyImportService
         private readonly int $organizationId,
         ?CsvDialect $dialect = null,
         private readonly ImportMode $mode = ImportMode::CreateOnly,
-        ?int $importerId = null,
+        private readonly ?int $importerId = null,
     ) {
         $this->parser = new ImportCellParser($dialect);
         $this->owners = new ImportOwnerResolver($organizationId, $importerId);
@@ -394,7 +395,7 @@ class CompanyImportService
         }
 
         try {
-            DB::transaction(function () use ($company, $values): void {
+            app(OwnerChangeRecorder::class)->actingAs($this->importerId, fn () => DB::transaction(function () use ($company, $values): void {
                 $attributes = $values['attributes'];
                 $address = $this->savedAddress($company, $values['address']);
 
@@ -403,7 +404,7 @@ class CompanyImportService
                 }
 
                 $company->fill($attributes)->save();
-            });
+            }));
         } catch (DuplicateCustomFieldValueException $exception) {
             return $this->failure("Duplicate value for unique field '{$exception->fieldName}'.");
         }

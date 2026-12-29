@@ -12,6 +12,7 @@ use App\Mail\SecuredMarkdown;
 use App\Models\Organization;
 use App\Models\User;
 use App\Policies\SegmentPolicy;
+use App\Services\Owners\OwnerChangeRecorder;
 use App\Services\Segments\SegmentUsageIndex;
 use App\Support\Auth\CaseInsensitiveEmailUserProvider;
 use App\Support\Livewire\LoggedMethodAccess;
@@ -81,6 +82,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(TenantContext::class);
         $this->app->scoped(SegmentUsageIndex::class);
         $this->app->scoped(SegmentPolicy::class);
+        $this->app->scoped(OwnerChangeRecorder::class);
 
         $this->registerSessionMiddleware();
         $this->registerMailMarkdown();

@@ -6,6 +6,7 @@ use App\Filament\Support\Concerns\ChangesFeedActivities;
 use App\Filament\Support\Concerns\FiltersActivityFeed;
 use App\Models\Activity;
 use App\Models\Deal;
+use App\Models\OwnerChange;
 use App\Models\Task;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Schemas\Contracts\HasSchemas;
@@ -57,6 +58,14 @@ class ContactActivityFeed extends Widget implements HasActions, HasSchemas
     protected function timelineTasks(): Builder
     {
         return Task::query()->where('contact_id', $this->record?->getKey() ?? 0);
+    }
+
+    /**
+     * @return Builder<OwnerChange>
+     */
+    protected function timelineOwnerChanges(): Builder
+    {
+        return OwnerChange::query()->where('contact_id', $this->record?->getKey() ?? 0);
     }
 
     protected function getViewData(): array

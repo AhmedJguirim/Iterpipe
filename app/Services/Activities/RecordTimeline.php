@@ -6,6 +6,7 @@ use App\Enums\TaskStatus;
 use App\Models\Activity;
 use App\Models\Deal;
 use App\Models\DealStageChange;
+use App\Models\OwnerChange;
 use App\Models\Task;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
@@ -16,18 +17,21 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * The activity feed of a contact, deal or company: the logged activities and the system events read from deals, stage
- * history and tasks, newest first. The database merges, orders and paginates; only the records of one page are loaded.
+ * history, owner history and tasks, newest first. The database merges, orders and paginates; only the records of one
+ * page are loaded.
  *
  * The caller says which records belong to its page. Every source is read through its model's builder, so the
  * organization and soft-delete scopes apply to each branch of the union.
  */
 final class RecordTimeline
 {
-    private const int ACTIVITY = 4;
+    private const int ACTIVITY = 5;
 
-    private const int TASK_COMPLETED = 3;
+    private const int TASK_COMPLETED = 4;
 
-    private const int STAGE_CHANGED = 2;
+    private const int STAGE_CHANGED = 3;
+
+    private const int OWNER_CHANGED = 2;
 
     private const int DEAL_CREATED = 1;
 
@@ -35,6 +39,8 @@ final class RecordTimeline
      * @param  Builder<Activity>  $activities  already filtered; its eager loads are used for the page
      * @param  Builder<Deal>|null  $deals  the deals of the page, null to leave their events out
      * @param  Builder<Task>|null  $tasks  the tasks of the page, null to leave their events out
+     * @param  Builder<OwnerChange>|null  $ownerChanges  the owner changes of the page's own record (those of its deals come
+     *                                                   with `$deals`), null to leave them out
      * @param  CarbonInterface|null  $from  the first UTC moment of the events
      * @param  CarbonInterface|null  $until  the last UTC moment of the events
      */
@@ -42,6 +48,7 @@ final class RecordTimeline
         private readonly Builder $activities,
         private readonly ?Builder $deals,
         private readonly ?Builder $tasks,
+        private readonly ?Builder $ownerChanges,
         private readonly ?CarbonInterface $from = null,
         private readonly ?CarbonInterface $until = null,
     ) {}
@@ -82,7 +89,7 @@ final class RecordTimeline
     }
 
     /**
-     * @return list<array{0: Builder<Deal>|Builder<DealStageChange>|Builder<Task>, 1: string, 2: int}>
+     * @return list<array{0: Builder<Deal>|Builder<DealStageChange>|Builder<OwnerChange>|Builder<Task>, 1: string, 2: int}>
      */
     private function eventSources(): array
     {
@@ -91,10 +98,15 @@ final class RecordTimeline
         if ($this->deals !== null) {
             $sources[] = [$this->createdDeals(), 'created_at', self::DEAL_CREATED];
             $sources[] = [$this->stageChanges(), 'changed_at', self::STAGE_CHANGED];
+            $sources[] = [$this->dealOwnerChanges(), 'changed_at', self::OWNER_CHANGED];
         }
 
         if ($this->tasks !== null) {
             $sources[] = [$this->completedTasks(), 'completed_at', self::TASK_COMPLETED];
+        }
+
+        if ($this->ownerChanges !== null) {
+            $sources[] = [clone $this->ownerChanges, 'changed_at', self::OWNER_CHANGED];
         }
 
         return $sources;
@@ -125,6 +137,16 @@ final class RecordTimeline
     }
 
     /**
+     * The owner changes of the deals. A row names one record only, so it can't also be one of the page's own changes.
+     *
+     * @return Builder<OwnerChange>
+     */
+    private function dealOwnerChanges(): Builder
+    {
+        return OwnerChange::query()->whereIn('owner_changes.deal_id', (clone $this->deals)->select('deals.id'));
+    }
+
+    /**
      * @return Builder<Task>
      */
     private function completedTasks(): Builder
@@ -135,7 +157,7 @@ final class RecordTimeline
     }
 
     /**
-     * @param  Builder<Deal>|Builder<DealStageChange>|Builder<Task>  $query
+     * @param  Builder<Deal>|Builder<DealStageChange>|Builder<OwnerChange>|Builder<Task>  $query
      */
     private function withinBounds(Builder $query, string $column): void
     {
@@ -151,7 +173,7 @@ final class RecordTimeline
     }
 
     /**
-     * @param  Builder<Activity>|Builder<Deal>|Builder<DealStageChange>|Builder<Task>  $query
+     * @param  Builder<Activity>|Builder<Deal>|Builder<DealStageChange>|Builder<OwnerChange>|Builder<Task>  $query
      */
     private function source(Builder $query, string $column, int $kind): QueryBuilder
     {
@@ -196,10 +218,11 @@ final class RecordTimeline
             self::DEAL_CREATED => $this->createdDeals()->with('creator.organizations'),
             self::STAGE_CHANGED => DealStageChange::query()->with(['deal', 'fromStage', 'toStage', 'changedBy.organizations']),
             self::TASK_COMPLETED => $this->completedTasks()->with('deal'),
+            self::OWNER_CHANGED => OwnerChange::query()->with(['deal', 'fromUser.organizations', 'toUser.organizations', 'changedBy.organizations']),
         };
 
         return $query->whereKey($ids)->get()->toBase()
             ->keyBy('id')
-            ->map(fn (Deal|DealStageChange|Task $record): TimelineEvent => TimelineEvent::of($record));
+            ->map(fn (Deal|DealStageChange|OwnerChange|Task $record): TimelineEvent => TimelineEvent::of($record));
     }
 }
