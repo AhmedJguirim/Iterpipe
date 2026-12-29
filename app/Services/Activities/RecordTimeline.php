@@ -217,7 +217,7 @@ final class RecordTimeline
         $query = match ($kind) {
             self::DEAL_CREATED => $this->createdDeals()->with('creator.organizations'),
             self::STAGE_CHANGED => DealStageChange::query()->with(['deal', 'fromStage', 'toStage', 'changedBy.organizations']),
-            self::TASK_COMPLETED => $this->completedTasks()->with('deal'),
+            self::TASK_COMPLETED => $this->completedTasks()->with(['deal', 'completedBy.organizations']),
             self::OWNER_CHANGED => OwnerChange::query()->with(['deal', 'fromUser.organizations', 'toUser.organizations', 'changedBy.organizations']),
         };
 

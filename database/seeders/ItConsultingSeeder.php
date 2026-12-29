@@ -973,6 +973,7 @@ class ItConsultingSeeder extends Seeder
                     'status' => TaskStatus::Done,
                     'due_at' => $at($dueDaysAgo, '17:00'),
                     'completed_at' => $at($completedDaysAgo, $completedTime),
+                    'completed_by' => $users[$userEmail],
                     'notes' => $notes,
                 ]
             );

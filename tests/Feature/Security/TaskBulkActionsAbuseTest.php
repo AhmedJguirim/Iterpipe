@@ -52,6 +52,7 @@ beforeEach(function () {
         ->whereKey($task->id)
         ->where('status', TaskStatus::Pending)
         ->whereNull('completed_at')
+        ->whereNull('completed_by')
         ->where('due_at', '2026-10-13 08:00:00')
         ->exists();
 });

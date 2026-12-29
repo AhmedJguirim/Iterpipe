@@ -2,6 +2,7 @@
 
 use App\Actions\Account\DeleteUserAccount;
 use App\Enums\OrganizationRole;
+use App\Enums\TaskStatus;
 use App\Filament\Pages\Auth\EditProfile;
 use App\Models\Contact;
 use App\Models\Deal;
@@ -125,6 +126,9 @@ test('a member of a shared organization deletes the account and the team keeps t
         'title' => 'Send proposal',
         'created_by' => $this->ann->id,
         'owner_id' => $this->ann->id,
+        'status' => TaskStatus::Done,
+        'completed_at' => '2026-03-02 12:00:00',
+        'completed_by' => $this->ann->id,
     ]);
     $personalLead = Contact::factory()->create([
         'organization_id' => $this->annPersonal->id,
@@ -145,6 +149,9 @@ test('a member of a shared organization deletes the account and the team keeps t
         ->and($deal->owner_id)->toBe($this->bob->id)
         ->and($task->created_by)->toBeNull()
         ->and($task->owner_id)->toBeNull()
+        ->and($task->status)->toBe(TaskStatus::Done)
+        ->and($task->completed_at->format('Y-m-d H:i:s'))->toBe('2026-03-02 12:00:00')
+        ->and($task->completed_by)->toBeNull()
         ->and(ppdaOrganizationExists($this->annPersonal->id))->toBeFalse()
         ->and(Contact::query()->withoutGlobalScope('organization')->whereKey($personalLead->id)->exists())->toBeFalse()
         ->and(OrganizationInvite::query()->where('organization_id', $acme->id)->whereRaw('lower(email) = ?', ['ann@example.com'])->exists())->toBeFalse()

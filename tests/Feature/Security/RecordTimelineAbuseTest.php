@@ -61,6 +61,7 @@ beforeEach(function () {
             'title' => "{$prefix} task",
             'status' => TaskStatus::Done,
             'completed_at' => '2026-03-02 12:00:00',
+            'completed_by' => $user->id,
         ]);
 
         return compact('contact', 'company', 'deal', 'change', 'task');
@@ -260,6 +261,12 @@ test('markup in a title or a name is shown as text', function (string $feedName,
         ->toContain("Deal moved from {$payload} to {$payload}")
         ->toContain("Task completed: {$payload}")
         ->toContain("By {$payload}");
+
+    $document = new DOMDocument;
+    $document->loadHTML('<?xml encoding="UTF-8">'.$feed->html(), LIBXML_NOERROR);
+    $completed = (new DOMXPath($document))->query("//*[@data-timeline-event='task-completed-{$this->ours['task']->id}']")->item(0);
+
+    expect($completed->textContent)->toContain("By {$payload}");
 
     $this->org->members()->detach($this->owner);
     $this->org->members()->attach($this->globexOwner, ['role' => 'admin']);

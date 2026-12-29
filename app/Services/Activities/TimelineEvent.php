@@ -33,7 +33,7 @@ final readonly class TimelineEvent
     ) {}
 
     /**
-     * A deal needs `created_at`, a task `completed_at`. A completed task never says who: nothing records it.
+     * A deal needs `created_at`, a task `completed_at`.
      */
     public static function of(Deal|DealStageChange|OwnerChange|Task $record): self
     {
@@ -68,7 +68,7 @@ final readonly class TimelineEvent
                 "Task completed: {$record->title}",
                 $record->deal,
                 $record->completed_at,
-                null,
+                self::actorLabel($record->completedBy, $record->organization_id),
             ),
         };
     }

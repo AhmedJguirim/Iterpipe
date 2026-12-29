@@ -136,11 +136,11 @@ test('a stage change and a completed task are merged with the activities by time
     $task = ($this->done)('Send proposal', '2026-03-02 12:00:00', ['deal_id' => $this->deal->id]);
 
     $feed = ($this->feed)($feedName);
-    $line = $feedName === 'deal' ? '' : ' Deal: Retainer';
+    $line = $feedName === 'deal' ? 'By Olga Owner' : 'Deal: Retainer · By Olga Owner';
 
     expect(($this->keys)($feed))->toBe(["task-completed-{$task->id}", "activity-{$call->id}", "stage-changed-{$change->id}", "deal-created-{$this->deal->id}"])
         ->and($feed->viewData('activities')->total())->toBe(4)
-        ->and(($this->row)($feed, "task-completed-{$task->id}"))->toBe("Task completed: Send proposal Mar 2, 2026 at 12:00 PM{$line}")
+        ->and(($this->row)($feed, "task-completed-{$task->id}"))->toBe("Task completed: Send proposal Mar 2, 2026 at 12:00 PM {$line}")
         ->and(($this->row)($feed, "stage-changed-{$change->id}"))->toStartWith('Deal moved from Lead to Discovery Mar 2, 2026 at 11:00 AM')
         ->and(($this->row)($feed, "stage-changed-{$change->id}"))->toEndWith('By Olga Owner');
 })->with(['contact', 'deal', 'company']);
@@ -293,6 +293,50 @@ test('a former member is named as one, and a deleted user is not named', functio
     DB::table('deals')->where('id', $this->deal->id)->update(['created_by' => null]);
 
     expect(($this->row)(($this->feed)('deal'), "deal-created-{$this->deal->id}"))->toBe('Deal created Mar 2, 2026 at 10:00 AM');
+});
+
+test('the completer of a task is named, then named as a former member, then not at all once the account is deleted', function (string $feedName) {
+    $fred = User::factory()->onboardingCompleted()->create(['name' => 'Fred Former']);
+    $this->org->members()->attach($fred, ['role' => 'member']);
+    $this->actingAs($fred);
+    $task = ($this->done)('Send proposal', '2026-03-02 12:00:00', ['deal_id' => $this->deal->id]);
+    $this->actingAs($this->owner);
+    $key = "task-completed-{$task->id}";
+    $entry = 'Task completed: Send proposal Mar 2, 2026 at 12:00 PM';
+    $deal = $feedName === 'deal' ? '' : ' Deal: Retainer';
+    $by = $feedName === 'deal' ? ' By' : "{$deal} · By";
+
+    expect(($this->row)(($this->feed)($feedName), $key))->toBe("{$entry}{$by} Fred Former");
+
+    $this->org->members()->detach($fred);
+
+    expect(($this->row)(($this->feed)($feedName), $key))->toBe("{$entry}{$by} Fred Former (no longer a member)");
+
+    $fred->delete();
+    $feed = ($this->feed)($feedName);
+
+    expect(($this->row)($feed, $key))->toBe("{$entry}{$deal}");
+    $feed->assertDontSee('Fred Former');
+})->with(['contact', 'deal', 'company']);
+
+test('a task without a completer names nobody, not even its owner or creator', function () {
+    $task = ($this->done)('Old task', '2026-03-02 12:00:00', ['completed_by' => null, 'owner_id' => $this->owner->id]);
+
+    expect(($this->row)(($this->feed)('contact'), "task-completed-{$task->id}"))->toBe('Task completed: Old task Mar 2, 2026 at 12:00 PM');
+});
+
+test('a merged contact keeps who completed its tasks', function () {
+    $fred = User::factory()->onboardingCompleted()->create(['name' => 'Fred Former']);
+    $this->org->members()->attach($fred, ['role' => 'member']);
+    $this->actingAs($fred);
+    $task = ($this->done)('Send proposal', '2026-03-02 12:00:00');
+    $this->actingAs($this->owner);
+    $bob = Contact::factory()->create(['organization_id' => $this->org->id, 'name' => 'Bob Stone']);
+
+    app(ContactMerger::class)->merge($bob, Contact::findOrFail($this->contact->id), [], $this->owner);
+
+    expect(DB::table('tasks')->where('id', $task->id)->value('completed_by'))->toBe($fred->id)
+        ->and(($this->row)(($this->feed)('contact', $bob), "task-completed-{$task->id}"))->toEndWith('By Fred Former');
 });
 
 test('entries of equal time are ordered by kind, then by id', function (string $feedName) {
@@ -559,7 +603,7 @@ test('the events of a deleted deal are gone and its tasks stay on the contact', 
     $feed = ($this->feed)('contact');
 
     expect(($this->keys)($feed))->toBe(["task-completed-{$task->id}"])
-        ->and(($this->row)($feed, "task-completed-{$task->id}"))->toBe('Task completed: Send proposal Mar 2, 2026 at 12:00 PM');
+        ->and(($this->row)($feed, "task-completed-{$task->id}"))->toBe('Task completed: Send proposal Mar 2, 2026 at 12:00 PM By Olga Owner');
 });
 
 test('the number of queries does not grow with the number of events', function (string $feedName) {

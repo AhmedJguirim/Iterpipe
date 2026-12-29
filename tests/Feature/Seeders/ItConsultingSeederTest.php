@@ -96,7 +96,9 @@ test('it consulting seeder seeds core crm modules data', function () {
         ->and(Deal::query()->where('status', DealStatus::Won)->count())->toBe(9)
         ->and(Deal::query()->where('status', DealStatus::Lost)->count())->toBe(6)
         ->and(Task::query()->where('status', TaskStatus::Done)->count())->toBe(13)
-        ->and(Task::query()->where('type', TaskType::Invoice)->count())->toBe(2);
+        ->and(Task::query()->where('type', TaskType::Invoice)->count())->toBe(2)
+        ->and(Task::query()->where('title', 'Follow up SecurePeak posture findings')->sole()->completed_by)->toBe($user->id)
+        ->and(Task::query()->where('title', 'Send SecurePeak kickoff summary')->sole()->completed_by)->toBeNull();
 });
 
 test('it consulting seeder puts Test User\'s Workspace on the paid plan and Globex Demo on the free one', function () {
