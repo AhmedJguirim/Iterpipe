@@ -180,6 +180,24 @@ it('shows markup in the automatic task as text', function (string $payload) {
     Livewire::test(ListTasks::class)->assertSee(Str::limit($payload, 50))->assertDontSeeHtml($markup);
 })->with(fn () => SecurityPayloads::xss());
 
+it('writes markup of the title and the assignee as text in the message about the task', function () {
+    $sam = User::factory()->onboardingCompleted()->create(['name' => '<b>Sam</b>']);
+    $this->org->members()->attach($sam, ['role' => OrganizationRole::Member->value]);
+    $this->engine->update(['owner_id' => $sam->id]);
+    ($this->stage)('Proposal Sent')->update(['task_title' => '<a href="https://evil.test">Click</a><script>alert(1)</script>']);
+    sentFilamentNotificationData();
+
+    Livewire::test(DealPipeline::class)->call('moveCard', (string) $this->engine->id, (string) ($this->stage)('Proposal Sent')->id);
+
+    $body = sentFilamentNotificationData()[0]['body'];
+
+    expect($body)->toContain('&lt;a href="https://evil.test"&gt;Click&lt;/a&gt;&lt;script&gt;')
+        ->toContain('&lt;b&gt;Sam&lt;/b&gt;')
+        ->not->toContain('<a')
+        ->not->toContain('<script')
+        ->not->toContain('<b>');
+});
+
 it('refuses a number of days outside 1 to 365 in the database', function (int $days) {
     expect(fn () => DB::transaction(fn () => ($this->stage)('Lead')->update(['task_due_in_days' => $days])))->toThrow(QueryException::class);
 })->with([0, 366]);

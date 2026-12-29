@@ -14,6 +14,7 @@ use App\Enums\OrganizationRole;
 use App\Enums\QuoteStatus;
 use App\Enums\SegmentConditionType;
 use App\Enums\SegmentOperator;
+use App\Enums\TaskType;
 use App\Filament\Pages\Tenancy\EditOrganization;
 use App\Jobs\ExportContactsJob;
 use App\Jobs\ProcessCompanyImportJob;
@@ -231,7 +232,7 @@ it('holds the live definitions of the organization in the definition files', fun
 
     $stages = ($this->zipRows)('definitions/pipeline-stages.csv');
     $positions = PipelineStage::forOrganization($this->acme->id)->orderBy('position')->pluck('position')->map(fn (int $position): string => (string) $position)->all();
-    expect(array_keys($stages[0]))->toBe(['id', 'pipeline', 'position', 'name', 'type', 'win probability', 'color'])
+    expect(array_keys($stages[0]))->toBe(['id', 'pipeline', 'position', 'name', 'type', 'win probability', 'color', 'automatic task', 'task type', 'task due after (days)'])
         ->and(array_map(fn (array $row): array => Arr::only($row, ['pipeline', 'name', 'type', 'win probability', 'color']), $stages))->toBe([
             ['pipeline' => 'Sales pipeline', 'name' => 'Lead', 'type' => 'Open', 'win probability' => '10', 'color' => 'Gray'],
             ['pipeline' => 'Sales pipeline', 'name' => 'Discovery', 'type' => 'Open', 'win probability' => '25', 'color' => 'Sky'],
@@ -291,6 +292,20 @@ it('joins several rules with OR and several conditions with and', function () {
         'Rule 1: If the contact Status is Lead and If the contact has no tags',
     ]);
 });
+
+it('writes the automatic task of each stage and leaves the cells of the others empty', function (string $format) {
+    pipelineStageNamed($this->acme->id, 'Lead')->update(['task_type' => TaskType::Call, 'task_due_in_days' => 9]);
+    pipelineStageNamed($this->acme->id, 'Proposal Sent')->update(['task_title' => 'Send the proposal', 'task_type' => TaskType::FollowUp, 'task_due_in_days' => 5]);
+
+    ($this->export)($format);
+
+    $rows = collect(($this->zipRows)("definitions/pipeline-stages.{$format}"));
+    $taskCells = $rows->keyBy('name')->map(fn (array $row): array => [$row['automatic task'], $row['task type'], $row['task due after (days)']]);
+
+    expect(array_keys($rows->first()))->toBe(['id', 'pipeline', 'position', 'name', 'type', 'win probability', 'color', 'automatic task', 'task type', 'task due after (days)'])
+        ->and($taskCells->get('Proposal Sent'))->toBe(['Send the proposal', 'Follow-up', $format === 'xlsx' ? 5 : '5'])
+        ->and($taskCells->except('Proposal Sent')->values()->all())->toBe(array_fill(0, 5, ['', '', '']));
+})->with(['csv', 'xlsx']);
 
 it('keeps the integer of a number in the xlsx definitions', function () {
     ($this->export)('xlsx');
@@ -355,7 +370,7 @@ it('writes the README with the frozen time, the ids and no name', function () {
         ->and($lines[15])->toBe('definitions/company-types.csv: the company types.')
         ->and($lines[16])->toBe('definitions/contact-custom-fields.csv: the custom fields of contacts, with their type, options and whether they are required or unique.')
         ->and($lines[17])->toBe('definitions/company-custom-fields.csv: the custom fields of companies, the same way.')
-        ->and($lines[18])->toBe('definitions/pipeline-stages.csv: the stages of the pipeline, in board order, with their win probability.')
+        ->and($lines[18])->toBe('definitions/pipeline-stages.csv: the stages of the pipeline, in board order, with their win probability and the task created when a deal enters them.')
         ->and($lines[19])->toBe('definitions/lost-reasons.csv: the reasons a deal can be lost.')
         ->and($lines[20])->toBe('definitions/segments.csv: the segments and their rules, written as sentences.')
         ->and($lines[21])->toBe('definitions/email-templates.csv: the email templates, with their message as HTML.')

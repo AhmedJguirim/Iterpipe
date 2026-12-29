@@ -62,7 +62,7 @@ class OrganizationDefinitionsWriter
                 fn (CompanyCustomField $field): array => $this->customFieldRow($field),
             ),
             'definitions/pipeline-stages' => fn (string $path): int => $this->file(
-                $path, $format, ['id', 'pipeline', 'position', 'name', 'type', 'win probability', 'color'],
+                $path, $format, ['id', 'pipeline', 'position', 'name', 'type', 'win probability', 'color', 'automatic task', 'task type', 'task due after (days)'],
                 PipelineStage::query()->forOrganization($this->organizationId)->with('pipeline')->orderBy('pipeline_id')->orderBy('position')->get(),
                 fn (PipelineStage $stage): array => [
                     $stage->id,
@@ -72,6 +72,7 @@ class OrganizationDefinitionsWriter
                     $stage->type->getLabel() ?? '',
                     $stage->probability,
                     PipelineStage::COLORS[$stage->color] ?? (string) $stage->color,
+                    ...$this->automaticTaskCells($stage),
                 ],
             ),
             'definitions/lost-reasons' => fn (string $path): int => $this->file(
@@ -86,6 +87,21 @@ class OrganizationDefinitionsWriter
                 fn (EmailTemplate $template): array => [$template->id, $template->name, $template->subject, $template->body],
             ),
         ];
+    }
+
+    /**
+     * The task a deal gets when it enters the stage. Empty for a stage without one: its stored type and number of days
+     * are only defaults.
+     *
+     * @return array{string, string, string|int}
+     */
+    private function automaticTaskCells(PipelineStage $stage): array
+    {
+        if ($stage->task_title === null) {
+            return ['', '', ''];
+        }
+
+        return [$stage->task_title, $stage->task_type->getLabel() ?? '', $stage->task_due_in_days];
     }
 
     /**

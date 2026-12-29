@@ -4,6 +4,7 @@ namespace App\Services\Tasks;
 
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
+use App\Filament\Support\StageTaskNotification;
 use App\Models\Contact;
 use App\Models\Deal;
 use App\Models\PipelineStage;
@@ -35,7 +36,8 @@ class StageTasks
 
     /**
      * The task of the stage the deal just entered; null when the stage has none, when the one it created on this deal is
-     * still open, or inside `withoutCreating()`.
+     * still open, or inside `withoutCreating()`. The person is told after the commit, in the panel only, so a move
+     * that is rolled back says nothing.
      */
     public function createFor(Deal $deal): ?Task
     {
@@ -52,7 +54,7 @@ class StageTasks
             return null;
         }
 
-        return DB::transaction(function () use ($deal, $stage): Task {
+        $task = DB::transaction(function () use ($deal, $stage): Task {
             // The page may hold an old copy: the contact and the owner are read from the stored row.
             $stored = Deal::forOrganization($deal->organization_id)->findOrFail($deal->getKey());
 
@@ -73,6 +75,10 @@ class StageTasks
 
             return $task;
         });
+
+        DB::afterCommit(fn () => StageTaskNotification::send($task));
+
+        return $task;
     }
 
     private function hasOpenTask(Deal $deal, PipelineStage $stage): bool

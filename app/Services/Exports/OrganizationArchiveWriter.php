@@ -234,7 +234,7 @@ class OrganizationArchiveWriter
             "definitions/company-types.{$ext}: the company types.",
             "definitions/contact-custom-fields.{$ext}: the custom fields of contacts, with their type, options and whether they are required or unique.",
             "definitions/company-custom-fields.{$ext}: the custom fields of companies, the same way.",
-            "definitions/pipeline-stages.{$ext}: the stages of the pipeline, in board order, with their win probability.",
+            "definitions/pipeline-stages.{$ext}: the stages of the pipeline, in board order, with their win probability and the task created when a deal enters them.",
             "definitions/lost-reasons.{$ext}: the reasons a deal can be lost.",
             "definitions/segments.{$ext}: the segments and their rules, written as sentences.",
             "definitions/email-templates.{$ext}: the email templates, with their message as HTML.",

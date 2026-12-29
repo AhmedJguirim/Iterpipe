@@ -68,6 +68,7 @@ it('neutralises a formula in a definition name in the CSV', function (string $fi
         'definitions/lost-reasons.csv' => LostReason::factory()->create(['organization_id' => $this->acme->id, 'name' => $this->formula]),
         'definitions/email-templates.csv' => EmailTemplate::factory()->create(['organization_id' => $this->acme->id, 'subject' => $this->formula]),
         'definitions/segments.csv' => Segment::factory()->for($this->acme)->published()->withRules($segmentRule($this->formula))->create(['name' => 'Formula rule']),
+        'definitions/pipeline-stages.csv' => pipelineStageNamed($this->acme->id, 'Lead')->update(['task_title' => $this->formula]),
     };
 
     ($this->export)('csv')->assertHasNoActionErrors();
@@ -81,6 +82,7 @@ it('neutralises a formula in a definition name in the CSV', function (string $fi
     'a lost reason' => ['definitions/lost-reasons.csv', 'name'],
     'an email template subject' => ['definitions/email-templates.csv', 'subject'],
     'a segment rule name' => ['definitions/segments.csv', 'published rules'],
+    'the title of an automatic task' => ['definitions/pipeline-stages.csv', 'automatic task'],
 ]);
 
 it('writes HTML in a tag name as literal text in the rules, neither stripped nor encoded', function () {
@@ -112,13 +114,14 @@ it('never puts the definitions of another organization in the files', function (
     LostReason::factory()->create(['organization_id' => $this->globex->id, 'name' => 'Globex reason']);
     EmailTemplate::factory()->create(['organization_id' => $this->globex->id, 'name' => 'Globex template']);
     Segment::factory()->for($this->globex)->published()->create(['name' => 'Globex segment']);
+    pipelineStageNamed($this->globex->id, 'Lead')->update(['task_title' => 'Globex task']);
 
     ($this->export)('csv')->assertHasNoActionErrors();
 
     $dump = '';
-    foreach (['tags', 'lost-reasons', 'email-templates', 'segments'] as $kind) {
+    foreach (['tags', 'lost-reasons', 'email-templates', 'segments', 'pipeline-stages'] as $kind) {
         $dump .= ($this->zipEntry)("definitions/{$kind}.csv");
     }
 
-    expect($dump)->not->toContain('Globex');
+    expect($dump)->toContain('Sales pipeline')->not->toContain('Globex');
 });
