@@ -20,7 +20,7 @@ trait ChangesFeedActivities
     use InteractsWithSchemas;
 
     /**
-     * Every activity the feed lists, before its filters.
+     * Every activity the feed lists, before its filters. System events are not activities: Edit and Delete never see them.
      *
      * @return Builder<Activity>
      */
@@ -71,7 +71,7 @@ trait ChangesFeedActivities
      */
     private function leaveEmptyFeedPage(): void
     {
-        $lastPage = max(1, (int) ceil($this->applyFeedFilters($this->feedQuery())->count() / $this->perPage));
+        $lastPage = max(1, (int) ceil($this->timeline($this->feedQuery())->total() / $this->perPage));
 
         if ($this->getPage($this->feedPageName()) > $lastPage) {
             $this->setPage($lastPage, $this->feedPageName());

@@ -5,6 +5,9 @@ namespace App\Filament\Resources\Companies\Widgets;
 use App\Filament\Support\Concerns\ChangesFeedActivities;
 use App\Filament\Support\Concerns\FiltersActivityFeed;
 use App\Models\Activity;
+use App\Models\Contact;
+use App\Models\Deal;
+use App\Models\Task;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Widgets\Widget;
@@ -49,16 +52,38 @@ class CompanyActivityFeed extends Widget implements HasActions, HasSchemas
     }
 
     /**
-     * The feed's activities, newest first, each listed once.
+     * @return Builder<Deal>
+     */
+    protected function timelineDeals(): Builder
+    {
+        return Deal::query()->where('company_id', $this->record?->getKey() ?? 0);
+    }
+
+    /**
+     * The tasks of the company's deals and of its live linked contacts, the same rule as
+     * `Activity::scopeConcerningCompany()`.
+     *
+     * @return Builder<Task>
+     */
+    protected function timelineTasks(): Builder
+    {
+        $companyId = $this->record?->getKey() ?? 0;
+
+        return Task::query()->where(function (Builder $query) use ($companyId): void {
+            $query->whereIn('deal_id', Deal::query()->select('id')->where('company_id', $companyId))
+                ->orWhereIn('contact_id', Contact::query()->select('contacts.id')->whereHas('companies', fn (Builder $companies): Builder => $companies->withTrashed()->whereKey($companyId)));
+        });
+    }
+
+    /**
+     * The feed's activities and system events, newest first, each listed once.
      *
      * @return array<string, mixed>
      */
     protected function getViewData(): array
     {
-        $activities = $this->applyFeedFilters($this->feedQuery()->with(['user', 'contact', 'linkedContact', 'deal']))
-            ->orderByDesc('occurred_at')
-            ->orderByDesc('id')
-            ->paginate($this->perPage, pageName: $this->feedPageName());
+        $activities = $this->timeline($this->feedQuery()->with(['user', 'contact', 'linkedContact', 'deal']))
+            ->paginate($this->perPage, $this->feedPageName());
 
         return [
             ...$this->feedFilterViewData(),

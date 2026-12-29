@@ -5,6 +5,8 @@ namespace App\Filament\Resources\Deals\Widgets;
 use App\Filament\Support\Concerns\ChangesFeedActivities;
 use App\Filament\Support\Concerns\FiltersActivityFeed;
 use App\Models\Activity;
+use App\Models\Deal;
+use App\Models\Task;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Widgets\Widget;
@@ -27,7 +29,11 @@ class DealActivityFeed extends Widget implements HasActions, HasSchemas
 
     protected int $perPage = 15;
 
+    /**
+     * Goes back to the first page, where a new entry (a logged activity, a move of the deal) shows.
+     */
     #[On('activityLogged')]
+    #[On('dealUpdated')]
     public function activityLogged(): void
     {
         $this->resetPage();
@@ -41,12 +47,26 @@ class DealActivityFeed extends Widget implements HasActions, HasSchemas
         return Activity::query()->where('deal_id', $this->record?->getKey() ?? 0);
     }
 
+    /**
+     * @return Builder<Deal>
+     */
+    protected function timelineDeals(): Builder
+    {
+        return Deal::query()->whereKey($this->record?->getKey() ?? 0);
+    }
+
+    /**
+     * @return Builder<Task>
+     */
+    protected function timelineTasks(): Builder
+    {
+        return Task::query()->where('deal_id', $this->record?->getKey() ?? 0);
+    }
+
     protected function getViewData(): array
     {
-        $activities = $this->applyFeedFilters($this->feedQuery()->with(['user', 'linkedContact']))
-            ->orderByDesc('occurred_at')
-            ->orderByDesc('id')
-            ->paginate($this->perPage);
+        $activities = $this->timeline($this->feedQuery()->with(['user', 'linkedContact']))
+            ->paginate($this->perPage, $this->feedPageName());
 
         return [
             ...$this->feedFilterViewData(),

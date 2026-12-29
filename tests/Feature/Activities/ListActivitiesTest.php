@@ -326,7 +326,7 @@ it('filters by company with the rule of the company feed', function () {
         ->assertCanNotSeeTableRecords([$unrelated, $ofDeletedContact])
         ->assertSee('Company: Initech');
 
-    $feed = Livewire::test(CompanyActivityFeed::class, ['record' => $this->company])->viewData('activities');
+    $feed = Livewire::test(CompanyActivityFeed::class, ['record' => $this->company])->set('hideSystemEvents', true)->viewData('activities');
 
     expect(listedActivityIds($page))->toBe(collect($feed->items())->pluck('id')->all())
         ->and(listedActivityIds($page))->toHaveCount(4);

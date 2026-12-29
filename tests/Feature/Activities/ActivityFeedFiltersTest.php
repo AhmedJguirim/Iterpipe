@@ -105,7 +105,15 @@ test('an empty feed without filters keeps its own text', function (string $feedN
         ->assertSee('No activities logged yet')
         ->assertDontSee('No activities match these filters')
         ->assertDontSee('Clear');
-})->with(['contact', 'deal', 'company']);
+})->with(['contact', 'company']);
+
+test('a deal feed without filters and without activities shows the creation of the deal', function () {
+    ($this->feed)('deal')
+        ->assertSee('Deal created')
+        ->assertDontSee('No activities logged yet')
+        ->assertDontSee('No activities match these filters')
+        ->assertDontSee('Clear');
+});
 
 test('Clear resets the types and the dates', function (string $feedName) {
     ($this->seedFour)($feedName);

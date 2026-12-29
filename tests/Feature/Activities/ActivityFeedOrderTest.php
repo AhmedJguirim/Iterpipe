@@ -35,7 +35,7 @@ beforeEach(function () {
             'deal' => $this->deal,
             'company' => $this->company,
         },
-    ]);
+    ])->set('hideSystemEvents', true);
 
     $this->logAt = function (string $feed, CarbonImmutable|string $utc, array $attributes = []): Activity {
         $factory = Activity::factory();

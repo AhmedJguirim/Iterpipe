@@ -37,6 +37,11 @@
 
                 <div class="space-y-0">
                     @foreach ($activities as $activity)
+                        @if ($activity instanceof \App\Services\Activities\TimelineEvent)
+                            @include('filament.components.activity-feed.system-event', ['event' => $activity, 'showDeal' => false])
+                            @continue
+                        @endif
+
                         @php
                             $typeColorMap = [
                                 'call' => ['dot' => 'bg-sky-500', 'badge' => 'sky'],

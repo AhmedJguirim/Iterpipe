@@ -3,14 +3,19 @@
 namespace App\Filament\Support\Concerns;
 
 use App\Enums\ActivityType;
+use App\Models\Activity;
+use App\Models\Deal;
+use App\Models\Task;
+use App\Services\Activities\RecordTimeline;
 use App\Support\LocalTime;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 
 /**
- * The filters shared by the contact, deal and company activity feeds: a date range and a set of activity types.
- * Every value comes from the browser, so each is sanitised before it reaches the query or the view.
+ * The filters shared by the contact, deal and company activity feeds: a date range, a set of activity types and whether
+ * the system events show. Every value comes from the browser, so each is sanitised before it reaches the query or the
+ * view.
  */
 trait FiltersActivityFeed
 {
@@ -21,11 +26,29 @@ trait FiltersActivityFeed
     /** Raw browser state (forged input possible); read it through selectedActivityTypes(). */
     public mixed $activityTypes = [];
 
+    /** Raw browser state (forged input possible); read it through systemEventsHidden(). */
+    public mixed $hideSystemEvents = false;
+
+    /**
+     * The deals of the page, whose creation and stage changes are system events of the feed.
+     *
+     * @return Builder<Deal>
+     */
+    abstract protected function timelineDeals(): Builder;
+
+    /**
+     * The tasks of the page, whose completion is a system event of the feed.
+     *
+     * @return Builder<Task>
+     */
+    abstract protected function timelineTasks(): Builder;
+
     public function clearFilters(): void
     {
         $this->dateFrom = null;
         $this->dateTo = null;
         $this->activityTypes = [];
+        $this->hideSystemEvents = false;
         $this->resetFeedPage();
     }
 
@@ -48,7 +71,7 @@ trait FiltersActivityFeed
      */
     public function updatedFiltersActivityFeed(string $property): void
     {
-        if (in_array(Str::before($property, '.'), ['dateFrom', 'dateTo', 'activityTypes'], true)) {
+        if (in_array(Str::before($property, '.'), ['dateFrom', 'dateTo', 'activityTypes', 'hideSystemEvents'], true)) {
             $this->resetFeedPage();
         }
     }
@@ -94,6 +117,31 @@ trait FiltersActivityFeed
         return array_values(array_unique($types));
     }
 
+    protected function systemEventsHidden(): bool
+    {
+        return $this->hideSystemEvents === true;
+    }
+
+    /**
+     * The feed with its filters in place. A system event has no type, so choosing a type leaves the events out.
+     *
+     * @param  Builder<Activity>  $activities
+     */
+    protected function timeline(Builder $activities): RecordTimeline
+    {
+        $from = LocalTime::boundedFilterDate($this->dateFrom);
+        $to = LocalTime::boundedFilterDate($this->dateTo);
+        $showEvents = ! $this->systemEventsHidden() && $this->selectedActivityTypes() === [];
+
+        return new RecordTimeline(
+            $this->applyFeedFilters($activities),
+            $showEvents ? $this->timelineDeals() : null,
+            $showEvents ? $this->timelineTasks() : null,
+            $from === null ? null : LocalTime::dayBounds($from)[0],
+            $to === null ? null : LocalTime::dayBounds($to)[1],
+        );
+    }
+
     /**
      * @param  Builder<Model>  $query
      * @return Builder<Model>
@@ -111,7 +159,7 @@ trait FiltersActivityFeed
     }
 
     /**
-     * @return array{hasFilters: bool, rangeIsReversed: bool, earliestDate: string, latestDate: string, activityTypeOptions: list<ActivityType>, selectedActivityTypes: list<string>}
+     * @return array{hasFilters: bool, systemEventsHidden: bool, rangeIsReversed: bool, earliestDate: string, latestDate: string, activityTypeOptions: list<ActivityType>, selectedActivityTypes: list<string>}
      */
     protected function feedFilterViewData(): array
     {
@@ -120,7 +168,8 @@ trait FiltersActivityFeed
         $types = $this->selectedActivityTypes();
 
         return [
-            'hasFilters' => $from !== null || $to !== null || $types !== [],
+            'hasFilters' => $from !== null || $to !== null || $types !== [] || $this->systemEventsHidden(),
+            'systemEventsHidden' => $this->systemEventsHidden(),
             'rangeIsReversed' => $this->rangeIsReversed($from, $to),
             'earliestDate' => LocalTime::EARLIEST_FILTER_DATE,
             'latestDate' => LocalTime::LATEST_FILTER_DATE,

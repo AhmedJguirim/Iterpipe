@@ -86,7 +86,7 @@ test('own, deals and contacts activities are listed newest first and nothing els
 test('an activity reached through several links is listed once', function () {
     ($this->logged)(['subject' => 'Double link', 'contact_id' => $this->jane->id, 'company_id' => $this->company->id, 'deal_id' => $this->deal->id]);
 
-    $feed = Livewire::test(CompanyActivityFeed::class, ['record' => $this->company]);
+    $feed = Livewire::test(CompanyActivityFeed::class, ['record' => $this->company])->set('hideSystemEvents', true);
 
     expect($feed->viewData('activities')->total())->toBe(1);
 });
@@ -137,7 +137,7 @@ test('each row says what it hangs on', function () {
 test('a company-only activity has no context line', function () {
     ($this->logged)(['subject' => 'Company note', 'company_id' => $this->company->id]);
 
-    $html = Livewire::test(CompanyActivityFeed::class, ['record' => $this->company])->html();
+    $html = Livewire::test(CompanyActivityFeed::class, ['record' => $this->company])->set('hideSystemEvents', true)->html();
 
     expect($html)->toContain('Company note')
         ->and($html)->not->toContain('Contact:')

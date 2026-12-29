@@ -231,6 +231,7 @@ it('goes to the last page that still has rows after a delete', function (string 
     }
 
     ($this->feed)($feed)
+        ->set('hideSystemEvents', true)
         ->call('gotoPage', 2, $pageName)
         ->assertSee('Kickoff')
         ->mountAction('deleteActivity', ['activity' => $this->activity->id])
@@ -248,6 +249,7 @@ it('stays on a page that still has rows after a delete', function (string $feed,
     }
 
     ($this->feed)($feed)
+        ->set('hideSystemEvents', true)
         ->call('gotoPage', 2, $pageName)
         ->assertViewHas('activities', fn ($activities): bool => $activities->count() === 2)
         ->mountAction('deleteActivity', ['activity' => $this->activity->id])
