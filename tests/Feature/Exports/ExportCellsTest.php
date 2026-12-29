@@ -130,3 +130,16 @@ it('writes a money amount as exact text in a CSV and as a number in an .xlsx', f
     'decimal in an xlsx' => ['1234.50', ExportFormat::Xlsx, 1234.5],
     'zero in a csv' => ['0.00', ExportFormat::Csv, '0.00'],
 ]);
+
+it('writes a stored decimal with its exact digits', function (string $value, string $csv, string|float $xlsx) {
+    expect(ExportCells::decimal($value, ExportFormat::Csv))->toBe($csv)
+        ->and(ExportCells::decimal($value, ExportFormat::Xlsx))->toBe($xlsx);
+})->with([
+    'cents' => ['1250000.40', '1250000.4', 1250000.4],
+    'whole' => ['1500000.00', '1500000', 1500000.0],
+    'whole ending in zeros' => ['100.00', '100', 100.0],
+    'zero' => ['0.00', '0', 0.0],
+    '14 digits' => ['1234567890123.40', '1234567890123.4', 1234567890123.4],
+    '15 digits' => ['1234567890123.45', '1234567890123.45', '1234567890123.45'],
+    'the maximum' => ['9999999999999.99', '9999999999999.99', '9999999999999.99'],
+]);

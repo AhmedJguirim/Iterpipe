@@ -111,7 +111,9 @@ class CompanyForm
                             ->label('Annual revenue')
                             ->numeric()
                             ->minValue(0)
-                            ->maxValue('9999999999999.99'),
+                            ->maxValue('9999999999999.99')
+                            ->mutateStateForValidationUsing(static::exactAmount(...))
+                            ->dehydrateStateUsing(static::exactAmount(...)),
 
                         Textarea::make('notes')
                             ->rows(3)
@@ -199,6 +201,15 @@ class CompanyForm
             ->implode(', ');
 
         return 'Same name as: '.$names.($count > 3 ? ' and '.($count - 3).' more' : '');
+    }
+
+    /**
+     * PHP writes a float as text with 14 digits, one less than the column holds. A typed text is left as it is, so the
+     * rules check what the user typed.
+     */
+    private static function exactAmount(mixed $state): mixed
+    {
+        return is_float($state) ? number_format($state, 2, '.', '') : $state;
     }
 
     /** @return Collection<int, CompanyCustomField> */

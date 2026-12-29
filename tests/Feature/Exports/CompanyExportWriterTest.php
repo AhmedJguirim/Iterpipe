@@ -102,6 +102,20 @@ it('writes a whole annual revenue without decimals in a csv', function () {
     expect(($this->writer)()->row(($this->load)($this->acme), ExportFormat::Csv)[8])->toBe('1500000');
 });
 
+it('writes the annual revenue with its exact amount', function (string $amount, string $csv, string|float $xlsx) {
+    $this->acme->update(['annual_revenue' => $amount]);
+    $company = ($this->load)($this->acme);
+
+    expect(($this->writer)()->row($company, ExportFormat::Csv)[8])->toBe($csv)
+        ->and(($this->writer)()->row($company, ExportFormat::Xlsx)[8])->toBe($xlsx);
+})->with([
+    'cents' => ['1250000.40', '1250000.4', 1250000.4],
+    'zero' => ['0.00', '0', 0.0],
+    'whole' => ['1500000.00', '1500000', 1500000.0],
+    '15 digits' => ['1234567890123.45', '1234567890123.45', '1234567890123.45'],
+    'the maximum' => ['9999999999999.99', '9999999999999.99', '9999999999999.99'],
+]);
+
 it('writes empty cells for a company with little data', function () {
     $bare = Company::factory()->create(['organization_id' => $this->org->id, 'name' => 'Bare', 'notes' => null, 'custom_field_values' => []]);
 

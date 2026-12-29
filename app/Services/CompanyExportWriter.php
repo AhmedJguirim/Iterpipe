@@ -51,7 +51,7 @@ class CompanyExportWriter
             (string) $company->billing_email,
             (string) $company->industry?->getLabel(),
             $company->employees === null ? '' : ExportCells::number($company->employees, $format),
-            $company->annual_revenue === null ? '' : ExportCells::number($company->annual_revenue, $format),
+            $company->annual_revenue === null ? '' : ExportCells::decimal($company->annual_revenue, $format),
             (string) $company->address?->street,
             (string) $company->address?->city,
             (string) $company->address?->zip,

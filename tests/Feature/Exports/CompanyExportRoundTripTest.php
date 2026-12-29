@@ -246,3 +246,63 @@ it('gives back a money amount of a company exactly', function (string $format) {
         ->and($values($big)[$contract->key])->toBe('5000.00')
         ->and($values($zero)[$contract->key])->toBe('0.00');
 })->with(['xlsx', 'csv']);
+
+it('gives back an annual revenue exactly', function (?string $amount, string $format) {
+    $company = ($this->richCompany)();
+    $company->update(['annual_revenue' => $amount]);
+    $total = Company::forOrganization($this->org->id)->count();
+    $file = ($this->exportAll)($format);
+
+    ($this->removeFromDatabase)($company);
+
+    $notification = ($this->importFile)($file, $format);
+
+    expect($notification->data['body'])->toContain('Imported: 1 | Failed: '.($total - 1))
+        ->and(Company::forOrganization($this->org->id)->where('name', $company->name)->sole()->annual_revenue)->toBe($amount);
+})->with([
+    'cents' => ['1250000.40'],
+    '15 digits' => ['1234567890123.45'],
+    'the maximum' => ['9999999999999.99'],
+    'zero' => ['0.00'],
+    'whole' => ['1500000.00'],
+    'none' => [null],
+])->with(['xlsx', 'csv']);
+
+it('leaves the annual revenues as they are when the export is imported back in update only', function (string $format) {
+    $amounts = ['1250000.40', '1234567890123.45', '9999999999999.99', '0.00', '1500000.00', null];
+    $companies = Company::forOrganization($this->org->id)->orderBy('id')->take(count($amounts))->get();
+    $companies->each(fn (Company $company, int $index) => $company->update(['annual_revenue' => $amounts[$index]]));
+    $revenues = fn (): array => Company::forOrganization($this->org->id)->orderBy('id')->pluck('annual_revenue', 'id')->all();
+    $before = $revenues();
+    Storage::disk('local')->put("company-imports/amounts.{$format}", ($this->exportAll)($format));
+    DatabaseNotification::query()->delete();
+
+    ProcessCompanyImportJob::dispatchSync("company-imports/amounts.{$format}", $this->org->id, $this->user->id, ImportMode::UpdateOnly);
+
+    expect($companies)->toHaveCount(count($amounts))
+        ->and(DatabaseNotification::where('notifiable_id', $this->user->id)->sole()->data['body'])->toStartWith('Created: 0 | Updated: '.count($before).' | Failed: 0')
+        ->and($revenues())->toBe($before);
+})->with(['xlsx', 'csv']);
+
+it('writes an ordinary amount as a number cell in the xlsx file, and only a longer one as text', function (string $amount, string $type, string $written) {
+    $company = ($this->richCompany)();
+    $company->update(['annual_revenue' => $amount]);
+    $path = Storage::disk('local')->path('company-imports/cells.xlsx');
+    Storage::disk('local')->put('company-imports/cells.xlsx', ($this->exportAll)('xlsx'));
+    $row = Company::forOrganization($this->org->id)->orderBy('id')->pluck('id')->search($company->id) + 2;
+
+    $zip = new ZipArchive;
+    $zip->open($path);
+    $sheet = new SimpleXMLElement($zip->getFromName('xl/worksheets/sheet1.xml'));
+    $zip->close();
+    $sheet->registerXPathNamespace('x', 'http://schemas.openxmlformats.org/spreadsheetml/2006/main');
+    [$cell] = $sheet->xpath("//x:c[@r='I{$row}']");
+
+    expect((string) $cell['t'])->toBe($type)
+        ->and($type === '' ? (string) $cell->v : (string) $cell->is->t)->toBe($written);
+})->with([
+    'cents' => ['1250000.40', '', '1250000.4'],
+    '15 digits' => ['1234567890123.45', 'inlineStr', '1234567890123.45'],
+    'the maximum' => ['9999999999999.99', 'inlineStr', '9999999999999.99'],
+    'zero' => ['0.00', '', '0'],
+]);

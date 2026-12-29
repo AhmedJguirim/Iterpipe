@@ -6,6 +6,7 @@ use App\Filament\Resources\Companies\Pages\ListCompanies;
 use App\Models\Company;
 use App\Models\User;
 use Filament\Facades\Filament;
+use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 
 beforeEach(function () {
@@ -69,6 +70,89 @@ it('keeps a revenue without float rounding', function () {
 
     expect($acme->fresh()->annual_revenue)->toBe('9999999999999.99');
 });
+
+it('stores a typed amount as typed', function (string $typed, string $stored) {
+    Livewire::test(CreateCompany::class)
+        ->fillForm(['name' => 'Acme', 'annual_revenue' => $typed])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(Company::query()->where('name', 'Acme')->sole()->annual_revenue)->toBe($stored);
+})->with([
+    ['1234567890123.45', '1234567890123.45'],
+    ['1000000000000.01', '1000000000000.01'],
+    ['9999999999999.98', '9999999999999.98'],
+    ['9999999999999.99', '9999999999999.99'],
+    ['1250.555', '1250.56'],
+]);
+
+it('keeps an unchanged amount when only the name changes', function (?string $amount) {
+    $acme = ($this->company)('Acme', ['annual_revenue' => $amount]);
+    $page = Livewire::test(EditCompany::class, ['record' => $acme->id])->fillForm(['name' => 'Renamed']);
+    DB::enableQueryLog();
+
+    $page->call('save')->assertHasNoFormErrors();
+
+    $updates = collect(DB::getQueryLog())->pluck('query')->filter(fn (string $query): bool => str_starts_with($query, 'update "companies"'));
+    DB::disableQueryLog();
+
+    expect($updates)->not->toBeEmpty()
+        ->and($updates->implode(' '))->not->toContain('annual_revenue')
+        ->and($acme->fresh()->only(['name', 'annual_revenue']))->toBe(['name' => 'Renamed', 'annual_revenue' => $amount]);
+})->with([
+    '15 digits' => ['1234567890123.45'],
+    'one cent under the maximum' => ['9999999999999.98'],
+    'the maximum' => ['9999999999999.99'],
+    'cents' => ['1250.50'],
+    'zero' => ['0.00'],
+    'none' => [null],
+]);
+
+it('changes an amount on the edit form', function () {
+    $acme = ($this->company)('Acme', ['annual_revenue' => '9999999999999.99']);
+
+    Livewire::test(EditCompany::class, ['record' => $acme->id])
+        ->fillForm(['annual_revenue' => '1234567890123.45'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($acme->fresh()->annual_revenue)->toBe('1234567890123.45');
+});
+
+it('refuses an amount outside the limits with a message', function (string $typed, string $message) {
+    $page = Livewire::test(CreateCompany::class)
+        ->fillForm(['name' => 'Acme', 'annual_revenue' => $typed])
+        ->call('create')
+        ->assertHasFormErrors(['annual_revenue']);
+
+    expect($page->errors()->get('data.annual_revenue'))->toBe([$message])
+        ->and($page->errors()->keys())->toBe(['data.annual_revenue'])
+        ->and(Company::count())->toBe(0);
+})->with([
+    ['9999999999999.991', 'The annual revenue field must not be greater than 9999999999999.99.'],
+    ['10000000000000', 'The annual revenue field must not be greater than 9999999999999.99.'],
+    ['-0.001', 'The annual revenue field must be at least 0.'],
+]);
+
+it('refuses a forged amount of another type', function (float|array $value, string $message) {
+    config(['app.debug' => true]);
+
+    $page = Livewire::test(CreateCompany::class)
+        ->fillForm(['name' => 'Acme'])
+        ->set('data.annual_revenue', $value)
+        ->call('create')
+        ->assertOk()
+        ->assertHasFormErrors(['annual_revenue']);
+
+    expect($page->errors()->get('data.annual_revenue'))->toBe([$message])
+        ->and($page->errors()->keys())->toBe(['data.annual_revenue'])
+        ->and(Company::count())->toBe(0);
+})->with([
+    'a float above the maximum' => [10000000000000.5, 'The annual revenue field must not be greater than 9999999999999.99.'],
+    'a huge float' => [1e300, 'The annual revenue field must not be greater than 9999999999999.99.'],
+    'a negative float' => [-5.5, 'The annual revenue field must be at least 0.'],
+    'an array' => [['a'], 'The annual revenue field must be a single value.'],
+]);
 
 it('shows the labels in the form', function () {
     $fields = Livewire::test(CreateCompany::class)->instance()->getSchema('form')->getFlatFields();

@@ -112,6 +112,21 @@ class ExportCells
     }
 
     /**
+     * A stored decimal: its exact digits without useless zeros in a CSV, a number cell in an .xlsx. An amount the .xlsx
+     * writer would cut (it writes a float with 14 digits) is written as text.
+     */
+    public static function decimal(string $value, ExportFormat $format): string|int|float
+    {
+        $number = (float) $value;
+
+        if ($format === ExportFormat::Xlsx && (float) (string) $number === $number) {
+            return self::number($value, $format);
+        }
+
+        return rtrim(rtrim($value, '0'), '.');
+    }
+
+    /**
      * A money amount: the exact 2-decimal text in a CSV, a number cell in an .xlsx.
      */
     public static function money(?string $value, ExportFormat $format): string|float
