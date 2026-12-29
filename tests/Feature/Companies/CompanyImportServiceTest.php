@@ -247,3 +247,17 @@ describe('headers', function () {
             ->and($this->service->duplicatedColumn(['name', 'website', 'VAT Number']))->toBeNull();
     });
 });
+
+it('takes a long text of exactly 10,000 characters and fails the row at 10,001', function () {
+    $background = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Background', 'type' => 'textarea', 'unique' => false, 'required' => false, 'order' => 2]);
+
+    $tooLong = ($this->importRow)(['name' => 'Nova', 'Background' => str_repeat('é', 10001)]);
+
+    expect($tooLong)->toBe(['success' => false, 'error' => "The value of 'Background' can't be longer than 10,000 characters."])
+        ->and(($this->companyNamed)('Nova'))->toBeNull();
+
+    $fits = ($this->importRow)(['name' => 'Nova', 'Background' => str_repeat('é', 10000)]);
+
+    expect($fits['success'])->toBeTrue()
+        ->and(($this->companyNamed)('Nova')->custom_field_values)->toBe([$background->key => str_repeat('é', 10000)]);
+});

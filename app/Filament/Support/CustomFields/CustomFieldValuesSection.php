@@ -6,6 +6,7 @@ use App\Models\Company;
 use App\Models\CompanyCustomField;
 use App\Models\Contact;
 use App\Models\CustomField;
+use App\Support\CustomFields\LongTextLimit;
 use App\Support\MoneyLimit;
 use App\Support\Tenancy\CurrentOrganization;
 use Closure;
@@ -178,7 +179,10 @@ class CustomFieldValuesSection
             'url' => TextInput::make($field->key)->url()->maxLength(255),
             'phone' => TextInput::make($field->key)->tel()->maxLength(50),
             'number' => TextInput::make($field->key)->numeric(),
-            'textarea' => Textarea::make($field->key)->rows(3),
+            'textarea' => Textarea::make($field->key)
+                ->rows(3)
+                ->rules([static::longTextRule($field)])
+                ->dehydrateStateUsing(fn (mixed $state, ?Model $record): mixed => LongTextLimit::keptValue($state, static::storedValue($record, $field))),
             'date' => DatePicker::make($field->key),
             'select' => Select::make($field->key)
                 ->options(fn (?Model $record): array => static::optionsWithRemovedValues($field, $record)),
@@ -252,6 +256,24 @@ class CustomFieldValuesSection
                 )));
                 $set($field->key, null);
             });
+    }
+
+    /**
+     * Refuses a value above the maximum of a long text, unless it is the longer value the edited record already stores.
+     */
+    protected static function longTextRule(CustomField|CompanyCustomField $field): Closure
+    {
+        return fn (?Model $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($field, $record): void {
+            if (LongTextLimit::isExceeded($value, static::storedValue($record, $field))) {
+                $fail('The :attribute field must not be greater than '.number_format(LongTextLimit::MAX_CHARACTERS).' characters.');
+            }
+        };
+    }
+
+    protected static function storedValue(?Model $record, CustomField|CompanyCustomField $field): mixed
+    {
+        /** @var Contact|Company|null $record */
+        return $record?->custom_field_values[$field->key] ?? null;
     }
 
     /** @param  class-string<Model>  $valuesModel */

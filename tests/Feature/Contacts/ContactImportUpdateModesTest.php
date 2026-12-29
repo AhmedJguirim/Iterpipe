@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\ContactStatus;
+use App\Enums\ExportFormat;
 use App\Enums\ImportMode;
 use App\Enums\LeadSource;
 use App\Jobs\ProcessContactImportJob;
@@ -13,8 +14,10 @@ use App\Models\Organization;
 use App\Models\Segment;
 use App\Models\Tag;
 use App\Models\User;
+use App\Services\ContactExportWriter;
 use App\Services\Contacts\ContactEraser;
 use App\Services\Contacts\ContactMerger;
+use App\Support\Tenancy\TenantContext;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -707,3 +710,80 @@ describe('erased contacts', function () {
             ->and(($this->fresh)($gil)->only(['name', 'email', 'erased_at', 'deleted_at']))->toEqual($before);
     })->with([ImportMode::UpdateOnly, ImportMode::CreateAndUpdate]);
 });
+
+it('fails only the row with a too long text, without repeating it', function () {
+    $background = CustomField::factory()->for($this->org)->create(['name' => 'Background', 'type' => 'textarea', 'unique' => false]);
+    $this->ann->update(['custom_field_values' => [...$this->ann->custom_field_values, $background->key => 'before']]);
+    $tooLong = str_repeat('é', 10001);
+
+    $notification = ($this->update)("name,email,phone,Background\n,ann@example.test,+33 9 99,{$tooLong}\n,bob@example.test,+33 8 88,after\n");
+
+    expect($notification->data['body'])->toStartWith('Created: 0 | Updated: 1 | Failed: 1')
+        ->toContain("Row 1: The value of 'Background' can't be longer than 10,000 characters.")
+        ->not->toContain('ééé')
+        ->and(($this->fresh)($this->ann)->phone)->toBe('+33 1 11')
+        ->and(($this->fresh)($this->ann)->custom_field_values[$background->key])->toBe('before')
+        ->and(($this->fresh)($this->bob)->phone)->toBe('+33 8 88')
+        ->and(($this->fresh)($this->bob)->custom_field_values[$background->key])->toBe('after');
+});
+
+it('imports a longer stored text again and leaves its bytes as they are', function (Closure $cell) {
+    $background = CustomField::factory()->for($this->org)->create(['name' => 'Background', 'type' => 'textarea', 'unique' => false]);
+    $stored = "  line one\r\nline two\n".str_repeat('é', 12000)."  \r\n";
+    $this->ann->update(['custom_field_values' => [...$this->ann->custom_field_values, $background->key => $stored]]);
+
+    $notification = ($this->update)("name,email,phone,Background\n,ann@example.test,+33 9 99,\"{$cell($stored)}\"\n");
+
+    expect($notification->data['body'])->toBe('Created: 0 | Updated: 1 | Failed: 0')
+        ->and(($this->fresh)($this->ann)->phone)->toBe('+33 9 99')
+        ->and(($this->fresh)($this->ann)->custom_field_values[$background->key])->toBe($stored);
+})->with([
+    'the same bytes' => [fn (string $stored): string => $stored],
+    'line feeds' => [fn (string $stored): string => str_replace("\r\n", "\n", $stored)],
+    'carriage returns and line feeds' => [fn (string $stored): string => str_replace(["\r\n", "\n"], ["\n", "\r\n"], $stored)],
+]);
+
+it('fails a row that edits a longer stored text', function () {
+    $background = CustomField::factory()->for($this->org)->create(['name' => 'Background', 'type' => 'textarea', 'unique' => false]);
+    $stored = str_repeat('a', 12000);
+    $this->ann->update(['custom_field_values' => [...$this->ann->custom_field_values, $background->key => $stored]]);
+
+    $notification = ($this->update)("name,email,phone,Background\n,ann@example.test,+33 9 99,{$stored}b\n");
+
+    expect($notification->data['body'])->toContain("Row 1: The value of 'Background' can't be longer than 10,000 characters.")
+        ->and(($this->fresh)($this->ann)->phone)->toBe('+33 1 11')
+        ->and(($this->fresh)($this->ann)->custom_field_values[$background->key])->toBe($stored);
+});
+
+it('takes back an exported file holding a longer text under its field name', function (ExportFormat $format) {
+    $background = CustomField::factory()->for($this->org)->create(['name' => 'Life, so far', 'type' => 'textarea', 'unique' => false]);
+    $stored = ($format === ExportFormat::Xlsx ? '=' : '')."line one\r\nline two\n".str_repeat('é', 12000);
+    $this->ann->update(['custom_field_values' => [$background->key => $stored]]);
+    $path = 'contact-imports/round-trip.'.$format->value;
+    Storage::disk('local')->makeDirectory('contact-imports');
+    app(TenantContext::class)->run($this->org->id, fn (): int => (new ContactExportWriter(collect([$background])))
+        ->write(Storage::disk('local')->path($path), $format, [[$this->ann->fresh()->load(['tags', 'companies', 'owner'])]]));
+    DatabaseNotification::query()->delete();
+
+    ProcessContactImportJob::dispatchSync($path, $this->org->id, $this->user->id, ImportMode::UpdateOnly);
+
+    expect(DatabaseNotification::where('notifiable_id', $this->user->id)->sole()->data['body'])->toStartWith('Created: 0 | Updated: 1 | Failed: 0')
+        ->and(($this->fresh)($this->ann)->custom_field_values)->toBe([$background->key => $stored]);
+})->with([
+    'a CSV file' => [ExportFormat::Csv],
+    'an xlsx file' => [ExportFormat::Xlsx],
+]);
+
+it('writes the cell of a text within the maximum, even when only line breaks or outer spaces changed', function (string $stored, string $cell, string $written) {
+    $background = CustomField::factory()->for($this->org)->create(['name' => 'Background', 'type' => 'textarea', 'unique' => false]);
+    $this->ann->update(['custom_field_values' => [...$this->ann->custom_field_values, $background->key => $stored]]);
+
+    $notification = ($this->update)("name,email,Background\n,ann@example.test,\"{$cell}\"\n");
+
+    expect($notification->data['body'])->toBe('Created: 0 | Updated: 1 | Failed: 0')
+        ->and(($this->fresh)($this->ann)->custom_field_values[$background->key])->toBe($written);
+})->with([
+    'another line break' => ["a\r\nb", "a\nb", "a\nb"],
+    'outer spaces dropped' => ["  ab \n", 'ab', 'ab'],
+    'exactly 10,000 characters' => [str_repeat('a', 9998)."\r\n", str_repeat('a', 9998), str_repeat('a', 9998)],
+]);

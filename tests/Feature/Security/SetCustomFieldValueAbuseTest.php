@@ -510,3 +510,31 @@ test('a field name with markup shows as typed in the notification', function () 
 
     expect(sentFilamentNotifications()->sole()->getTitle())->toBe('Set &lt;a href=https://evil.test&gt;Region&lt;/a&gt; on 1 contact');
 });
+
+test('a member can\'t copy a too long text to the selected records', function (string $pageClass, string $model, string $fieldModel) {
+    config(['app.debug' => true]);
+    $field = $fieldModel::factory()->for($this->org)->create(['name' => 'Background', 'type' => 'textarea', 'unique' => false, 'required' => false]);
+    $stored = str_repeat('a', 12000);
+    $empty = $model::factory()->for($this->org)->create(['custom_field_values' => []]);
+    $filled = $model::factory()->for($this->org)->create(['custom_field_values' => [$field->key => $stored]]);
+    $page = ($this->mount)(Livewire::test($pageClass)->set('selectedTableRecords', [(string) $filled->id, (string) $empty->id]))
+        ->set('mountedActions.0.data.custom_field_id', $field->id)
+        ->set('mountedActions.0.data.replace_existing', true);
+
+    foreach ([str_repeat('é', 10001), $stored] as $sent) {
+        $page->set("mountedActions.0.data.values.{$field->key}", $sent)->call('callMountedAction')->assertOk();
+
+        expect($page->errors()->get("mountedActions.0.data.values.{$field->key}"))->toBe(['The Background field must not be greater than 10,000 characters.'])
+            ->and($empty->fresh()->custom_field_values)->toBe([])
+            ->and($filled->fresh()->custom_field_values)->toBe([$field->key => $stored])
+            ->and(sentFilamentNotificationData())->toBe([]);
+    }
+
+    $page->set("mountedActions.0.data.values.{$field->key}", str_repeat('é', 10000))->call('callMountedAction')->assertHasNoErrors();
+
+    expect($empty->fresh()->custom_field_values)->toBe([$field->key => str_repeat('é', 10000)])
+        ->and($filled->fresh()->custom_field_values)->toBe([$field->key => str_repeat('é', 10000)]);
+})->with([
+    'contacts' => [ListContacts::class, Contact::class, CustomField::class],
+    'companies' => [ListCompanies::class, Company::class, CompanyCustomField::class],
+]);

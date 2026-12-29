@@ -13,6 +13,7 @@ use App\Models\Contact;
 use App\Models\CustomField;
 use App\Models\Organization;
 use App\Models\User;
+use App\Support\CustomFields\LongTextLimit;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Field;
@@ -848,4 +849,156 @@ test('a field name with HTML is shown as text in the validation message', functi
 
     $page->assertSeeHtml('&lt;b&gt;VIP&lt;/b&gt; field is required.')
         ->assertDontSeeHtml('<b>VIP</b> field is required.');
+});
+
+function longStoredBackground(): string
+{
+    return "  line one\r\nline two\n".str_repeat('é', 12000)."  \r\n";
+}
+
+test('a long text of exactly 10,000 characters is accepted, counted in characters', function (string $owner) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Background', 'type' => 'textarea']);
+    $long = str_repeat('é', 9999)."\n";
+
+    addCustomFieldsToForm(Livewire::test($owner->createPage)->fillForm($owner->formData()), [$field->key])
+        ->fillForm([...$owner->formData(), ...customFieldValuesFormState([$field->key => $long])])
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect($owner->latestRecord()->custom_field_values)->toBe([$field->key => $long]);
+})->with('owners');
+
+test('a long text of 10,001 characters is refused and stays in the form', function (string $owner) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Background', 'type' => 'textarea']);
+    $tooLong = str_repeat('é', 10001);
+    $before = DB::table($owner->table)->count();
+
+    $page = addCustomFieldsToForm(Livewire::test($owner->createPage)->fillForm($owner->formData()), [$field->key])
+        ->fillForm([...$owner->formData(), ...customFieldValuesFormState([$field->key => $tooLong])])
+        ->call('create')
+        ->assertSet("data.custom_field_values.{$field->key}", $tooLong);
+
+    expect($page->errors()->get("data.custom_field_values.{$field->key}"))->toBe(['The Background field must not be greater than 10,000 characters.'])
+        ->and(DB::table($owner->table)->count())->toBe($before);
+})->with('owners');
+
+test('a long text has no maxlength attribute, so the browser cuts nothing', function (string $owner) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Background', 'type' => 'textarea']);
+    $record = $owner->record([$field->key => 'x']);
+
+    Livewire::test($owner->editPage, ['record' => $record->getKey()])
+        ->assertFormFieldExists("custom_field_values.{$field->key}", fn (Textarea $component): bool => $component->getMaxLength() === null);
+})->with('owners');
+
+test('a longer stored text left untouched stays byte for byte when the record is saved', function (string $owner) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Background', 'type' => 'textarea']);
+    $stored = longStoredBackground();
+    $record = $owner->record([$field->key => $stored]);
+
+    Livewire::test($owner->editPage, ['record' => $record->getKey()])
+        ->fillForm(['name' => 'Renamed'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($record->fresh()->name)->toBe('Renamed')
+        ->and($record->fresh()->custom_field_values)->toBe([$field->key => $stored]);
+})->with('owners');
+
+test('a longer stored text sent back with other line breaks or outer spaces counts as unchanged and keeps its bytes', function (string $owner, Closure $sent) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Background', 'type' => 'textarea']);
+    $stored = longStoredBackground();
+    $record = $owner->record([$field->key => $stored]);
+
+    Livewire::test($owner->editPage, ['record' => $record->getKey()])
+        ->fillForm(['name' => 'Renamed', ...customFieldValuesFormState([$field->key => $sent($stored)])])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($record->fresh()->name)->toBe('Renamed')
+        ->and($record->fresh()->custom_field_values)->toBe([$field->key => $stored]);
+})->with('owners')->with([
+    'line feeds' => [fn (string $stored): string => str_replace("\r\n", "\n", $stored)],
+    'carriage returns and line feeds' => [fn (string $stored): string => str_replace(["\r\n", "\n"], ["\n", "\r\n"], $stored)],
+    'trimmed' => [fn (string $stored): string => trim($stored)],
+]);
+
+test('a longer stored text that is edited must fit the maximum', function (string $owner, string $sent) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Background', 'type' => 'textarea']);
+    $stored = str_repeat('a', 12000);
+    $record = $owner->record([$field->key => $stored]);
+
+    $page = Livewire::test($owner->editPage, ['record' => $record->getKey()])
+        ->fillForm(customFieldValuesFormState([$field->key => $sent]))
+        ->call('save');
+
+    expect($page->errors()->get("data.custom_field_values.{$field->key}"))->toBe(['The Background field must not be greater than 10,000 characters.'])
+        ->and($record->fresh()->custom_field_values)->toBe([$field->key => $stored]);
+})->with('owners')->with([
+    'one character more' => [str_repeat('a', 12000).'b'],
+    'shorter but still too long' => [str_repeat('a', 11000)],
+]);
+
+test('a longer stored text can be shortened or cleared', function (string $owner, ?string $sent, array $expected) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Background', 'type' => 'textarea']);
+    $record = $owner->record([$field->key => str_repeat('a', 12000)]);
+
+    Livewire::test($owner->editPage, ['record' => $record->getKey()])
+        ->fillForm(customFieldValuesFormState([$field->key => $sent]))
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect(array_values($record->fresh()->custom_field_values))->toBe($expected);
+})->with('owners')->with([
+    'shortened' => ['short', ['short']],
+    'cleared' => [null, []],
+]);
+
+test('a longer text stored in one field can\'t be copied into another', function (string $owner) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $background = $owner->field(['name' => 'Background', 'type' => 'textarea']);
+    $history = $owner->field(['name' => 'History', 'type' => 'textarea']);
+    $stored = str_repeat('a', 12000);
+    $record = $owner->record([$background->key => $stored, $history->key => 'x']);
+
+    $page = Livewire::test($owner->editPage, ['record' => $record->getKey()])
+        ->fillForm(customFieldValuesFormState([$history->key => $stored]))
+        ->call('save')
+        ->assertHasNoFormErrors(["custom_field_values.{$background->key}"]);
+
+    expect($page->errors()->get("data.custom_field_values.{$history->key}"))->toBe(['The History field must not be greater than 10,000 characters.'])
+        ->and($record->fresh()->custom_field_values)->toEqual([$background->key => $stored, $history->key => 'x']);
+})->with('owners');
+
+test('a text within the maximum is stored as sent, even when only line breaks or outer spaces changed', function (string $owner, string $stored, string $sent) {
+    $owner = customFieldValuesOwner($owner, $this->org);
+    $field = $owner->field(['name' => 'Background', 'type' => 'textarea']);
+    $record = $owner->record([$field->key => $stored]);
+
+    Livewire::test($owner->editPage, ['record' => $record->getKey()])
+        ->fillForm(customFieldValuesFormState([$field->key => $sent]))
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($record->fresh()->custom_field_values)->toBe([$field->key => $sent]);
+})->with('owners')->with([
+    'another line break' => ["a\r\nb", "a\nb"],
+    'added outer spaces' => ['ab', "  ab \n"],
+    'exactly 10,000 characters' => [str_repeat('a', 9998)."\r\n", ' '.str_repeat('a', 9998)."\n"],
+]);
+
+test('the long text limit leaves an edited value and the other field types alone', function () {
+    $tooLong = str_repeat('a', 10001);
+    $text = CustomField::factory()->make(['type' => 'text']);
+
+    expect(LongTextLimit::keptValue($tooLong, 'old'))->toBe($tooLong)
+        ->and(LongTextLimit::keptValue($tooLong, null))->toBe($tooLong)
+        ->and(LongTextLimit::keptValue(['seo'], ['ads']))->toBe(['seo'])
+        ->and(LongTextLimit::importError($text, 'Nickname', $tooLong))->toBeNull();
 });

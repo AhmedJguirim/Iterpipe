@@ -595,3 +595,20 @@ test('an email over 254 characters is still an invalid email', function () {
     expect($this->service->processRow(['name' => 'Long Email', 'email' => $email], []))
         ->toBe(['success' => false, 'error' => "Invalid email: {$email}"]);
 });
+
+it('takes a long text of exactly 10,000 characters and fails the row at 10,001', function () {
+    $background = CustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Background', 'type' => 'textarea', 'unique' => false, 'required' => false]);
+    $row = fn (string $email, string $text): array => ['name' => 'Jane', 'email' => $email, 'Background' => $text];
+    $emails = fn (): array => Contact::query()->pluck('email')->all();
+
+    $tooLong = $this->service->processRow($row('long@example.test', str_repeat('é', 10001)), ['Background' => $background]);
+
+    expect($tooLong)->toBe(['success' => false, 'error' => "The value of 'Background' can't be longer than 10,000 characters."])
+        ->and($emails())->toBe([]);
+
+    $fits = $this->service->processRow($row('fits@example.test', str_repeat('é', 10000)), ['Background' => $background]);
+
+    expect($fits)->toBe(['success' => true, 'error' => null])
+        ->and($emails())->toBe(['fits@example.test'])
+        ->and(Contact::query()->sole()->custom_field_values)->toBe([$background->key => str_repeat('é', 10000)]);
+});

@@ -13,6 +13,7 @@ use App\Services\Companies\CompanyMatcher;
 use App\Services\Imports\ImportCellParser;
 use App\Services\Owners\ImportOwnerResolver;
 use App\Support\CsvDialect;
+use App\Support\CustomFields\LongTextLimit;
 use App\Support\MergedRecordText;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -546,6 +547,15 @@ class CompanyImportService
                 return ['values' => [], 'error' => "Invalid value for field '{$field->name}': {$rawValue}"];
             }
 
+            $stored = $company->customFieldValue($field->key);
+            $tooLong = LongTextLimit::importError($field, $field->name, $value, $stored);
+
+            if ($tooLong !== null) {
+                return ['values' => [], 'error' => $tooLong];
+            }
+
+            $value = LongTextLimit::keptValue($value, $stored);
+
             $taken = $field->unique && Company::forOrganization($this->organizationId)
                 ->whereKeyNot($company->getKey())
                 ->whereCustomFieldValue($field->key, $value)
@@ -649,6 +659,12 @@ class CompanyImportService
 
             if ($value === null) {
                 return $this->detailsError("Invalid value for field '{$field->name}': {$rawValue}");
+            }
+
+            $tooLong = LongTextLimit::importError($field, $field->name, $value);
+
+            if ($tooLong !== null) {
+                return $this->detailsError($tooLong);
             }
 
             if ($field->unique && Company::forOrganization($this->organizationId)->whereCustomFieldValue($field->key, $value)->exists()) {

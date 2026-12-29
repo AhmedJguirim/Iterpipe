@@ -124,3 +124,23 @@ it('refuses a unique required value already taken, as a field error', function (
 
     expect(($this->novaCount)())->toBe(0);
 });
+
+it('applies the maximum of a long text in the modal', function (string $page) {
+    $background = CompanyCustomField::factory()->required()->create(['organization_id' => $this->org->id, 'name' => 'Background', 'type' => 'textarea', 'unique' => false, 'order' => 3]);
+    $tooLong = str_repeat('é', 10001);
+    $ann = Contact::factory()->create(['organization_id' => $this->org->id, 'custom_field_values' => [$background->key => $tooLong]]);
+    $parameters = $page === EditContact::class ? ['record' => $ann->id] : [];
+    $data = fn (string $text): array => ['name' => 'Nova Ltd', 'custom_field_values' => [$this->tier->key => 'opt1', $background->key => $text]];
+
+    $modal = ($this->createOption)($data($tooLong), $page, $parameters);
+
+    expect($modal->errors()->get('mountedActions.0.data.custom_field_values.'.$background->key))->toBe(['The Background field must not be greater than 10,000 characters.'])
+        ->and(($this->novaCount)())->toBe(0);
+
+    ($this->createOption)($data(str_repeat('é', 10000)), $page, $parameters)->assertHasNoActionErrors();
+
+    expect(($this->nova)()->custom_field_values[$background->key])->toBe(str_repeat('é', 10000));
+})->with([
+    'from the create page' => [CreateContact::class],
+    'from the edit page of a contact storing a longer value under the same key' => [EditContact::class],
+]);

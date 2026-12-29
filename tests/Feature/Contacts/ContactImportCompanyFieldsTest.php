@@ -367,3 +367,20 @@ describe('the template', function () {
         expect(ContactImportTemplate::forOrganization($this->org->id)->exampleRow()[8])->toBe('');
     });
 });
+
+it('takes a long company text of exactly 10,000 characters and fails the row at 10,001', function () {
+    $background = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Background', 'type' => 'textarea', 'unique' => false, 'order' => 3]);
+    $tooLong = str_repeat('é', 10001);
+
+    $body = ($this->importRow)('company: Background', $tooLong);
+
+    expect($body)->toContain("The value of 'company: Background' can't be longer than 10,000 characters.")
+        ->not->toContain('ééé')
+        ->and(($this->companyCount)())->toBe(0)
+        ->and(($this->contactCount)())->toBe(0);
+
+    ($this->importRow)('company: Background', str_repeat('é', 10000));
+
+    expect(($this->nova)()->custom_field_values)->toBe([$background->key => str_repeat('é', 10000)])
+        ->and(($this->contactCount)())->toBe(1);
+});

@@ -371,3 +371,60 @@ it('refuses a merged company by id and names its survivor', function (string $mo
         ->and(($this->fresh)($old)->only(['name', 'website', 'deleted_at', 'merged_into_id']))->toEqual($before)
         ->and(($this->count)())->toBe($count);
 })->with(['update', 'create_and_update']);
+
+it('fails only the row with a too long text, without repeating it', function () {
+    $background = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Background', 'type' => 'textarea', 'unique' => false, 'order' => 2]);
+    $this->initech->update(['custom_field_values' => [...$this->initech->custom_field_values, $background->key => 'before']]);
+    $tooLong = str_repeat('é', 10001);
+
+    $notification = ($this->update)("name,website,phone,Background\nInitech,initech.com,+33 9 99,{$tooLong}\nPlain Co,,+33 8 88,after\n");
+
+    expect($notification->data['body'])->toStartWith('Created: 0 | Updated: 1 | Failed: 1')
+        ->toContain("Row 1: The value of 'Background' can't be longer than 10,000 characters.")
+        ->not->toContain('ééé')
+        ->and(($this->fresh)($this->initech)->phone)->toBe($this->initech->phone)
+        ->and(($this->fresh)($this->initech)->custom_field_values[$background->key])->toBe('before')
+        ->and(($this->fresh)($this->plain)->phone)->toBe('+33 8 88')
+        ->and(($this->fresh)($this->plain)->custom_field_values[$background->key])->toBe('after');
+});
+
+it('imports a longer stored text again and leaves its bytes as they are', function (Closure $cell) {
+    $background = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Background', 'type' => 'textarea', 'unique' => false, 'order' => 2]);
+    $stored = "  line one\r\nline two\n".str_repeat('é', 12000)."  \r\n";
+    $this->initech->update(['custom_field_values' => [...$this->initech->custom_field_values, $background->key => $stored]]);
+
+    $notification = ($this->update)("name,website,phone,Background\nInitech,initech.com,+33 9 99,\"{$cell($stored)}\"\n");
+
+    expect($notification->data['body'])->toBe('Created: 0 | Updated: 1 | Failed: 0')
+        ->and(($this->fresh)($this->initech)->phone)->toBe('+33 9 99')
+        ->and(($this->fresh)($this->initech)->custom_field_values[$background->key])->toBe($stored);
+})->with([
+    'the same bytes' => [fn (string $stored): string => $stored],
+    'line feeds' => [fn (string $stored): string => str_replace("\r\n", "\n", $stored)],
+    'carriage returns and line feeds' => [fn (string $stored): string => str_replace(["\r\n", "\n"], ["\n", "\r\n"], $stored)],
+]);
+
+it('fails a row that edits a longer stored text', function () {
+    $background = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Background', 'type' => 'textarea', 'unique' => false, 'order' => 2]);
+    $stored = str_repeat('a', 12000);
+    $this->initech->update(['custom_field_values' => [...$this->initech->custom_field_values, $background->key => $stored]]);
+
+    $notification = ($this->update)("name,website,phone,Background\nInitech,initech.com,+33 9 99,{$stored}b\n");
+
+    expect($notification->data['body'])->toContain("Row 1: The value of 'Background' can't be longer than 10,000 characters.")
+        ->and(($this->fresh)($this->initech)->custom_field_values[$background->key])->toBe($stored);
+});
+
+it('writes the cell of a text within the maximum, even when only line breaks or outer spaces changed', function (string $stored, string $cell, string $written) {
+    $background = CompanyCustomField::factory()->create(['organization_id' => $this->org->id, 'name' => 'Background', 'type' => 'textarea', 'unique' => false, 'order' => 2]);
+    $this->initech->update(['custom_field_values' => [...$this->initech->custom_field_values, $background->key => $stored]]);
+
+    $notification = ($this->update)("name,website,Background\nInitech,initech.com,\"{$cell}\"\n");
+
+    expect($notification->data['body'])->toBe('Created: 0 | Updated: 1 | Failed: 0')
+        ->and(($this->fresh)($this->initech)->custom_field_values[$background->key])->toBe($written);
+})->with([
+    'another line break' => ["a\r\nb", "a\nb", "a\nb"],
+    'outer spaces dropped' => ["  ab \n", 'ab', 'ab'],
+    'exactly 10,000 characters' => [str_repeat('a', 9998)."\r\n", str_repeat('a', 9998), str_repeat('a', 9998)],
+]);

@@ -20,6 +20,7 @@ use App\Services\Companies\CompanyMatcher;
 use App\Services\Imports\ImportCellParser;
 use App\Services\Owners\ImportOwnerResolver;
 use App\Support\CsvDialect;
+use App\Support\CustomFields\LongTextLimit;
 use App\Support\MergedRecordText;
 use DateTimeInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -435,6 +436,12 @@ class ContactImportService
 
             if ($value === null) {
                 return ['success' => false, 'error' => "Invalid value for field '{$fieldName}': {$rawValue}"];
+            }
+
+            $tooLong = LongTextLimit::importError($field, $fieldName, $value);
+
+            if ($tooLong !== null) {
+                return ['success' => false, 'error' => $tooLong];
             }
 
             if ($field->unique) {
@@ -920,6 +927,15 @@ class ContactImportService
                 return ['values' => [], 'error' => "Invalid value for field '{$fieldName}': {$rawValue}"];
             }
 
+            $stored = $contact->customFieldValue($field->key);
+            $tooLong = LongTextLimit::importError($field, $fieldName, $value, $stored);
+
+            if ($tooLong !== null) {
+                return ['values' => [], 'error' => $tooLong];
+            }
+
+            $value = LongTextLimit::keptValue($value, $stored);
+
             if ($field->unique && $this->customFieldValueTakenByAnother($contact, $field, $value)) {
                 return ['values' => [], 'error' => "Duplicate value for unique field '{$field->name}'."];
             }
@@ -1073,6 +1089,12 @@ class ContactImportService
 
             if ($value === null) {
                 return $this->companyDetailsError("Invalid value for field '{$column}': {$rawValue}");
+            }
+
+            $tooLong = LongTextLimit::importError($field, $column, $value);
+
+            if ($tooLong !== null) {
+                return $this->companyDetailsError($tooLong);
             }
 
             if ($field->unique && Company::forOrganization($this->organizationId)->whereCustomFieldValue($field->key, $value)->exists()) {
