@@ -5,7 +5,9 @@ namespace App\Services\Segments;
 use App\Data\Segments\SegmentConditionData;
 use App\Enums\ActivityOutcome;
 use App\Enums\ActivityType;
+use App\Enums\CallResult;
 use App\Enums\DealStatus;
+use App\Enums\MeetingResult;
 use App\Enums\SegmentConditionType;
 use App\Enums\SegmentFieldKind;
 use App\Enums\SegmentOperator;
@@ -99,6 +101,16 @@ class SegmentConditionDescriber
 
         if ($types !== []) {
             $parts[] = 'of type '.$this->highlightList($types);
+        }
+
+        foreach (['call result' => ['call_results', CallResult::class], 'meeting result' => ['meeting_results', MeetingResult::class]] as $label => [$key, $enum]) {
+            $results = collect($condition->values($key))
+                ->map(fn (mixed $result): string => (is_string($result) ? $enum::tryFrom($result)?->getLabel() : null) ?? 'Unknown')
+                ->all();
+
+            if ($results !== []) {
+                $parts[] = "with {$label} ".$this->highlightList($results);
+            }
         }
 
         if ($outcome = ActivityOutcome::tryFrom((string) $condition->value('outcome'))) {

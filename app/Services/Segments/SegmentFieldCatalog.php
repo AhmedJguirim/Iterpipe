@@ -4,9 +4,13 @@ namespace App\Services\Segments;
 
 use App\Data\Segments\SegmentConditionData;
 use App\Data\Segments\SegmentRuleData;
+use App\Enums\ActivityType;
+use App\Enums\CallResult;
 use App\Enums\ContactAttribute;
+use App\Enums\MeetingResult;
 use App\Enums\SegmentConditionType;
 use App\Enums\SegmentFieldKind;
+use App\Enums\SegmentOperator;
 use App\Enums\SegmentValueInput;
 use App\Models\CustomField;
 use App\Models\Organization;
@@ -22,6 +26,9 @@ class SegmentFieldCatalog
 {
     /** The largest "number of days" of a condition, about 100 years: beyond it PostgreSQL fails on the date. */
     public const MAX_DAYS = 36500;
+
+    /** The result lists of an activity condition, with the values each accepts. */
+    private const array ACTIVITY_RESULTS = ['call_results' => CallResult::class, 'meeting_results' => MeetingResult::class];
 
     /** @var Collection<string, CustomField>|null */
     private ?Collection $customFields = null;
@@ -150,11 +157,48 @@ class SegmentFieldCatalog
             SegmentValueInput::Month => $this->isIntegerBetween($condition->value('month'), 1, 12),
             SegmentValueInput::DayAndMonth => $this->isIntegerBetween($condition->value('month'), 1, 12)
                 && $this->isIntegerBetween($condition->value('day'), 1, 31),
-            SegmentValueInput::ActivityCriteria => $condition->operator->requiresDays()
+            SegmentValueInput::ActivityCriteria => $this->hasValidActivityResults($condition) && ($condition->operator->requiresDays()
                 ? $this->isIntegerBetween($condition->value('days'), 1, self::MAX_DAYS)
-                : blank($condition->value('days')) || $this->isIntegerBetween($condition->value('days'), 1, self::MAX_DAYS),
+                : blank($condition->value('days')) || $this->isIntegerBetween($condition->value('days'), 1, self::MAX_DAYS)),
             SegmentValueInput::DealCriteria => blank($condition->value('min_value')) || is_numeric($condition->value('min_value')),
         };
+    }
+
+    /**
+     * The result list an activity condition may use: only with exactly one type, Call or Meeting, and never with "last had an activity".
+     *
+     * @param  array<int, mixed>  $activityTypes  The stored values of the chosen types.
+     */
+    public static function activityResultKey(?SegmentOperator $operator, array $activityTypes): ?string
+    {
+        if (! in_array($operator, [SegmentOperator::HasHadActivity, SegmentOperator::HasNotHadActivity], true)) {
+            return null;
+        }
+
+        return match ($activityTypes) {
+            [ActivityType::Call->value] => 'call_results',
+            [ActivityType::Meeting->value] => 'meeting_results',
+            default => null,
+        };
+    }
+
+    private function hasValidActivityResults(SegmentConditionData $condition): bool
+    {
+        $allowedKey = self::activityResultKey($condition->operator, $condition->values('activity_types'));
+
+        foreach (self::ACTIVITY_RESULTS as $key => $enum) {
+            $results = $condition->value($key, []);
+
+            if ($results === []) {
+                continue;
+            }
+
+            if ($key !== $allowedKey || ! is_array($results) || ! collect($results)->every(fn (mixed $result): bool => is_string($result) && $enum::tryFrom($result) !== null)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function isValidScalar(SegmentFieldKind $kind, mixed $value): bool

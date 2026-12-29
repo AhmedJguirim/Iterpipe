@@ -5,8 +5,10 @@ namespace App\Filament\Resources\Segments\Schemas;
 use App\Data\Segments\SegmentConditionData;
 use App\Enums\ActivityOutcome;
 use App\Enums\ActivityType;
+use App\Enums\CallResult;
 use App\Enums\ContactAttribute;
 use App\Enums\DealStatus;
+use App\Enums\MeetingResult;
 use App\Enums\SegmentConditionType;
 use App\Enums\SegmentFieldKind;
 use App\Enums\SegmentOperator;
@@ -41,7 +43,7 @@ class SegmentConditionForm
     /** @var array<int, string> */
     private const VALUE_KEYS = [
         'text_value', 'number_value', 'date_value', 'date_value_to', 'option_value', 'values', 'days', 'month', 'day',
-        'activity_types', 'outcome', 'deal_statuses', 'deal_stages', 'min_value', 'overdue_only',
+        'activity_types', 'call_results', 'meeting_results', 'outcome', 'deal_statuses', 'deal_stages', 'min_value', 'overdue_only',
     ];
 
     /** @return array<int, mixed> */
@@ -158,7 +160,29 @@ class SegmentConditionForm
                     ->multiple()
                     ->options(ActivityType::class)
                     ->live()
+                    ->afterStateUpdated(function (Set $set): void {
+                        $set('call_results', null);
+                        $set('meeting_results', null);
+                    })
                     ->visible(fn (Get $get): bool => self::input($get) === SegmentValueInput::ActivityCriteria),
+
+                Select::make('call_results')
+                    ->label('Call result')
+                    ->placeholder('Any result')
+                    ->helperText('Calls logged without a result are not counted.')
+                    ->multiple()
+                    ->options(CallResult::class)
+                    ->live()
+                    ->visible(fn (Get $get): bool => self::activityResultKey(self::operator($get), $get('activity_types')) === 'call_results'),
+
+                Select::make('meeting_results')
+                    ->label('Meeting result')
+                    ->placeholder('Any result')
+                    ->helperText('Meetings logged without a result are not counted.')
+                    ->multiple()
+                    ->options(MeetingResult::class)
+                    ->live()
+                    ->visible(fn (Get $get): bool => self::activityResultKey(self::operator($get), $get('activity_types')) === 'meeting_results'),
 
                 Select::make('outcome')
                     ->label('Outcome')
@@ -244,6 +268,8 @@ class SegmentConditionForm
         $field = $type->requiresField() ? ($data['field'] ?? null) : null;
         $kind = $catalog->fieldKind(new SegmentConditionData('preview', $type, $field, $operator));
 
+        $resultKey = self::activityResultKey($operator, $data['activity_types'] ?? []);
+
         $value = match ($operator->valueInput()) {
             SegmentValueInput::None => [],
             SegmentValueInput::Single => ['value' => match ($kind) {
@@ -262,6 +288,7 @@ class SegmentConditionForm
             SegmentValueInput::DayAndMonth => ['month' => $data['month'] ?? null, 'day' => $data['day'] ?? null],
             SegmentValueInput::ActivityCriteria => [
                 'activity_types' => self::enumValues($data['activity_types'] ?? []),
+                ...($resultKey === null ? [] : [$resultKey => self::enumValues($data[$resultKey] ?? [])]),
                 'outcome' => self::enumValue($data['outcome'] ?? null),
                 'days' => $data['days'] ?? null,
             ],
@@ -308,12 +335,19 @@ class SegmentConditionForm
             'month' => $condition->value('month'),
             'day' => $condition->value('day'),
             'activity_types' => $condition->values('activity_types'),
+            'call_results' => $condition->values('call_results'),
+            'meeting_results' => $condition->values('meeting_results'),
             'outcome' => $condition->value('outcome'),
             'deal_statuses' => $condition->values('deal_statuses'),
             'deal_stages' => $condition->values('deal_stages'),
             'min_value' => $condition->value('min_value'),
             'overdue_only' => $condition->value('overdue_only') === true,
         ];
+    }
+
+    private static function activityResultKey(?SegmentOperator $operator, mixed $activityTypes): ?string
+    {
+        return SegmentFieldCatalog::activityResultKey($operator, self::enumValues($activityTypes));
     }
 
     /** @return array<string, string> */
