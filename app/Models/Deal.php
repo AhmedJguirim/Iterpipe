@@ -7,6 +7,7 @@ use App\Exceptions\DealNoLongerExists;
 use App\Models\Concerns\BelongsToOrganization;
 use App\Models\Concerns\HasOwner;
 use App\Models\Concerns\RecordsOwnerChanges;
+use App\Observers\AssignmentObserver;
 use App\Observers\DealObserver;
 use App\Support\LocalTime;
 use Carbon\CarbonInterface;
@@ -19,7 +20,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
-#[ObservedBy([DealObserver::class])]
+#[ObservedBy([DealObserver::class, AssignmentObserver::class])]
 class Deal extends Model
 {
     use BelongsToOrganization;

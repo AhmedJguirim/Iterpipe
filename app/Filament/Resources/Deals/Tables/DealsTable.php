@@ -16,6 +16,7 @@ use App\Filament\Support\RecordKeyField;
 use App\Models\Deal;
 use App\Models\PipelineStage;
 use App\Services\Deals\DefaultPipeline;
+use App\Services\Owners\AssignmentNotices;
 use App\Services\Owners\OwnerOptions;
 use App\Support\LocalTime;
 use App\Support\NotificationText;
@@ -197,12 +198,14 @@ class DealsTable
                             $ownerId = filled($data['owner_id'] ?? null) ? (int) $data['owner_id'] : null;
                             $gone = 0;
 
-                            $records->each(function (Deal $deal) use ($ownerId, &$gone): void {
-                                try {
-                                    $deal->update(['owner_id' => $ownerId]);
-                                } catch (DealNoLongerExists) {
-                                    $gone++;
-                                }
+                            app(AssignmentNotices::class)->grouped(function () use ($records, $ownerId, &$gone): void {
+                                $records->each(function (Deal $deal) use ($ownerId, &$gone): void {
+                                    try {
+                                        $deal->update(['owner_id' => $ownerId]);
+                                    } catch (DealNoLongerExists) {
+                                        $gone++;
+                                    }
+                                });
                             });
 
                             $count = $records->count() - $gone;

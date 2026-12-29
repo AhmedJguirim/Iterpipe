@@ -18,6 +18,7 @@ use App\Models\Quote;
 use App\Models\RecurringInvoice;
 use App\Models\Segment;
 use App\Models\User;
+use App\Services\Owners\AssignmentNotices;
 use App\Services\Segments\SegmentUsage;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
@@ -106,7 +107,7 @@ class CompanyMerger
 
             $keep->fill($final['attributes']);
             $keep->custom_field_values = $final['custom_field_values'];
-            $keep->save();
+            app(AssignmentNotices::class)->withoutSending(fn () => $keep->save());
 
             $this->removeAddresses($keep->organization_id, $removedAddressIds);
             $this->syncCompanySegments($keep->organization_id);

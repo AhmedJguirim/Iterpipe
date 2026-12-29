@@ -13,6 +13,7 @@ use App\Filament\Support\Filters\RecordKeySelectFilter;
 use App\Filament\Support\NullsLastSort;
 use App\Filament\Support\RecordKeyField;
 use App\Models\Task;
+use App\Services\Owners\AssignmentNotices;
 use App\Services\Owners\OwnerOptions;
 use App\Support\LocalTime;
 use App\Support\NotificationText;
@@ -150,7 +151,9 @@ class TasksTable
                         ->action(function (Collection $records, array $data): void {
                             $ownerId = filled($data['owner_id'] ?? null) ? (int) $data['owner_id'] : null;
 
-                            $records->each(fn (Task $task) => $task->update(['owner_id' => $ownerId]));
+                            app(AssignmentNotices::class)->grouped(
+                                fn () => $records->each(fn (Task $task) => $task->update(['owner_id' => $ownerId])),
+                            );
 
                             $count = $records->count();
                             $noun = Str::plural('task', $count);

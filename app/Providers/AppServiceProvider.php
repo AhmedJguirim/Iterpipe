@@ -12,6 +12,7 @@ use App\Mail\SecuredMarkdown;
 use App\Models\Organization;
 use App\Models\User;
 use App\Policies\SegmentPolicy;
+use App\Services\Owners\AssignmentNotices;
 use App\Services\Owners\OwnerChangeRecorder;
 use App\Services\Segments\SegmentUsageIndex;
 use App\Services\Tasks\StageTasks;
@@ -85,6 +86,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(SegmentPolicy::class);
         $this->app->scoped(OwnerChangeRecorder::class);
         $this->app->scoped(StageTasks::class);
+        $this->app->scoped(AssignmentNotices::class);
 
         $this->registerSessionMiddleware();
         $this->registerMailMarkdown();

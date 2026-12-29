@@ -7,6 +7,7 @@ use App\Enums\TaskStatus;
 use App\Enums\TaskType;
 use App\Models\Concerns\BelongsToOrganization;
 use App\Models\Concerns\HasOwner;
+use App\Observers\AssignmentObserver;
 use App\Observers\TaskObserver;
 use App\Support\LocalTime;
 use Database\Factories\TaskFactory;
@@ -17,7 +18,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
-#[ObservedBy([TaskObserver::class])]
+#[ObservedBy([TaskObserver::class, AssignmentObserver::class])]
 class Task extends Model
 {
     use BelongsToOrganization;

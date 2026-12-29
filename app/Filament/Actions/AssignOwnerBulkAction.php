@@ -3,6 +3,7 @@
 namespace App\Filament\Actions;
 
 use App\Filament\Support\RecordKeyField;
+use App\Services\Owners\AssignmentNotices;
 use App\Services\Owners\OwnerOptions;
 use App\Support\NotificationText;
 use Filament\Actions\BulkAction;
@@ -39,7 +40,9 @@ class AssignOwnerBulkAction
             ->action(function (Collection $records, array $data) use ($recordNoun): void {
                 $ownerId = filled($data['owner_id'] ?? null) ? (int) $data['owner_id'] : null;
 
-                $records->each(fn (Model $record) => $record->update(['owner_id' => $ownerId]));
+                app(AssignmentNotices::class)->grouped(
+                    fn () => $records->each(fn (Model $record) => $record->update(['owner_id' => $ownerId])),
+                );
 
                 $count = $records->count();
                 $noun = Str::plural($recordNoun, $count);

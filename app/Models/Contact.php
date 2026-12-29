@@ -10,6 +10,7 @@ use App\Models\Concerns\HasCustomFieldValues;
 use App\Models\Concerns\HasOwner;
 use App\Models\Concerns\PreventsForceDeletion;
 use App\Models\Concerns\RecordsOwnerChanges;
+use App\Observers\AssignmentObserver;
 use App\Observers\ContactObserver;
 use Database\Factories\ContactFactory;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
@@ -23,7 +24,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
 
-#[ObservedBy([ContactObserver::class])]
+#[ObservedBy([ContactObserver::class, AssignmentObserver::class])]
 class Contact extends Model
 {
     use BelongsToOrganization;

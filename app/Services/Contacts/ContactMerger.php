@@ -16,6 +16,7 @@ use App\Models\Quote;
 use App\Models\RecurringInvoice;
 use App\Models\Task;
 use App\Models\User;
+use App\Services\Owners\AssignmentNotices;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -84,7 +85,7 @@ class ContactMerger
             $keep->fill($final['attributes']);
             $keep->custom_field_values = $final['custom_field_values'];
             $keep->do_not_email = $keep->do_not_email || $drop->do_not_email;
-            $keep->save();
+            app(AssignmentNotices::class)->withoutSending(fn () => $keep->save());
 
             ResyncContactSegments::dispatchForContacts($keep->organization_id, [$keep->id, $drop->id]);
 

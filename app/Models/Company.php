@@ -10,6 +10,7 @@ use App\Models\Concerns\HasOwner;
 use App\Models\Concerns\PreventsDeletionWhileUsedInSegments;
 use App\Models\Concerns\PreventsForceDeletion;
 use App\Models\Concerns\RecordsOwnerChanges;
+use App\Observers\AssignmentObserver;
 use App\Observers\CompanyObserver;
 use Database\Factories\CompanyFactory;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
@@ -23,7 +24,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
-#[ObservedBy([CompanyObserver::class])]
+#[ObservedBy([CompanyObserver::class, AssignmentObserver::class])]
 class Company extends Model
 {
     use BelongsToOrganization;

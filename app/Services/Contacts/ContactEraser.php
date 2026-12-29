@@ -14,6 +14,7 @@ use App\Models\RecurringInvoice;
 use App\Models\Task;
 use App\Models\User;
 use App\Support\Security\SecurityLog;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
@@ -23,7 +24,8 @@ use Illuminate\Support\Facades\Gate;
  *
  * Erased: the name (replaced by "Erased contact #<id>"), email, phone, status, lead source, custom field values and merge snapshot; the links to tags
  * and companies; the subject and notes of the contact's activities and of the activities without a contact on its deals, and the title and notes of
- * its tasks and of the tasks without a contact on its deals; the sent-mail ledger rows to the contact and their Cc rows.
+ * its tasks and of the tasks without a contact on its deals; the sent-mail ledger rows to the contact and their Cc rows; and the bell messages
+ * about the contact or about one of those tasks.
  * Kept: deals, activity and task rows without their text, the owner, the "do not email" flag, the merge links, and every issued invoice, which gets a
  * copy of the contact's name, email and phone first so that its PDF still shows who it was billed to. Draft invoices are not legal records and keep
  * pointing to the anonymized contact, and so do the quotes, which keep pointing to the anonymized contact and show its new name. The recurring invoice
@@ -159,12 +161,26 @@ class ContactEraser
             ->whereIn('deal_id', Deal::forOrganization($organizationId)->select('id')->whereIn('contact_id', $ids))
             ->update(['subject' => null, 'notes' => null]);
 
-        Task::withTrashed()->forOrganization($organizationId)->whereIn('contact_id', $ids)->update(['title' => self::TASK_TITLE, 'notes' => null]);
-
-        Task::withTrashed()->forOrganization($organizationId)
+        $tasksOfContacts = Task::withTrashed()->forOrganization($organizationId)->whereIn('contact_id', $ids);
+        $tasksOfTheirDeals = Task::withTrashed()->forOrganization($organizationId)
             ->whereNull('contact_id')
-            ->whereIn('deal_id', Deal::forOrganization($organizationId)->select('id')->whereIn('contact_id', $ids))
-            ->update(['title' => self::TASK_TITLE, 'notes' => null]);
+            ->whereIn('deal_id', Deal::forOrganization($organizationId)->select('id')->whereIn('contact_id', $ids));
+
+        $this->deleteBellMessages($ids, [...$tasksOfContacts->clone()->pluck('id'), ...$tasksOfTheirDeals->clone()->pluck('id')]);
+
+        $tasksOfContacts->update(['title' => self::TASK_TITLE, 'notes' => null]);
+        $tasksOfTheirDeals->update(['title' => self::TASK_TITLE, 'notes' => null]);
+    }
+
+    /**
+     * Deletes every bell message, of any user, read or not, that is about one of the contacts or of the tasks whose title is blanked.
+     *
+     * @param  list<int>  $contactIds
+     * @param  list<int>  $taskIds
+     */
+    private function deleteBellMessages(array $contactIds, array $taskIds): void
+    {
+        DatabaseNotification::query()->whereIn('data->contact_id', $contactIds)->orWhereIn('data->task_id', $taskIds)->delete();
     }
 
     private function anonymize(Contact $contact, User $erasedBy): void

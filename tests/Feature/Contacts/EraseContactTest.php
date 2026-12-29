@@ -44,6 +44,7 @@ use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 
 /**
@@ -677,4 +678,40 @@ it('says in the modal that the activities and tasks without a contact on its dea
     Livewire::test(ViewContact::class, ['record' => $this->ada->id])
         ->mountAction('erase')
         ->assertMountedActionModalSee('blanks the text of its activities and tasks, blanks the text of the activities and tasks without a contact on its deals, deletes its sent-email history');
+});
+
+it('deletes the bell messages that name the contact, of every user, read or not', function () {
+    $adaL = Contact::factory()->create(['organization_id' => $this->acme->id, 'name' => 'Ada L.', 'email' => 'ada.l@example.test']);
+    app(ContactMerger::class)->merge($this->ada, $adaL, [], $this->olga);
+    $task = fn (array $attributes): Task => Task::factory()->create(['organization_id' => $this->acme->id, 'title' => 'Call Ada', ...$attributes]);
+    $trashed = $task(['contact_id' => $this->ada->id, 'deleted_at' => now()]);
+    $onDeal = $task(['contact_id' => null, 'deal_id' => $this->deal->id]);
+    $trashedOnDeal = $task(['contact_id' => null, 'deal_id' => $this->deal->id, 'deleted_at' => now()]);
+    $zoeTask = $task(['contact_id' => $this->zoe->id]);
+    $tell = fn (User $user, string $name, array $data, bool $isRead = false) => DB::table('notifications')->insert([
+        'id' => Str::uuid()->toString(),
+        'type' => 'test',
+        'notifiable_type' => $user->getMorphClass(),
+        'notifiable_id' => $user->id,
+        'data' => json_encode(['title' => $name, ...$data]),
+        'read_at' => $isRead ? now() : null,
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+
+    $tell($this->bob, 'ada', ['contact_id' => $this->ada->id]);
+    $tell($this->ann, 'ada read', ['contact_id' => $this->ada->id], true);
+    $tell($this->bob, 'merged', ['contact_id' => $adaL->id]);
+    $tell($this->bob, 'task', ['task_id' => $this->task->id]);
+    $tell($this->bob, 'trashed task', ['task_id' => $trashed->id]);
+    $tell($this->ann, 'task of her deal', ['task_id' => $onDeal->id]);
+    $tell($this->bob, 'trashed task of her deal', ['task_id' => $trashedOnDeal->id]);
+    $tell($this->bob, 'deal', ['deal_id' => $this->deal->id]);
+    $tell($this->bob, 'other contact', ['contact_id' => $this->zoe->id]);
+    $tell($this->bob, 'other task', ['task_id' => $zoeTask->id]);
+
+    ($this->erase)($this->olga, $this->ada)->assertHasNoActionErrors();
+
+    expect(DB::table('notifications')->pluck('data')->map(fn (string $data): string => json_decode($data, true)['title'])->sort()->values()->all())
+        ->toBe(['deal', 'other contact', 'other task']);
 });
