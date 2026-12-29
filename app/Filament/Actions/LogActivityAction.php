@@ -24,6 +24,7 @@ use App\Support\MoneyLimit;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -31,6 +32,7 @@ use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 
 final class LogActivityAction
@@ -136,6 +138,7 @@ final class LogActivityAction
 
     /**
      * Logs what happened on a completed task (id in the `task` argument): on its live contact, otherwise on its deal only.
+     * Nothing is written when the task's title or contact changed since the window was opened; the window then stays open.
      */
     public static function forCompletedTask(string $name = 'logTaskActivity'): Action
     {
@@ -156,6 +159,7 @@ final class LogActivityAction
                 $task = CompletedTask::find($arguments['task'] ?? null);
 
                 return [
+                    'opened_version' => $task === null ? null : CompletedTask::version($task),
                     'occurred_at' => now(),
                     'type' => $task?->type->activityType() ?? self::rememberedType(),
                     'subject' => $task?->title,
@@ -170,25 +174,52 @@ final class LogActivityAction
                 }
 
                 if ($task->contact === null) {
-                    return self::fields(
-                        self::dealSelect(fn (): array => [$task->deal->getKey() => $task->deal->title])->required(),
-                        false,
-                    );
+                    return [
+                        Hidden::make('opened_version'),
+                        ...self::fields(
+                            self::dealSelect(fn (): array => [$task->deal->getKey() => $task->deal->title])->required(),
+                            false,
+                        ),
+                    ];
                 }
 
-                return self::fields(
-                    self::inlineDealCreate(
-                        self::dealSelect(self::contactDeals($task->organization_id, $task->contact->getKey()))->nullable(),
-                        $task->organization_id,
-                        $task->contact->getKey(),
+                return [
+                    Hidden::make('opened_version'),
+                    ...self::fields(
+                        self::inlineDealCreate(
+                            self::dealSelect(self::contactDeals($task->organization_id, $task->contact->getKey()))->nullable(),
+                            $task->organization_id,
+                            $task->contact->getKey(),
+                        ),
+                        false,
                     ),
-                    false,
-                );
+                ];
             })
-            ->action(function (array $data, array $arguments, Component $livewire): void {
+            ->action(function (array $data, array $arguments, Component $livewire, Action $action): void {
                 $task = CompletedTask::find($arguments['task'] ?? null);
+                $openedVersion = is_string($data['opened_version'] ?? null) ? $data['opened_version'] : '';
 
-                self::store($data, $task->contact?->getKey(), $data['deal_id'] ?? null, null, $livewire, $task);
+                $logged = $task === null ? null : DB::transaction(function () use ($task, $openedVersion, $data): ?Task {
+                    $locked = CompletedTask::lockUnchanged($task, $openedVersion);
+
+                    if ($locked !== null) {
+                        self::createActivity($data, $locked->contact?->getKey(), $data['deal_id'] ?? null, null);
+                    }
+
+                    return $locked;
+                });
+
+                if ($logged === null) {
+                    Notification::make()
+                        ->title('Activity not logged')
+                        ->body('The task or its contact was changed or deleted after you opened this window. To log it, use Log Activity on the page of the contact or the deal.')
+                        ->warning()
+                        ->send();
+
+                    $action->halt();
+                }
+
+                self::notifyLogged($livewire, $logged);
             });
     }
 
@@ -419,7 +450,16 @@ final class LogActivityAction
     /**
      * @param  array<string, mixed>  $data
      */
-    private static function store(array $data, ?int $contactId, ?int $dealId, ?int $companyId, Component $livewire, ?Task $completedTask = null): void
+    private static function store(array $data, ?int $contactId, ?int $dealId, ?int $companyId, Component $livewire): void
+    {
+        self::createActivity($data, $contactId, $dealId, $companyId);
+        self::notifyLogged($livewire);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private static function createActivity(array $data, ?int $contactId, ?int $dealId, ?int $companyId): void
     {
         Activity::create([
             'contact_id' => $contactId,
@@ -436,7 +476,13 @@ final class LogActivityAction
             'meeting_result' => $data['meeting_result'] ?? null,
             'email_direction' => $data['email_direction'] ?? null,
         ]);
+    }
 
+    /**
+     * Tells the user and the page that an activity was logged, offering the next task after a completed one.
+     */
+    private static function notifyLogged(Component $livewire, ?Task $completedTask = null): void
+    {
         $canContinue = CompletedTask::canScheduleNext($completedTask);
 
         Notification::make()

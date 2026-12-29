@@ -5,6 +5,7 @@ namespace App\Filament\Support;
 use App\Enums\TaskStatus;
 use App\Filament\Support\StateCasts\RecordKeyStateCast;
 use App\Models\Activity;
+use App\Models\Contact;
 use App\Models\Task;
 use App\Support\NotificationText;
 use Filament\Actions\Action;
@@ -45,6 +46,36 @@ final class CompletedTask
         $task = $key === null ? null : Task::query()->where('status', TaskStatus::Done)->find($key);
 
         return $task !== null && Auth::user()?->can('update', $task) ? $task : null;
+    }
+
+    /**
+     * Identifies what the "Log what happened" window copies from a task (its title and its live contact), to detect a change made after the window was opened.
+     */
+    public static function version(Task $task): string
+    {
+        return hash('sha256', json_encode([
+            $task->getKey(),
+            $task->getRawOriginal('title'),
+            $task->getRawOriginal('contact_id'),
+            $task->contact?->getKey(),
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * The done task read again under a lock, or null when it changed since the window was opened. Call it inside a transaction.
+     * The contact row is locked before the task (same order as ContactEraser), so an erasure cannot run between the check and the insert.
+     */
+    public static function lockUnchanged(Task $task, string $openedVersion): ?Task
+    {
+        if ($task->contact_id !== null) {
+            Contact::withTrashed()->forOrganization($task->organization_id)->whereKey($task->contact_id)->lockForUpdate()->first();
+        }
+
+        $locked = Task::query()->where('status', TaskStatus::Done)->whereKey($task->getKey())->lockForUpdate()->first();
+
+        return $locked !== null
+            && $locked->contact_id === $task->contact_id
+            && hash_equals(self::version($locked), $openedVersion) ? $locked : null;
     }
 
     /**
