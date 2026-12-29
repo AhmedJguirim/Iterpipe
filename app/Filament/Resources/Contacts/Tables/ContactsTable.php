@@ -6,6 +6,7 @@ use App\Enums\ContactStatus;
 use App\Enums\LeadSource;
 use App\Filament\Actions\AssignOwnerBulkAction;
 use App\Filament\Actions\ExportContactsAction;
+use App\Filament\Actions\LinkContactsToCompanyBulkAction;
 use App\Filament\Actions\LogActivityAction;
 use App\Filament\Actions\MergeContactsAction;
 use App\Filament\Actions\QuickTaskAction;
@@ -224,6 +225,8 @@ class ContactsTable
                         ->deselectRecordsAfterCompletion(),
 
                     RemoveContactTagsBulkAction::make(),
+
+                    LinkContactsToCompanyBulkAction::make(),
 
                     AssignOwnerBulkAction::make('contact', 'Contact owner'),
 

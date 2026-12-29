@@ -65,7 +65,7 @@ final class RemoveContactTagsBulkAction
 
                 $changedIds = DB::transaction(fn (): array => $contacts
                     ->filter(fn (Contact $contact): bool => $contact->tags()->detach($data['tags']) > 0)
-                    ->modelKeys());
+                    ->pluck('id')->all());
 
                 ResyncContactSegments::dispatchForContacts(CurrentOrganization::find()?->id, $changedIds);
 
