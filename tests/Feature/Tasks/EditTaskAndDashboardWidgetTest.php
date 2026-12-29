@@ -114,3 +114,49 @@ test('a task marked done leaves the dashboard', function () {
 
     Livewire::test(MyTasksWidget::class)->assertCanNotSeeTableRecords([$task]);
 });
+
+test('the edit page refuses a due date it cannot store and writes nothing', function (string $timezone, string $value, string $message) {
+    $this->org->update(['timezone' => $timezone]);
+    Filament::setTenant($this->org->refresh());
+    $task = Task::factory()->create([
+        'organization_id' => $this->org->id,
+        'created_by' => $this->user->id,
+        'title' => 'Initial title',
+        'due_at' => '2026-02-24 14:30:00',
+    ]);
+
+    $page = Livewire::test(EditTask::class, ['record' => $task->id])
+        ->set('data.title', 'Changed title')
+        ->set('data.due_at', $value)
+        ->call('save')
+        ->assertOk();
+
+    expect($page->errors()->get('data.due_at'))->toBe([$message])
+        ->and($task->fresh()->title)->toBe('Initial title')
+        ->and($task->fresh()->due_at->toDateTimeString())->toBe('2026-02-24 14:30:00');
+})->with('due dates the task forms cannot store');
+
+test('a task already due outside the range saves once its date is cleared and can still be marked done', function () {
+    $task = Task::factory()->create([
+        'organization_id' => $this->org->id,
+        'created_by' => $this->user->id,
+        'title' => 'Far away',
+        'due_at' => '2150-01-01 10:00:00',
+    ]);
+
+    $page = Livewire::test(EditTask::class, ['record' => $task->id])
+        ->set('data.title', 'Still far away')
+        ->call('save');
+
+    expect($page->errors()->get('data.due_at'))->toBe(['Choose an earlier due date.'])
+        ->and($task->fresh()->title)->toBe('Far away');
+
+    $page->set('data.due_at', null)
+        ->call('save')
+        ->assertHasNoFormErrors()
+        ->callAction('markDone');
+
+    expect($task->fresh()->title)->toBe('Still far away')
+        ->and($task->fresh()->due_at)->toBeNull()
+        ->and($task->fresh()->status)->toBe(TaskStatus::Done);
+});

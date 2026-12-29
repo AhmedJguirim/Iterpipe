@@ -377,3 +377,14 @@ function recurringTemplate(Organization $organization, array $attributes = [], ?
 
     return $template;
 }
+
+/**
+ * Due dates outside the 1900-2100 range of the task forms (BUG-142): organization timezone, value, expected message.
+ */
+dataset('due dates the task forms cannot store', [
+    'year 10000 once in UTC' => ['America/New_York', '9999-12-31 23:59:00', 'Choose an earlier due date.'],
+    'year 0 once in UTC' => ['Asia/Tokyo', '0001-01-01 00:00:00', 'Choose a later due date.'],
+    'first moment after the range' => ['UTC', '2101-01-01 00:00:00', 'Choose an earlier due date.'],
+    'last moment before the range' => ['UTC', '1899-12-31 23:59:59', 'Choose a later due date.'],
+    'relative offset in a forged value' => ['UTC', '2026-01-01 10:00:00 +8000 years', 'Choose an earlier due date.'],
+]);

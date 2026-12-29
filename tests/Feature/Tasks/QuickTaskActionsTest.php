@@ -12,6 +12,7 @@ use App\Models\Contact;
 use App\Models\Deal;
 use App\Models\Task;
 use App\Models\User;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Support\Carbon;
 use Livewire\Features\SupportTesting\Testable;
@@ -378,6 +379,59 @@ test('an impossible due date in the contact page quick task keeps the label as s
 
     expect($page->errors()->get('mountedActions.0.data.due_at'))->toBe(['The Due Date field must be a valid date.'])
         ->and(Task::query()->where('title', 'Quick impossible')->exists())->toBeFalse();
+});
+
+test('the contact page quick task refuses a due date it cannot store and creates nothing', function (string $timezone, string $value, string $message) {
+    $this->org->update(['timezone' => $timezone]);
+    Filament::setTenant($this->org->refresh());
+    $contact = Contact::factory()->create(['organization_id' => $this->org->id]);
+
+    $page = Livewire::test(ViewContact::class, ['record' => $contact->id])
+        ->mountAction('quickTask')
+        ->set('mountedActions.0.data.title', 'Out of range')
+        ->set('mountedActions.0.data.due_at', $value)
+        ->call('callMountedAction')
+        ->assertOk();
+
+    expect($page->errors()->get('mountedActions.0.data.due_at'))->toBe([$message])
+        ->and(Task::query()->count())->toBe(0);
+})->with('due dates the task forms cannot store');
+
+test('the contact page quick task saves a task with an empty due date', function () {
+    $contact = Contact::factory()->create(['organization_id' => $this->org->id]);
+
+    Livewire::test(ViewContact::class, ['record' => $contact->id])
+        ->mountAction('quickTask')
+        ->set('mountedActions.0.data.title', 'Someday')
+        ->set('mountedActions.0.data.due_at', null)
+        ->call('callMountedAction')
+        ->assertHasNoFormErrors();
+
+    expect(Task::query()->where('title', 'Someday')->sole()->due_at)->toBeNull();
+});
+
+test('scheduling the next task of a completed task without a contact refuses a due date it cannot store', function () {
+    $this->org->update(['timezone' => 'America/New_York']);
+    Filament::setTenant($this->org->refresh());
+    $task = Task::factory()->create([
+        'organization_id' => $this->org->id,
+        'created_by' => $this->user->id,
+        'owner_id' => $this->user->id,
+        'contact_id' => null,
+        'deal_id' => null,
+    ]);
+
+    $page = Livewire::test(ListTasks::class)
+        ->callAction(TestAction::make('markDone')->table($task))
+        ->dispatch('scheduleNextTask', task: $task->id)
+        ->assertActionMounted('scheduleNextTask')
+        ->set('mountedActions.0.data.title', 'Next one')
+        ->set('mountedActions.0.data.due_at', '9999-12-31 23:59:00')
+        ->call('callMountedAction')
+        ->assertOk();
+
+    expect($page->errors()->get('mountedActions.0.data.due_at'))->toBe(['Choose an earlier due date.'])
+        ->and(Task::query()->count())->toBe(1);
 });
 
 test('the theme keeps every calendar whole on a phone held upright or sideways', function () {

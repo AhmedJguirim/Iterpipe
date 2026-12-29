@@ -55,6 +55,27 @@ class TaskForm
             ]);
     }
 
+    /**
+     * The due date picker of the create, edit and quick task forms. A date outside `LocalTime`'s 1900-2100 range
+     * (organization timezone) is refused with a message: far enough away, its UTC moment can't be stored or read back.
+     * Past dates and an empty date stay allowed.
+     */
+    public static function dueAtPicker(string $label): DateTimePicker
+    {
+        return DateTimePicker::make('due_at')
+            ->label($label)
+            ->validationAttribute($label)
+            ->default(now()->addDays(3))
+            ->native(false)
+            ->nullable()
+            ->afterOrEqual(LocalTime::EARLIEST_FILTER_DATE)
+            ->beforeOrEqual(LocalTime::LATEST_FILTER_DATE.' 23:59:59')
+            ->validationMessages([
+                'after_or_equal' => 'Choose a later due date.',
+                'before_or_equal' => 'Choose an earlier due date.',
+            ]);
+    }
+
     public static function configure(Schema $schema): Schema
     {
         return $schema
@@ -63,12 +84,7 @@ class TaskForm
                     ->required()
                     ->maxLength(255),
 
-                DateTimePicker::make('due_at')
-                    ->label('Due Date & Time')
-                    ->validationAttribute('Due Date & Time')
-                    ->default(now()->addDays(3))
-                    ->native(false)
-                    ->nullable(),
+                self::dueAtPicker('Due Date & Time'),
 
                 RecordKeyField::select('contact_id')
                     ->label('Contact')

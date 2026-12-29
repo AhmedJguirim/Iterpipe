@@ -130,3 +130,43 @@ test('an impossible due date keeps the label as shown in the validation message'
     expect($page->errors()->get('data.due_at'))->toBe(['The Due Date & Time field must be a valid date.'])
         ->and(Task::query()->where('title', 'Impossible date')->exists())->toBeFalse();
 });
+
+test('the create page refuses a due date it cannot store and writes nothing', function (string $timezone, string $value, string $message) {
+    $this->org->update(['timezone' => $timezone]);
+    Filament::setTenant($this->org->refresh());
+
+    $page = Livewire::test(CreateTask::class)
+        ->set('data.title', 'Out of range')
+        ->set('data.due_at', $value)
+        ->call('create')
+        ->assertOk();
+
+    expect($page->errors()->get('data.due_at'))->toBe([$message])
+        ->and(Task::query()->count())->toBe(0);
+})->with('due dates the task forms cannot store');
+
+test('the create page saves the first and last allowed moments', function (string $local, string $utc) {
+    $this->org->update(['timezone' => 'America/New_York']);
+    Filament::setTenant($this->org->refresh());
+
+    Livewire::test(CreateTask::class)
+        ->set('data.title', 'At the edge')
+        ->set('data.due_at', $local)
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(Task::query()->where('title', 'At the edge')->sole()->due_at->toDateTimeString())->toBe($utc);
+})->with([
+    'first moment' => ['1900-01-01 00:00:00', '1900-01-01 05:00:00'],
+    'last moment' => ['2100-12-31 23:59:59', '2101-01-01 04:59:59'],
+]);
+
+test('the create page saves a task with an empty due date', function () {
+    Livewire::test(CreateTask::class)
+        ->set('data.title', 'Someday')
+        ->set('data.due_at', null)
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(Task::query()->where('title', 'Someday')->sole()->due_at)->toBeNull();
+});

@@ -6,6 +6,7 @@ use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
 use App\Enums\TaskType;
 use App\Filament\Resources\Deals\Schemas\DealForm;
+use App\Filament\Resources\Tasks\Schemas\TaskForm;
 use App\Filament\Support\AbilityCheck;
 use App\Filament\Support\CompletedTask;
 use App\Filament\Support\RecordKeyField;
@@ -19,7 +20,6 @@ use App\Support\MoneyLimit;
 use App\Support\Tenancy\CurrentOrganization;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
-use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -149,7 +149,7 @@ class QuickTaskAction
         return [
             self::titleInput(),
 
-            self::dueAtPicker(),
+            TaskForm::dueAtPicker('Due Date'),
 
             TextInput::make('contact_name')
                 ->label('Contact')
@@ -177,7 +177,7 @@ class QuickTaskAction
     {
         return [
             self::titleInput(),
-            self::dueAtPicker(),
+            TaskForm::dueAtPicker('Due Date'),
             self::typeSelect(),
         ];
     }
@@ -187,16 +187,6 @@ class QuickTaskAction
         return TextInput::make('title')
             ->required()
             ->maxLength(255);
-    }
-
-    private static function dueAtPicker(): DateTimePicker
-    {
-        return DateTimePicker::make('due_at')
-            ->label('Due Date')
-            ->validationAttribute('Due Date')
-            ->default(now()->addDays(3))
-            ->native(false)
-            ->nullable();
     }
 
     private static function typeSelect(): Select
