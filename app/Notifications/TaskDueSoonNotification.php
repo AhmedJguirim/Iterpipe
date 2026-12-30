@@ -5,17 +5,18 @@ namespace App\Notifications;
 use App\Jobs\Middleware\WithTenantContext;
 use App\Models\Organization;
 use App\Models\Task;
+use App\Notifications\Concerns\BuildsTaskReminderBellMessage;
 use App\Notifications\Concerns\RespectsTaskReminderMailSetting;
 use App\Support\LocalTime;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Notifications\Messages\DatabaseMessage;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 class TaskDueSoonNotification extends Notification implements ShouldQueue
 {
-    use Queueable, RespectsTaskReminderMailSetting;
+    use BuildsTaskReminderBellMessage, Queueable, RespectsTaskReminderMailSetting;
 
     public function __construct(
         public Task $task,
@@ -63,21 +64,14 @@ class TaskDueSoonNotification extends Notification implements ShouldQueue
         return $this->withUnsubscribeLink($mail, $notifiable);
     }
 
-    public function toDatabase(object $notifiable): array|DatabaseMessage
+    /**
+     * Get the database representation of the notification, as shown in the panel's bell.
+     *
+     * @return array<string, mixed>
+     */
+    public function toDatabase(object $notifiable): array
     {
-        return [
-            'title' => 'Task due tomorrow',
-            'body' => $this->task->title.' is due on '.LocalTime::format($this->task->due_at, 'M j, Y g:i A', Organization::validTimezoneOrUtc($this->organization->timezone)).'.',
-            'task_id' => $this->task->getKey(),
-            'organization_id' => $this->organization->getKey(),
-            'notification_key' => $this->notificationKey,
-            'actions' => [
-                [
-                    'label' => 'Open task',
-                    'url' => $this->getTaskEditUrl(),
-                ],
-            ],
-        ];
+        return $this->bellMessage($notifiable, 'Task due tomorrow', 'warning', Heroicon::OutlinedClock, 'is due on');
     }
 
     /**
@@ -87,11 +81,6 @@ class TaskDueSoonNotification extends Notification implements ShouldQueue
      */
     public function toArray(object $notifiable): array
     {
-        return (array) $this->toDatabase($notifiable);
-    }
-
-    private function getTaskEditUrl(): string
-    {
-        return url('/admin/'.$this->organization->slug.'/tasks/'.$this->task->getKey().'/edit');
+        return $this->toDatabase($notifiable);
     }
 }

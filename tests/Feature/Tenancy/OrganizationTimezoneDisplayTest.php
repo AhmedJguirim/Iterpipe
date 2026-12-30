@@ -194,14 +194,15 @@ test('notifications use the organization timezone whatever the tenant is', funct
         Filament::setTenant($other);
     }
 
+    $this->org->update(['name' => 'Acme']);
     $task = $this->task->fresh();
 
     $overdue = new TaskOverdueNotification($task, $this->org, 'key');
     $dueSoon = new TaskDueSoonNotification($task, $this->org, 'key');
     $digest = new TaskDailyDigestNotification($this->org, collect([$task]), collect([$task]));
 
-    expect($overdue->toDatabase($this->alice)['body'])->toBe('Call back is overdue since Oct 12, 2026 4:30 PM.')
-        ->and($dueSoon->toDatabase($this->alice)['body'])->toBe('Call back is due on Oct 12, 2026 4:30 PM.')
+    expect($overdue->toDatabase($this->alice)['body'])->toBe('The task "Call back" in Acme is overdue since Oct 12, 2026 4:30 PM.')
+        ->and($dueSoon->toDatabase($this->alice)['body'])->toBe('The task "Call back" in Acme is due on Oct 12, 2026 4:30 PM.')
         ->and($overdue->toMail($this->alice)->introLines)->toContain('Due date: Oct 12, 2026 4:30 PM')
         ->and($dueSoon->toMail($this->alice)->introLines)->toContain('Due date: Oct 12, 2026 4:30 PM')
         ->and($digest->toMail($this->alice)->introLines)
@@ -210,7 +211,7 @@ test('notifications use the organization timezone whatever the tenant is', funct
 })->with(['no tenant' => [null], 'a New York tenant' => ['America/New_York']]);
 
 test('an organization with an invalid timezone gets UTC in its notifications', function () {
-    $this->org->forceFill(['timezone' => 'Mars/Olympus'])->saveQuietly();
+    $this->org->forceFill(['name' => 'Acme', 'timezone' => 'Mars/Olympus'])->saveQuietly();
     $org = $this->org->fresh();
     $task = $this->task->fresh();
 
@@ -218,8 +219,8 @@ test('an organization with an invalid timezone gets UTC in its notifications', f
     $dueSoon = new TaskDueSoonNotification($task, $org, 'key');
     $digest = new TaskDailyDigestNotification($org, collect([$task]), collect());
 
-    expect($overdue->toDatabase($this->alice)['body'])->toBe('Call back is overdue since Oct 12, 2026 7:30 AM.')
-        ->and($dueSoon->toDatabase($this->alice)['body'])->toBe('Call back is due on Oct 12, 2026 7:30 AM.')
+    expect($overdue->toDatabase($this->alice)['body'])->toBe('The task "Call back" in Acme is overdue since Oct 12, 2026 7:30 AM.')
+        ->and($dueSoon->toDatabase($this->alice)['body'])->toBe('The task "Call back" in Acme is due on Oct 12, 2026 7:30 AM.')
         ->and($overdue->toMail($this->alice)->introLines)->toContain('Due date: Oct 12, 2026 7:30 AM')
         ->and($dueSoon->toMail($this->alice)->introLines)->toContain('Due date: Oct 12, 2026 7:30 AM')
         ->and($digest->toMail($this->alice)->introLines)->toContain('- OVERDUE: Call back (Oct 12, 2026 7:30 AM)');
